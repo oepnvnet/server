@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.6 (19.12.2026)
+
 - Verarbeiter: Die Änderungserkennung braucht nur noch rund ein Drittel des Speichers. GTFS-RT und IRIS merken sich Schlüssel
   als 64-Bit-Hash statt als Text; zwei Tage von vier Echtzeitquellen brauchen lebend 0,6 statt 1,6 GiB, der größte
   Heap sinkt von 3,4 auf 1,4 GiB. Sicherungen haben Fassung 2; ältere gelten nicht, der erste Start danach wärmt einmal
