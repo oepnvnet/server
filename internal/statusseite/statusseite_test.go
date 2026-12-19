@@ -191,6 +191,21 @@ func TestQuelleOhneAbrufIstGestoert(t *testing.T) {
 	}
 }
 
+// Ein Dienst, der kurz nach jedem Start abstürzt, ist für Prometheus meist erreichbar und meldet keinen Fehler; seine
+// Starts machen den Teil trotzdem zum Ausfall.
+func TestNeustartsMachenAusfall(t *testing.T) {
+	jetzt := int64(1797700000)
+	m := Messung{Zeit: jetzt, Oben: map[string]float64{"verarbeiter": 1}, Verarbeitet: map[string]float64{"vbb_rt": float64(jetzt - 30)},
+		Gesammelt: map[string]float64{"vbb_rt": float64(jetzt - 20)}, Fehler: map[string]float64{}, Neustarts: map[string]float64{"verarbeiter": 2}}
+	if z := Bewerte(m, StandardGrenzen())[Verarbeitung].Zustand; z != Gut {
+		t.Fatalf("zwei Starts in 30 Minuten: %q, erwartet gut", z)
+	}
+	m.Neustarts["verarbeiter"] = 3
+	if z := Bewerte(m, StandardGrenzen())[Verarbeitung].Zustand; z != Ausfall {
+		t.Fatalf("drei Starts in 30 Minuten: %q, erwartet ausfall", z)
+	}
+}
+
 func TestTageUndVorfaelle(t *testing.T) {
 	v := NeuerVerlauf()
 	tag := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)

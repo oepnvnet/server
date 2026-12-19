@@ -1,0 +1,83 @@
+package verarbeitung
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/rohspeicher"
+)
+
+// Beim Aufholen vergeht zwischen zwei Datensätzen kaum Uhrzeit. Die Sicherung folgt trotzdem den Daten: höchstens
+// verarbeiter.gedaechtnis_daten liegt zwischen zwei Sicherungen, sonst spielte ein Neustart alles seit der ersten nach.
+func TestGedaechtnisFolgtDenDaten(t *testing.T) {
+	e := testEinstellungen(t)
+	e.Verarbeiter.GedaechtnisPfad = t.TempDir()
+	e.Verarbeiter.GedaechtnisAbstand = einstellungen.Dauer(time.Hour)
+	e.Verarbeiter.GedaechtnisDaten = einstellungen.Dauer(time.Hour)
+	e.Verarbeiter.BuendelAbstand = 0 // nach jedem Datensatz sichern, wie im Betrieb alle 10 s
+	s := schreiberFuer(t, e, "vbb_rt", "keiner")
+	t0 := time.Date(2026, 12, 18, 5, 0, 0, 0, time.UTC)
+	for i := range 5 {
+		z := t0.Add(time.Duration(i) * 40 * time.Minute)
+		if _, err := s.Schreibe(rohspeicher.Datensatz{Zeit: z, Strom: "https://x/rt", Art: rohspeicher.ArtAntwort, Inhalt: gtfsrtFeed(t, z, map[string]int32{"T1": int32(60 * i)})}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := verarbeiter(t, e, datenbank.NeuerSpeicher()).Durchlauf(ctx, "vbb_rt"); err != nil {
+		t.Fatal(err)
+	}
+	k, ok, err := ladeGedaechtnis(e.Verarbeiter.GedaechtnisPfad, "vbb_rt", "gtfs-rt", NeuGTFSRT(), func(gedaechtnisKopf) bool { return true })
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	// gesichert bei 05:00, 06:20 und 07:40 (Datensatz 5); nur nach der Uhr bliebe es bei Datensatz 1
+	if k.Nr != 5 {
+		t.Fatalf("Sicherung gilt nach Datensatz %d, erwartet 5", k.Nr)
+	}
+}
+
+// Startet der Verarbeiter immer wieder, ohne einen Stand zu sichern, meldet /health das schon im frischen Prozess;
+// der erste gesicherte Stand beendet die Meldung.
+func TestHealthMeldetStartsOhneFortschritt(t *testing.T) {
+	e := testEinstellungen(t)
+	e.Verarbeiter.GedaechtnisPfad = t.TempDir()
+	ziel := datenbank.NeuerSpeicher()
+	var v *Verarbeiter
+	for range startsOhneFortschritt {
+		v = verarbeiter(t, e, ziel)
+	}
+	w := httptest.NewRecorder()
+	v.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/health", nil))
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "Starts seit") {
+		t.Fatalf("nach %d Starts ohne Fortschritt: %d %s", startsOhneFortschritt, w.Code, w.Body.String())
+	}
+	s := schreiberFuer(t, e, "autobahn", "keiner")
+	s.Schreibe(betrieb(time.Date(2026, 12, 18, 5, 0, 0, 0, time.UTC), "start"))
+	if err := v.Durchlauf(ctx, "autobahn"); err != nil {
+		t.Fatal(err)
+	}
+	if p := v.probleme(time.Now()); len(p) != 0 {
+		t.Fatalf("nach gesichertem Stand: %v", p)
+	}
+	if p := verarbeiter(t, e, ziel).probleme(time.Now()); len(p) != 0 {
+		t.Fatalf("nächster Start zählt von vorn: %v", p)
+	}
+}
+
+// Eine Quelle mit Rückstand, die seit verarbeiter.ohne_fortschritt keinen Stand gesichert hat, gilt als gestört.
+func TestHealthMeldetQuelleOhneFortschritt(t *testing.T) {
+	e := testEinstellungen(t)
+	v := verarbeiter(t, e, datenbank.NeuerSpeicher())
+	jetzt := v.start.Add(e.Verarbeiter.OhneFortschritt.D() + time.Minute)
+	v.aendere("iris", func(s *QuellenStand) { s.Rueckstand = 0 })
+	v.aendere("vbb_rt", func(s *QuellenStand) { s.Rueckstand = 4096 })
+	v.aendere("vbn_rt", func(s *QuellenStand) { s.Rueckstand = 4096; s.Fortschritt = jetzt.Add(-time.Minute) })
+	p := v.probleme(jetzt)
+	if len(p) != 1 || !strings.HasPrefix(p[0], "vbb_rt:") {
+		t.Fatalf("Probleme: %v", p)
+	}
+}

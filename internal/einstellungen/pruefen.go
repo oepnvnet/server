@@ -232,6 +232,8 @@ func (e Einstellungen) Pruefe() error {
 		p.melde("verarbeiter.gedaechtnis_pfad = %q ist kein absoluter Pfad. Ein beschreibbares Verzeichnis wie \"/gedaechtnis\" eintragen oder leer lassen (aus).", v.GedaechtnisPfad)
 	}
 	p.dauer("verarbeiter.gedaechtnis_abstand", v.GedaechtnisAbstand, time.Minute, 6*time.Hour)
+	p.dauer("verarbeiter.gedaechtnis_daten", v.GedaechtnisDaten, 10*time.Minute, 24*time.Hour)
+	p.dauer("verarbeiter.ohne_fortschritt", v.OhneFortschritt, time.Minute, 24*time.Hour)
 
 	ed := e.Editor
 	p.dauer("editor.schreibtakt", ed.Schreibtakt, time.Minute, 24*time.Hour)

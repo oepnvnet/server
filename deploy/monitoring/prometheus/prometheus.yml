@@ -4,6 +4,10 @@ global:
   scrape_timeout: 10s
   evaluation_interval: 15s
 
+# Warnungen bei Neustarts, Speichertod und Problemen des Verarbeiters
+rule_files:
+  - regeln.yml
+
 scrape_configs:
   # Go-Dienste und ClickHouse beider Stapel. stack unterscheidet den laufenden Stapel (live, Projekt deploy, Netz
   # deploy_default) vom zweiten (zweit, Projekt oepnv-zweit, Netz oepnv-zweit); die Dashboards wählen danach. Ziele

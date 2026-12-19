@@ -37,6 +37,8 @@ type QuellenStand struct {
 	Datensaetze uint64
 	Quarantaene uint64
 	Fehler      string
+	Rueckstand  int64     // ungelesene Bytes im laufenden Segment, -1 unbekannt; ein späterer Tag zählt als Rückstand
+	Fortschritt time.Time // zuletzt einen Stand gesichert
 }
 
 // Verarbeiter liest die Rohdaten aller Quellen und schreibt Zeilen ins Ziel.
@@ -50,6 +52,10 @@ type Verarbeiter struct {
 	mu    sync.Mutex
 	stand map[string]*QuellenStand
 	gross chan struct{} // große Datensätze nacheinander
+	laden chan struct{} // gesicherte Erkennungen nacheinander laden
+
+	start  time.Time  // Start dieses Prozesses
+	starts *neustarts // Starts ohne Fortschritt (gesundheit.go)
 
 	metriken *metriken
 }
@@ -68,7 +74,10 @@ func Neu(e einstellungen.Einstellungen, ziel datenbank.Ziel, log *slog.Logger) (
 		return nil, err
 	}
 	dek.MitAntwortFenster(e.Rohspeicher.AntwortFensterMiB)
-	return &Verarbeiter{e: e, ziel: ziel, log: log, zone: zone, dek: dek, stand: map[string]*QuellenStand{}, gross: make(chan struct{}, 1), metriken: neueMetriken()}, nil
+	v := &Verarbeiter{e: e, ziel: ziel, log: log, zone: zone, dek: dek, stand: map[string]*QuellenStand{}, gross: make(chan struct{}, 1),
+		laden: make(chan struct{}, 1), metriken: neueMetriken(), start: time.Now()}
+	v.starts = merkeStart(e.Verarbeiter.GedaechtnisPfad, v.start, log)
+	return v, nil
 }
 
 // Staende liefert eine Momentaufnahme des Fortschritts je Quelle.
@@ -87,7 +96,7 @@ func (v *Verarbeiter) quellenStand(q string) *QuellenStand {
 	defer v.mu.Unlock()
 	s := v.stand[q]
 	if s == nil {
-		s = &QuellenStand{}
+		s = &QuellenStand{Rueckstand: -1}
 		v.stand[q] = s
 	}
 	return s
@@ -213,10 +222,11 @@ type zustand struct {
 
 	// Gedächtnis (#99): exakt heißt, der Parser hat seine Erkennung aus der Sicherung, und die Datensätze danach bis
 	// zum gesicherten Stand (bisTag, bisNr) spielt der Verarbeiter ohne Schreiben nach. gemerkt: zuletzt gesichert.
-	exakt   bool
-	bisTag  time.Time
-	bisNr   uint64
-	gemerkt time.Time
+	exakt        bool
+	bisTag       time.Time
+	bisNr        uint64
+	gemerkt      time.Time // Uhrzeit der letzten Sicherung
+	gemerktDaten time.Time // Zeit des Datensatzes, bis zu dem sie gilt
 
 	m *quellenMetriken
 }
@@ -456,6 +466,9 @@ func (v *Verarbeiter) stelleGedaechtnisHer(z *zustand) {
 		return
 	}
 	stand, standNr := z.tag, z.nr
+	// nacheinander: jede Sicherung belegt beim Laden kurz mehr als danach, alle Quellen zugleich überschritten die Grenze
+	v.laden <- struct{}{}
+	defer func() { <-v.laden }()
 	k, geladen, err := ladeGedaechtnis(ordner, z.quelle, z.format, m, func(k gedaechtnisKopf) bool {
 		// nach dem Stand (etwa nach einem Neuaufbau) fehlen die Zeilen dazu im Ziel: dann gilt die Sicherung nicht
 		return k.Tag.Before(stand) || k.Tag.Equal(stand) && k.Nr <= standNr
@@ -482,14 +495,19 @@ func (z *zustand) vorStand(nummer uint64) bool {
 	return z.exakt && (z.tag.Before(z.bisTag) || z.tag.Equal(z.bisTag) && nummer <= z.bisNr)
 }
 
-// merke sichert die Erkennung der Quelle, höchstens alle verarbeiter.gedaechtnis_abstand.
+// merke sichert die Erkennung der Quelle, wenn seit der letzten Sicherung verarbeiter.gedaechtnis_abstand vergangen ist
+// oder die Daten um verarbeiter.gedaechtnis_daten weiter sind. Nur nach der Uhr gezählt lag die Sicherung beim
+// Aufholen (eine Stunde Aufzeichnung je Minute) bis zu 30 Stunden Daten zurück, und ein Neustart spielte sie alle nach.
 func (v *Verarbeiter) merke(z *zustand) {
 	m, ok := z.parser.(merkend)
 	ordner := v.e.Verarbeiter.GedaechtnisPfad
-	if !ok || ordner == "" || time.Since(z.gemerkt) < v.e.Verarbeiter.GedaechtnisAbstand.D() {
+	if !ok || ordner == "" {
 		return
 	}
-	z.gemerkt = time.Now()
+	if time.Since(z.gemerkt) < v.e.Verarbeiter.GedaechtnisAbstand.D() && z.letzte.Sub(z.gemerktDaten) < v.e.Verarbeiter.GedaechtnisDaten.D() {
+		return
+	}
+	z.gemerkt, z.gemerktDaten = time.Now(), z.letzte
 	if err := sichereGedaechtnis(ordner, z.quelle, z.format, z.tag, z.nr, m); err != nil {
 		v.log.Warn("Änderungserkennung nicht gesichert; nach einem Neustart schreibt die Quelle manches Unveränderte noch einmal",
 			"quelle", z.quelle, "ordner", ordner, "fehler", err)
@@ -645,6 +663,10 @@ func (v *Verarbeiter) sichere(ctx context.Context, z *zustand) error {
 	if z.leser != nil {
 		if rest, err := z.leser.Rest(); err == nil {
 			z.m.rueckstand.Set(float64(rest))
+			if _, spaeter := v.naechsterTag(z.quelle, z.tag); spaeter && rest == 0 {
+				rest = 1
+			}
+			v.aendere(z.quelle, func(s *QuellenStand) { s.Rueckstand = rest })
 		}
 	}
 	if z.nr == z.gesichert {
@@ -654,9 +676,11 @@ func (v *Verarbeiter) sichere(ctx context.Context, z *zustand) error {
 		return err
 	}
 	z.gesichert = z.nr
+	jetzt := time.Now()
 	v.aendere(z.quelle, func(s *QuellenStand) {
-		s.Tag, s.Datensatz, s.Fehler = z.tag.Format(time.DateOnly), z.nr, ""
+		s.Tag, s.Datensatz, s.Fehler, s.Fortschritt = z.tag.Format(time.DateOnly), z.nr, "", jetzt
 	})
+	v.starts.fortschritt(jetzt)
 	v.merke(z)
 	return nil
 }

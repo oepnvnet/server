@@ -317,8 +317,12 @@ func TestGedaechtnisJedesFormat(t *testing.T) {
 			switch v := f.(type) {
 			case *map[string]uint64:
 				*v = map[string]uint64{k: 1 << 63, "": 7}
-			case *map[string]map[string]uint64:
-				*v = map[string]map[string]uint64{"20261006": {k: 3}, "20261007": {}}
+			case *map[string]map[uint64]uint64:
+				*v = map[string]map[uint64]uint64{"20261006": {schluessel(k): 3}, "20261007": {}}
+			case *map[uint64]uint64:
+				*v = map[uint64]uint64{schluessel(k): 1 << 63, 0: 7}
+			case *map[uint64]string:
+				*v = map[uint64]string{schluessel(k): "20261006"}
 			case *bestand:
 				*v = bestand{k: {"a": 9}}
 			case *map[string]string:

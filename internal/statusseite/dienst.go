@@ -107,7 +107,22 @@ func ausdruecke(stapel string) map[string]string {
 		"verarbeitet": `max by (quelle) (fahrtenschreiber_verarbeitet_letzte_zeit_sekunden{stack=` + s + `} > 0)`,
 		"stand":       `max by (quelle) (fahrtenschreiber_daten_stand_sekunden{stack=` + s + `} > 0)`,
 		"fehler":      `max by (quelle) (max_over_time(fahrtenschreiber_verarbeitet_fehler{stack=` + s + `}[5m]))`,
+		// Starts je Dienst aus cAdvisor; ein neu erstellter Container beginnt eine neue Reihe, Ausrollen zählt deshalb nicht
+		"neustarts": `max by (dienst) (label_replace(changes(container_start_time_seconds{container_label_com_docker_compose_project=` +
+			strconv.Quote(composeProjekt(stapel)) + `,container_label_com_docker_compose_service=~"sammler|verarbeiter|auskunft"}[30m]), ` +
+			`"dienst", "$1", "container_label_com_docker_compose_service", "(.*)"))`,
 	}
+}
+
+// composeProjekt ist das Compose-Projekt eines Stapels (deploy/compose.yml und deploy/zweit/compose.yml).
+func composeProjekt(stapel string) string {
+	switch stapel {
+	case "live":
+		return "deploy"
+	case "zweit":
+		return "oepnv-zweit"
+	}
+	return stapel
 }
 
 // Median des Alters je Quelle über sieben Tage, daraus das Höchstalter (GrenzeAusMedian)
@@ -144,7 +159,7 @@ func (d *Dienst) frage(ctx context.Context, von, bis time.Time, schritt time.Dur
 		m := ms[t]
 		if m == nil {
 			m = &Messung{Zeit: t, Oben: map[string]float64{}, Letzter: map[string]float64{}, Gesammelt: map[string]float64{},
-				Verarbeitet: map[string]float64{}, Stand: map[string]float64{}, Fehler: map[string]float64{}}
+				Verarbeitet: map[string]float64{}, Stand: map[string]float64{}, Fehler: map[string]float64{}, Neustarts: map[string]float64{}}
 			ms[t] = m
 		}
 		return m
@@ -184,6 +199,8 @@ func (d *Dienst) frage(ctx context.Context, von, bis time.Time, schritt time.Dur
 					m.Stand[r.Labels["quelle"]] = w
 				case "fehler":
 					m.Fehler[r.Labels["quelle"]] = w
+				case "neustarts":
+					m.Neustarts[r.Labels["dienst"]] = w
 				}
 			}
 		}

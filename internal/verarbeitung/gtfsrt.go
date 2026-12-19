@@ -3,7 +3,6 @@ package verarbeitung
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -18,20 +17,20 @@ import (
 // Fingerabdruck und schreibt nur, was sich geändert hat.
 type GTFSRT struct {
 	mu      sync.Mutex
-	halte   map[string]map[string]uint64 // je Startdatum: Schlüssel → Fingerabdruck
-	fahrten map[string]map[string]uint64
-	meldung map[string]uint64
+	halte   map[string]map[uint64]uint64 // je Startdatum: Schlüssel (schluessel) → Fingerabdruck
+	fahrten map[string]map[uint64]uint64
+	meldung map[uint64]uint64
 }
 
 func NeuGTFSRT() *GTFSRT {
-	return &GTFSRT{halte: map[string]map[string]uint64{}, fahrten: map[string]map[string]uint64{}, meldung: map[string]uint64{}}
+	return &GTFSRT{halte: map[string]map[uint64]uint64{}, fahrten: map[string]map[uint64]uint64{}, meldung: map[uint64]uint64{}}
 }
 
 // neu meldet, ob sich der Fingerabdruck geändert hat, und merkt ihn sich.
-func neu(m map[string]map[string]uint64, tag, schluessel string, fa uint64) bool {
+func neu(m map[string]map[uint64]uint64, tag string, schluessel, fa uint64) bool {
 	t := m[tag]
 	if t == nil {
-		t = map[string]uint64{}
+		t = map[uint64]uint64{}
 		m[tag] = t
 	}
 	if alt, ok := t[schluessel]; ok && alt == fa {
@@ -41,8 +40,21 @@ func neu(m map[string]map[string]uint64, tag, schluessel string, fa uint64) bool
 	return true
 }
 
+// haltSchluessel ist der Schlüssel eines Halts einer Fahrt, ohne einen Text zu bauen (jeder Abruf von DELFI hat rund
+// 100.000 Halte).
+func haltSchluessel(quelle, trip string, seq uint32, stop string) uint64 {
+	h := fnvBasis
+	h.text(quelle)
+	h.trenner()
+	h.text(trip)
+	h.trenner()
+	h.zahl(uint64(seq))
+	h.text(stop)
+	return uint64(h)
+}
+
 // raeume vergisst Betriebstage, die mehr als zwei Tage vor dem Abrufzeitpunkt liegen.
-func raeume(m map[string]map[string]uint64, abgerufen time.Time) {
+func raeume(m map[string]map[uint64]uint64, abgerufen time.Time) {
 	grenze := abgerufen.AddDate(0, 0, -2).Format("20060102")
 	for tag := range m {
 		if tag < grenze {
@@ -155,7 +167,7 @@ func (p *GTFSRT) Verarbeite(k Kontext, aus Ausgabe) error {
 			if fahrzeug == "" {
 				fahrzeug = tu.GetVehicle().GetLabel()
 			}
-			fschl := k.Quelle + "|" + tripID
+			fschl := schluessel(k.Quelle, tripID)
 			if neu(p.fahrten, start, fschl, fingerabdruck(route, fahrtStatus, fahrzeug)) {
 				if err := aus.Fuege("echtzeit_fahrt", k.Quelle, d.Zeit, startDatum, tripID, route, fahrtStatus, fahrzeug); err != nil {
 					return err
@@ -166,7 +178,7 @@ func (p *GTFSRT) Verarbeite(k Kontext, aus Ausgabe) error {
 				abZeit, abVer := unixZeit(s.Departure), verspaetung(s.Departure)
 				haltStatus := uint8(s.GetScheduleRelationship())
 				seq := s.GetStopSequence()
-				hschl := k.Quelle + "|" + tripID + "|" + strconv.FormatUint(uint64(seq), 10) + "|" + s.GetStopId()
+				hschl := haltSchluessel(k.Quelle, tripID, seq, s.GetStopId())
 				fa := fingerabdruck(s.GetStopId(), anZeit, anVer, abZeit, abVer, haltStatus, fahrtStatus)
 				if !neu(p.halte, start, hschl, fa) {
 					continue
@@ -199,7 +211,7 @@ func (p *GTFSRT) Verarbeite(k Kontext, aus Ausgabe) error {
 				}
 			}
 			kopf, beschreibung := text(a.HeaderText), text(a.DescriptionText)
-			id := k.Quelle + "|" + e.GetId()
+			id := schluessel(k.Quelle, e.GetId())
 			fa := fingerabdruck(beginn, ende, a.GetCause(), a.GetEffect(), kopf, beschreibung, linien, halte, fahrten)
 			if alt, ok := p.meldung[id]; ok && alt == fa {
 				continue

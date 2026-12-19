@@ -106,6 +106,28 @@ func (f *fnv64) roh(b []byte) {
 	}
 }
 
+func (f *fnv64) trenner() { *f = (*f ^ 0xff) * 1099511628211 }
+
+func (f *fnv64) zahl(v uint64) {
+	for range 8 {
+		*f = (*f ^ fnv64(v&0xff)) * 1099511628211
+		v >>= 8
+	}
+}
+
+// schluessel bildet aus den Teilen eines Schlüssels einen 64-Bit-Hash. GTFS-RT und IRIS merken sich Millionen
+// Schlüssel (delfi_original_rt rund 12 Millionen über drei Betriebstage); als Text mit dem Namen der Quelle belegten sie
+// rund 70 Byte je Eintrag, als Hash rund 20. Eine Kollision ist bei 12 Millionen Schlüsseln unwahrscheinlich (etwa 1 zu
+// 250.000) und unterdrückte höchstens eine Änderungszeile.
+func schluessel(teile ...string) uint64 {
+	h := fnvBasis
+	for _, t := range teile {
+		h.text(t)
+		h.trenner()
+	}
+	return uint64(h)
+}
+
 // bestand merkt sich je Strom die Fingerabdrücke der Einträge aus der letzten Antwort.
 // Damit erkennen Parser Änderungen und Einträge, die verschwunden sind.
 type bestand map[string]map[string]uint64
