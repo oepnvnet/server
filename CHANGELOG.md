@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die Karte auf oepnv.net zeigt wieder Straßen und Orte: Der Eingang holt den Kartengrund beim Dienst hinter
+  next.oepnv.net, solange sein eigener Container den Ordner nicht eingebunden hat. Der Eingang prüft den Weg nach
+  jedem Neuladen.
+
 ## 0.14.8 (19.12.2026)
 
 - oepnv.net zeigt die neue Oberfläche aus dem zweiten Stapel: Der allgemeine Weg im Eingang führt zu dessen Auskunft
