@@ -59,7 +59,9 @@ profil = false                              # true: /debug/pprof/ auf der Status
 aufwaermen_puffer = 134217728               # nach einem Neustart gemerkte Antworten je Quelle in Byte, darüber sofort einspielen (1 MiB bis 8 GiB)
 adresse = "0.0.0.0:8081"                    # /health und /metrics; im Container 0.0.0.0, nach außen nur 127.0.0.1
 gedaechtnis_pfad = ""                        # Ordner für die Änderungserkennung je Quelle; ein Neustart schreibt dann nichts Unverändertes noch einmal (leer: aus)
-gedaechtnis_abstand = "30m"                   # so oft je Quelle sichern (1m bis 6h); ein Neustart spielt höchstens so viel nach
+gedaechtnis_abstand = "30m"                   # so oft je Quelle sichern (1m bis 6h)
+gedaechtnis_daten = "2h"                      # spätestens nach so viel Aufzeichnung sichern (10m bis 24h); so viel spielt ein Neustart höchstens nach
+ohne_fortschritt = "15m"                      # /health meldet eine Quelle, die bei Rückstand so lange keinen Stand gesichert hat (1m bis 24h)
 
 [auskunft]                                  # Rekonstruktion von Reisen (Befehle auskunft und reise)
 adresse = "0.0.0.0:8082"                    # Status und API; im Container 0.0.0.0, nach außen nur 127.0.0.1

@@ -22,8 +22,13 @@ ZWEIT_DIENSTE=$(printf '%s
 
 fehler() { echo "FEHLER: $*" >&2; exit 1; }
 
-# dc: docker compose für diesen Stapel, aus dem Checkout
-dc() { docker compose --project-directory "$ZWEIT_REPO/deploy/zweit" -f "$ZWEIT_REPO/deploy/zweit/compose.yml" "$@"; }
+# dc: docker compose für diesen Stapel, aus dem Checkout. --env-file: die Grenzen in compose.yml (${ZWEIT_*_SPEICHER} und
+# andere) kommen aus $ZWEIT_ENV; ohne die Angabe setzte jedes `dc up` die Vorgaben aus compose.yml ein, auch wenn .env
+# andere Werte nannte (19.12.2026, Verarbeiter mit 3 statt 7 GiB neu erstellt).
+dc() {
+  [ -r "$ZWEIT_ENV" ] || fehler "$ZWEIT_ENV fehlt oder ist nicht lesbar; ohne sie nähme compose die Vorgaben. Als root ausführen."
+  docker compose --project-directory "$ZWEIT_REPO/deploy/zweit" -f "$ZWEIT_REPO/deploy/zweit/compose.yml" --env-file "$ZWEIT_ENV" "$@"
+}
 
 # ordner_anlegen: eigene Datenordner mit den Eigentümern der Container (ClickHouse 101, Go-Dienste 65532)
 ordner_anlegen() {

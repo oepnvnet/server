@@ -90,7 +90,9 @@ services:
     command: ["verarbeiter", "-konfig", "/konfig/fahrtenschreiber.toml"]
     env_file: ${ZWEIT_ENV:-/opt/oepnv-zweit/.env}
     environment:
-      GOMEMLIMIT: ${ZWEIT_VERARBEITER_GOMEMLIMIT:-2400MiB}
+      # gemessen 19.12.2026 (docs/betrieb.md, "Speicher des Verarbeiters"): höchstens rund 3,1 GiB lebend, wenn der GTFS-Fahrplan
+      # von DELFI (2,2 GiB) neben der Erkennung aller Quellen (0,7 GiB) läuft; darüber 1 GiB für Stapel, Puffer und Spielraum
+      GOMEMLIMIT: ${ZWEIT_VERARBEITER_GOMEMLIMIT:-3500MiB}
     depends_on:
       clickhouse: { condition: service_healthy }
     volumes:
@@ -108,7 +110,7 @@ services:
     ports:
       - "127.0.0.1:${ZWEIT_PORT_VERARBEITER:-18191}:8081"
     cpus: ${ZWEIT_VERARBEITER_CPUS:-2}
-    mem_limit: ${ZWEIT_VERARBEITER_SPEICHER:-3g}
+    mem_limit: ${ZWEIT_VERARBEITER_SPEICHER:-4608m}
     stop_grace_period: 60s
 
   auskunft:

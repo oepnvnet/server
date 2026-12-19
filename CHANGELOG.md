@@ -5,6 +5,21 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Verarbeiter: Die Änderungserkennung braucht nur noch rund ein Drittel des Speichers. GTFS-RT und IRIS merken sich Schlüssel
+  als 64-Bit-Hash statt als Text; zwei Tage von vier Echtzeitquellen brauchen lebend 0,6 statt 1,6 GiB, der größte
+  Heap sinkt von 3,4 auf 1,4 GiB. Sicherungen haben Fassung 2; ältere gelten nicht, der erste Start danach wärmt einmal
+  wie früher auf.
+- Verarbeiter: Die Sicherung der Erkennung folgt auch den Daten (`verarbeiter.gedaechtnis_daten`, Vorgabe 2 h). Beim
+  Aufholen lag sie bis zu einem Tag zurück, und ein Neustart spielte alles nach; jetzt höchstens zwei Stunden, ein
+  Neustart dauert 80 s statt 20 min. Sicherungen werden nacheinander geladen.
+- Verarbeiter: `/health` meldet 503, wenn er dreimal startet, ohne einen Stand zu sichern (`neustarts.json` im Ordner
+  der Sicherungen), und wenn eine Quelle bei Rückstand seit `verarbeiter.ohne_fortschritt` (15 min) nichts sichert.
+  Neue Kennzahl `fahrtenschreiber_verarbeitet_probleme`.
+- Statusseite: Ein Dienst, der in 30 Minuten mindestens dreimal startet, macht seinen Teil zum Ausfall. Prometheus warnt
+  bei Neustarts, bei Speichertod eines Containers und bei Problemen des Verarbeiters (`deploy/monitoring/prometheus/regeln.yml`).
+- Zweiter Stapel: Verarbeiter mit 4,5 GiB und `GOMEMLIMIT` 3500 MiB, gemessen. `dc` in `lib.sh` gibt
+  `/opt/oepnv-zweit/.env` an compose; bisher setzte jedes `dc up` die Vorgaben aus `compose.yml` statt der Werte dort.
+
 ## 0.14.5 (19.12.2026)
 
 - Zweiter Stapel: ClickHouse bricht kein Einfügen mehr ab, weil `system.metric_log` breite Teile zusammenführen will

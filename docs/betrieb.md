@@ -418,6 +418,12 @@ Was Prometheus liest (`deploy/monitoring/prometheus/prometheus.yml`):
 - Eingang (Caddy, Port 2020), VM, Container; von authentik, Prometheus und Grafana nur je ein paar Werte (zusammen
   sparen die Filter rund 6 500 Reihen).
 
+Warnungen (`deploy/monitoring/prometheus/regeln.yml`, Seite Alerts unter prometheus.oepnv.net; ohne Alertmanager, also
+ohne Mail oder Push): ein Container eines Stapels startet in 30 Minuten mindestens dreimal (cAdvisor,
+`container_start_time_seconds`; ein neu erstellter Container beginnt eine neue Reihe, Ausrollen zählt nicht), ein
+Container wurde wegen seines Speicherlimits beendet (`container_oom_events_total`), der Verarbeiter meldet seit 10
+Minuten ein Problem unter `/health`.
+
 Dashboards (Startseite ist „VM“): Aufzeichnung je Quelle, Verarbeitung, Öffentliche Seite,
 ClickHouse, VM, Eingang. Sie stehen als JSON in `deploy/monitoring/grafana/dashboards` und lassen sich in Grafana nicht
 speichern: ändern im Repo, dann ausrollen. Bei den Dashboards der Stapel wählt „Stapel“ zwischen live und zweit.
@@ -486,9 +492,9 @@ Was als gestört gilt (`internal/statusseite/bewertung.go`):
 | Teil | gut | gestört | ausgefallen |
 |---|---|---|---|
 | Seite | Abruf von https://oepnv.net/ (Blackbox, alle 30 s) gelingt | | in 5 Minuten misslingt mehr als jeder fünfte Abruf; ohne Blackbox-Werte zählt `up` der Auskunft |
-| Aufzeichnung | jede Quelle kam innerhalb ihrer Grenze | einige Quellen nicht | alle nicht, oder der Sammler ist für Prometheus nicht erreichbar |
-| Verarbeitung | Rückstand (letzter Abruf minus zuletzt verarbeiteter Datensatz) unter 15 Minuten | bei einigen Quellen mehr, oder `verarbeitet_fehler` | bei allen, oder der Verarbeiter ist nicht erreichbar |
-| Auswertung | was die Auskunft in ClickHouse sieht (`daten_stand_sekunden`), liegt höchstens 20 Minuten hinter dem letzten Abruf | bei einigen Quellen mehr | bei allen |
+| Aufzeichnung | jede Quelle kam innerhalb ihrer Grenze | einige Quellen nicht | alle nicht, oder der Sammler ist für Prometheus nicht erreichbar oder startete in 30 Minuten mindestens dreimal |
+| Verarbeitung | Rückstand (letzter Abruf minus zuletzt verarbeiteter Datensatz) unter 15 Minuten | bei einigen Quellen mehr, oder `verarbeitet_fehler` | bei allen, oder der Verarbeiter ist nicht erreichbar oder startete in 30 Minuten mindestens dreimal |
+| Auswertung | was die Auskunft in ClickHouse sieht (`daten_stand_sekunden`), liegt höchstens 20 Minuten hinter dem letzten Abruf | bei einigen Quellen mehr | bei allen, oder die Auskunft startete in 30 Minuten mindestens dreimal |
 
 Die Grenze einer Quelle folgt aus ihrem üblichen Abstand: der Median ihres Alters über 7 Tage ist etwa der halbe
 Abstand, sechsmal der Median (drei ausgefallene Abrufe, wie `status.gesund_nach_intervallen`) gilt als gestört,
@@ -582,14 +588,27 @@ Weiteres auf der VM:
   die Quelle dann neu beim gesicherten Stand und schrieb, was vor dem Fehler
   schon geschrieben war, ein zweites Mal (#98).
 - Die Parser schreiben nur, was sich geändert hat. Ihr Wissen darüber sichert
-  der Verarbeiter je Quelle alle `verarbeiter.gedaechtnis_abstand` (Vorgabe 30
-  min) in `verarbeiter.gedaechtnis_pfad` (Vorgabe leer: aus; zweiter Stapel
-  `/gedaechtnis`, auf der VM `/daten/oepnv/zweit/verarbeiter`). Nach einem
-  Neustart liest er die Sicherung und spielt die Antworten von ihr bis zum
-  gesicherten Stand ohne Schreiben nach; danach schreibt er genau, was er ohne
-  Neustart geschrieben hätte. Größte Sicherung ist `delfi_original_rt` mit rund
-  12 Millionen Halten: 260 MiB, 9 s zum Sichern, 13 s zum Laden. Eine Sicherung,
-  die hinter dem Stand liegt (nach `neuaufbau`), gilt nicht.
+  der Verarbeiter je Quelle in `verarbeiter.gedaechtnis_pfad` (Vorgabe leer: aus;
+  zweiter Stapel `/gedaechtnis`, auf der VM `/daten/oepnv/zweit/verarbeiter`),
+  sobald seit der letzten Sicherung `verarbeiter.gedaechtnis_abstand` (Vorgabe
+  30 min) vergangen ist oder die Daten um `verarbeiter.gedaechtnis_daten`
+  (Vorgabe 2 h) weiter sind. Nach einem Neustart liest er die Sicherung, eine
+  Quelle nach der anderen, und spielt die Antworten von ihr bis zum gesicherten
+  Stand ohne Schreiben nach (höchstens rund 2 h Aufzeichnung); danach schreibt er
+  genau, was er ohne Neustart geschrieben hätte. Eine Sicherung, die hinter dem
+  Stand liegt (nach `neuaufbau`), gilt nicht; eine ältere Fassung der Datei auch
+  nicht (dann einmal das Aufwärmen unten).
+- GTFS-RT und IRIS merken sich Schlüssel als 64-Bit-Hash statt als Text: bei
+  `delfi_original_rt` rund 12 Millionen Halte über drei Betriebstage. Die
+  Sicherung von zwei Tagen DELFI ist 127 MiB groß. Eine Kollision zweier
+  Schlüssel ist bei dieser Zahl unwahrscheinlich (etwa 1 zu 250.000) und
+  unterdrückte höchstens eine Änderungszeile.
+- `/health` antwortet 503 mit `probleme`, wenn eine Quelle gestört ist, wenn eine
+  Quelle bei Rückstand seit `verarbeiter.ohne_fortschritt` (Vorgabe 15 min)
+  keinen Stand gesichert hat, oder wenn der Verarbeiter dreimal gestartet ist,
+  ohne dass dazwischen eine Quelle einen Stand gesichert hat. Die Starts zählt
+  `neustarts.json` in `verarbeiter.gedaechtnis_pfad` (ohne den Ordner zählt
+  nichts). `fahrtenschreiber_verarbeitet_probleme` nennt die Zahl der Probleme.
 - Ohne Ordner oder ohne passende Sicherung wärmt er die Änderungserkennung mit
   der letzten Antwort jedes Stroms aus dem Tag des Stands auf. Was darin fehlt
   (Fahrten, die gerade nicht im Feed standen, Stationen, die einmal am Tag
@@ -1904,12 +1923,34 @@ zuerst Dienste dieses Stapels). Alle Dienste laufen mit nur lesbarem Wurzeldatei
 |---|---|---|---|---|
 | clickhouse | 2 | 5 GiB (`max_server_memory_usage` 4 GiB, je Abfrage 1,5 GB, kleine Caches, 4 Hintergrundplätze) | | 0,5 bis 0,9 GiB; beim Aufholen bis 1,6 Kerne |
 | sammler | 0,5 | 1,5 GiB | 1200 MiB | rund 20 MiB, beim täglichen Abruf der NeTEx-Datei kurz 1,1 GiB |
-| verarbeiter | 2 | 3 GiB | 2400 MiB | rund 1 GiB und unter 5 % CPU; beim Aufholen (4 GiB, 3 bis 4 Kerne) 3 bis 3,5 GiB |
+| verarbeiter | 2 | 4,5 GiB | 3500 MiB | lebend höchstens rund 3,1 GiB (GTFS-Fahrplan von DELFI neben der Erkennung aller Quellen), siehe unten; beim Neuaufbau `ZWEIT_VERARBEITER_CPUS=4` |
 | auskunft | 2 | 4 GiB | 3200 MiB | 3,1 bis 3,4 GiB mit vier Tagen im Speicher; Fahrplan in 30 s geladen |
 
-Die Werte stehen als Vorgaben in `compose.yml` und lassen sich über die Umgebung ändern
-(`ZWEIT_<DIENST>_CPUS`, `_SPEICHER`, `_GOMEMLIMIT`). Gebaut wird in einem eigenen BuildKit (`oepnv-zweit-bau`) mit
-2 Kernen und 3 GiB, der nach dem Bauen ruht.
+Die Werte stehen als Vorgaben in `compose.yml` und lassen sich in `/opt/oepnv-zweit/.env` ändern
+(`ZWEIT_<DIENST>_CPUS`, `_SPEICHER`, `_GOMEMLIMIT`); `dc` in `lib.sh` (und damit `ausrollen.sh` und `zurueck.sh`) gibt
+die Datei mit `--env-file` an compose. Bis 0.14.5 fehlte das, und jedes `dc up` erstellte Dienste mit den Vorgaben
+aus `compose.yml` neu. Gebaut wird in einem eigenen BuildKit (`oepnv-zweit-bau`) mit 2 Kernen und 3 GiB, der nach dem
+Bauen ruht.
+
+**Speicher des Verarbeiters (19.12.2026).** Beim Neuaufbau ab dem 13.12. beendete der Kernel den Verarbeiter bei
+3 GiB (anon-rss 3,1 GB); danach startete er 857-mal und starb jedes Mal rund 30 s nach dem Start beim Nachspielen,
+4,5 Stunden lang, während `/health` gesund meldete. Ursachen: Die Erkennung aller Quellen belegte als Text rund
+1,8 GiB, dazu kam der GTFS-Fahrplan von DELFI (2,2 GiB lebend, nacheinander mit anderen großen Datensätzen); und die
+Sicherung wurde nur nach der Uhr fällig, beim Aufholen (eine Stunde Aufzeichnung je Minute) lag sie fast einen Tag
+Daten hinter dem Stand. Gemessen auf dem Rechner mit zwei Tagen Aufzeichnung von `delfi_original_rt`, `iris`, `vbb_rt`
+und `vbn_rt` (alle gleichzeitig, ohne `GOMEMLIMIT`), vorher → nachher:
+
+| | Dauer | größter Heap | lebend danach |
+|---|---|---|---|
+| Neuaufbau 13. und 14.12. | 36 → 30 min | 3,4 → 1,4 GiB | 1,64 → 0,60 GiB |
+| Neustart mit Sicherungen | 20 min → 80 s | 3,5 → 1,4 GiB | 1,67 → 0,60 GiB |
+| GTFS-Fahrplan DELFI (13.12.), mit `GOMEMLIMIT` 1500 MiB | 2 min 44 s | 2,2 GiB | |
+| NeTEx von OpenStation (19.12.) | 9 s | 1,3 GiB | |
+
+Der Neustart schrieb in beiden Fassungen keine Zeile neu. Daraus die Grenzen: lebend höchstens rund 3,1 GiB,
+`GOMEMLIMIT` 3500 MiB darüber, der Container mit 1 GiB für Stapel, Puffer und Spielraum bei 4,5 GiB; für Neuaufbau und
+Betrieb dieselben, beim Neuaufbau nur mehr Kerne. Der laufende Stapel (0.3.3) hat dieselbe Erkennung als Text und
+liegt bei 4,2 von 6 GiB.
 
 **Speicher von ClickHouse (#97).** `system.metric_log` hat je Kennzahl eine Spalte (1.435 in 25.8). Sobald ein
 zusammengeführter Teil größer als `min_bytes_for_wide_part` (10 MiB) wird, schreibt ClickHouse ihn breit, mit einem
