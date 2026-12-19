@@ -4,3 +4,5 @@
 / </html>
 # nur die Auskunft des zweiten Stapels kennt die Fahrzeugkarte
 /karte/konfig fahrzeuge
+# Straßen und Orte der Karte
+/kartengrund/stand.json datei
