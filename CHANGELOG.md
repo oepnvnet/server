@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.7 (19.12.2026)
+
 - Eingang: `eingang-neu-laden.sh` prüft nach dem Neuladen auch die Wege aus `deploy/proxy/pruefung.txt` (Weg und Text
   der Antwort). Mit `WAECHTER_STUNDEN` wacht danach eine systemd-Einheit und setzt nach drei Fehlern in Folge von selbst
   den Stand davor ein; `--zurueck` tut das von Hand.
