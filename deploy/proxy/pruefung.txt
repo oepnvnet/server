@@ -1,0 +1,4 @@
+# Prüfungen nach dem Neuladen des Eingangs (deploy/anmeldung/eingang-neu-laden.sh) und für dessen Wächter.
+# Je Zeile: <Weg unter https://oepnv.net> <Text, der in der Antwort stehen muss>. Die Antwort muss 200 sein.
+# Misslingt eine Zeile, kehrt der Eingang zum Stand davor zurück.
+/ </html>

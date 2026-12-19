@@ -321,9 +321,22 @@ Das Skript prüft, dass https://oepnv.net/ vorher mit 200 antwortet, prüft die 
 Container, sichert die laufende als `/opt/oepnv-proxy/Caddyfile.vorher`, schreibt die neue in die bestehende Datei
 (der Container bindet die Datei selbst ein und sähe eine ersetzte nicht) und lädt mit `caddy reload` neu. Danach prüft
 es https://oepnv.net/ und, dass https://status.oepnv.net/eingang-pruefen die öffentliche Adresse der VM als Besucher
-nennt (sonst ginge `X-Forwarded-For` verloren). Misslingt eine Prüfung, schreibt es die gesicherte Datei zurück und lädt erneut. Die letzten zehn
-Stände liegen als `Caddyfile.<Zeitstempel>` daneben. Den Container des Eingangs nie neu starten oder neu erstellen und
-`oepnv-proxy-eingang` nicht anfassen: beides trennt laufende Verbindungen.
+nennt (sonst ginge `X-Forwarded-For` verloren), und jede Zeile aus `deploy/proxy/pruefung.txt`: ein Weg unter
+https://oepnv.net und ein Text, der in der Antwort stehen muss. Misslingt eine Prüfung, schreibt es die gesicherte
+Datei zurück und lädt erneut. Die letzten zehn Stände liegen als `Caddyfile.<Zeitstempel>` daneben. Den Container des
+Eingangs nie neu starten oder neu erstellen und `oepnv-proxy-eingang` nicht anfassen: beides trennt laufende
+Verbindungen.
+
+```bash
+WAECHTER_STUNDEN=48 bash deploy/anmeldung/eingang-neu-laden.sh   # nach dem Neuladen 48 Stunden wachen
+bash deploy/anmeldung/eingang-neu-laden.sh --zurueck             # Stand vor dem letzten Neuladen wieder einsetzen
+```
+
+Mit `WAECHTER_STUNDEN` startet das Skript nach dem Neuladen die systemd-Einheit `oepnv-eingang-waechter`. Sie fragt
+jede Minute am Eingang selbst (127.0.0.1:8090 mit dem Namen oepnv.net, ohne den Weg über das VPN) die Startseite und
+die Wege aus `pruefung.txt` ab. Nach drei Fehlern in Folge setzt sie `Caddyfile.vorher` wieder ein, lädt neu und endet;
+der verworfene Stand liegt dann in `Caddyfile.verworfen`, der Verlauf in `/opt/oepnv-proxy/waechter.log`. `--zurueck`
+tut dasselbe von Hand und hält den Wächter an.
 
 ## Anmeldung (authentik)
 
@@ -2040,6 +2053,62 @@ Was nur in der laufenden ClickHouse steht (Besucherzahlen `nutzung`, `reise_anfr
 Umschalten Tabelle für Tabelle mit `INSERT INTO … SELECT * FROM remote('clickhouse:9000', fahrtenschreiber.<tabelle>,
 'fahrtenschreiber', '<Kennwort>') SETTINGS max_threads = 2, max_memory_usage = 2000000000` herüber (die ClickHouse des
 zweiten Stapels muss dafür im Netz des laufenden Stapels erreichbar sein).
+
+Seit dem 19.12.2026 (Beginn 20:02 UTC) baut der zweite Stapel die ganze Geschichte ab dem 06.10.2026 auf, mit 3 Kernen
+für den Verarbeiter (`ZWEIT_VERARBEITER_CPUS=3` in `.env`, danach wieder entfernen). `editor.ab_tag` steht seitdem
+nicht mehr in `deploy/zweit/fahrtenschreiber.toml`; es gilt die Vorgabe 06.10.2026. Ablauf eines Neuaufbaus:
+
+```bash
+cd /opt/oepnv-zweit/repo/deploy/zweit
+sudo bash -c '. ./lib.sh; dc stop verarbeiter auskunft sammler'
+sudo docker exec oepnv-zweit-clickhouse-1 sh -c 'clickhouse-client --user fahrtenschreiber --password "$CLICKHOUSE_PASSWORT" -q "DROP DATABASE fahrtenschreiber SYNC"'
+sudo rm -f /daten/oepnv/zweit/verarbeiter/*.gedaechtnis
+sudo ZWEIT_START=clickhouse bash ausrollen.sh main
+sudo bash -c '. ./lib.sh; for q in $(ls /daten/fahrtenschreiber/daten/roh); do
+  dc run --rm --no-deps -T verarbeiter neuaufbau -konfig /konfig/fahrtenschreiber.toml -quelle $q -von 2026-10-06; done'
+sudo ZWEIT_START="clickhouse sammler verarbeiter" bash ausrollen.sh main   # die Auskunft erst, wenn er aufgeholt hat
+```
+
+### Umschalten der öffentlichen Seite
+
+oepnv.net zeigt nach dem Umschalten die neue Oberfläche aus dem zweiten Stapel. Umgeschaltet wird nur der Weg im
+Eingang; der laufende Stapel bleibt unverändert in Betrieb, sein Sammler zeichnet weiter auf, und der Verarbeiter des
+zweiten Stapels liest weiter dessen Rohspeicher. Der Rückweg ist deshalb allein der Weg im Eingang.
+
+Voraussetzungen:
+
+- Der Verarbeiter des zweiten Stapels hat aufgeholt (`curl -s 127.0.0.1:18191/health`), die Auskunft läuft und hat die
+  Fakten aller Tage geschrieben (`SELECT count(), min(tag), max(tag) FROM ankunft_lauf FINAL WHERE abgeschlossen`).
+- next.oepnv.net zeigt jede Seite mit Daten, auch für einen Tag im Oktober.
+- Der Eingang erreicht die Auskunft des zweiten Stapels. Einmalig, ohne Neustart des Containers:
+  `sudo docker network connect oepnv-zweit oepnv-proxy-proxy-1` (`deploy/proxy/compose.yml` nennt das Netz für den Fall,
+  dass der Container doch einmal neu entsteht). Probe:
+  `sudo docker exec oepnv-proxy-proxy-1 wget -q -O /dev/null http://oepnv-zweit-auskunft-1:8083/`.
+
+Ablauf, vom Rechner mit dem Repo:
+
+1. Einstellungen des zweiten Stapels für den öffentlichen Betrieb auf main bringen (`deploy/zweit/fahrtenschreiber.toml`:
+   Adresssuche, NINA und Länder-Sperre wie beim laufenden Stapel) und ausrollen:
+   `ssh oepnv sudo bash /opt/oepnv-zweit/repo/deploy/zweit/ausrollen.sh main`.
+2. Besucherzahlen herüberholen (siehe „Geschichte“, Tabellen `nutzung` und `reise_anfrage`).
+3. In `deploy/proxy/Caddyfile` zeigt der allgemeine Weg auf `oepnv-zweit-auskunft-1:8083`, in
+   `deploy/proxy/pruefung.txt` steht eine Zeile, die nur der neue Stand erfüllt (`/karte/konfig fahrzeuge`). Dann:
+   `WAECHTER_STUNDEN=48 bash deploy/anmeldung/eingang-neu-laden.sh`. Antwortet die neue Seite nicht wie verlangt, ist
+   nach wenigen Sekunden wieder der alte Stand aktiv; fällt sie in den 48 Stunden danach aus, kehrt der Wächter von
+   selbst zurück.
+4. Statusseite auf den Stapel hinter oepnv.net stellen: `STATUS_STAPEL=zweit` in `/opt/oepnv-status/.env`, dann
+   `bash deploy/status/ausrollen.sh`.
+
+Zurück: `bash deploy/anmeldung/eingang-neu-laden.sh --zurueck`. Danach antwortet wieder die Auskunft des laufenden
+Stapels; Besuche, die der zweite Stapel inzwischen gezählt hat, bleiben in dessen ClickHouse.
+
+Nach dem Umschalten kommt eine neue Oberfläche nicht mehr von selbst auf die öffentliche Seite (der Timer von
+next.oepnv.net gilt nur dort): `sudo OBERFLAECHE_ZIEL=/daten/oepnv/zweit/oberflaeche bash
+/opt/oepnv-zweit/repo/deploy/oberflaeche.sh` holt das neueste Release, die Auskunft braucht dafür keinen Neustart.
+
+Später, jeder Schritt für sich: der Sammler des zweiten Stapels ruft alle Quellen selbst ab (dann endet der des
+laufenden Stapels), `gleise` und `strassen` für den zweiten Stapel (#92), der Eingang mit Zwischenspeicher,
+`/opt/oepnv-next` abbauen, den laufenden Stapel abbauen.
 
 ### Vergleich
 
