@@ -5,6 +5,12 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Eingang: `eingang-neu-laden.sh` prüft nach dem Neuladen auch die Wege aus `deploy/proxy/pruefung.txt` (Weg und Text
+  der Antwort). Mit `WAECHTER_STUNDEN` wacht danach eine systemd-Einheit und setzt nach drei Fehlern in Folge von selbst
+  den Stand davor ein; `--zurueck` tut das von Hand.
+- Zweiter Stapel: `editor.ab_tag` entfällt, die Fakten beginnen wie beim laufenden Stapel am 06.10.2026. Ablauf des
+  Neuaufbaus und des Umschaltens der öffentlichen Seite in `docs/betrieb.md`.
+
 ## 0.14.6 (19.12.2026)
 
 - Verarbeiter: Die Änderungserkennung braucht nur noch rund ein Drittel des Speichers. GTFS-RT und IRIS merken sich Schlüssel

@@ -40,11 +40,6 @@ photon_url = "http://127.0.0.1:9/aus"
 nina_url = "http://127.0.0.1:9/aus"
 sperr_laender = []
 
-[editor]
-# Fakten ab dem ersten Tag, den dieser Stapel verarbeitet hat (Beginn der Verarbeitung, docs/betrieb.md „Zweiter
-# Stapel“); frühere Tage hätten hier keine Echtzeit. Für einen vollständigen Neuaufbau auf die Vorgabe zurücksetzen.
-ab_tag = "2026-12-13"
-
 [quellen.callabike]
 aktiv = true
 [quellen.callabike_stammdaten]
