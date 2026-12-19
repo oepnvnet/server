@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.8 (19.12.2026)
+
 - oepnv.net zeigt die neue Oberfläche aus dem zweiten Stapel: Der allgemeine Weg im Eingang führt zu dessen Auskunft
   (`oepnv-zweit-auskunft-1:8083`), `pruefung.txt` verlangt die Fahrzeugkarte in `/karte/konfig`. Der zweite Stapel
   sucht Adressen über Photon, zeigt NINA-Warnungen und sperrt Länder wie der bisherige. Rückweg:
