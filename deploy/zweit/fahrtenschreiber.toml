@@ -33,12 +33,10 @@ echtzeit_max_aenderungen = 450000000
 # weniger Tage im Speicher als beim laufenden Stapel (31 und 28): der Stapel hat 4 GiB statt 16 GiB
 tage_im_speicher = 4
 vorladen_tage = 2
-# keine Abrufe bei Anbietern, die einen zweiten Abrufer nicht zulassen: ohne Adresssuche (Photon), ohne
-# NINA-Warnungen, ohne Länder-Sperre (Listen von ipdeny.com; next.oepnv.net liegt hinter der Anmeldung). Beide
-# Adressen müssen gültig sein; Port 9 auf dem eigenen Container lehnt sofort ab, die Auskunft zeigt dann nichts davon.
-photon_url = "http://127.0.0.1:9/aus"
-nina_url = "http://127.0.0.1:9/aus"
-sperr_laender = []
+# öffentliche Seite seit dem Umschalten: Adresssuche (Photon) und NINA-Warnungen mit den Vorgaben, Länder-Sperre wie
+# beim bisherigen Stapel (Listen von ipdeny.com, zwischengespeichert im Ordner der Tagesdateien)
+sperr_laender = ["cn"]
+sperr_ordner = "/tage/sperrlisten"
 
 [quellen.callabike]
 aktiv = true
