@@ -40,7 +40,8 @@ func (p *NeTEx) gedaechtnis() []any       { return []any{&p.b} }
 func (p *Phaenologie) gedaechtnis() []any { return []any{&p.stationen} } // Lage der Stationen aus der Stationsliste
 
 // gedaechtnisFassung ändert sich, wenn sich die Felder eines Parsers ändern; ältere Dateien gelten dann nicht.
-const gedaechtnisFassung = 1
+// 2: Schlüssel von GTFS-RT und IRIS als 64-Bit-Hash (19.12.2026)
+const gedaechtnisFassung = 2
 
 // gedaechtnisKopf steht am Anfang der Datei: Die Erkennung gilt nach dem Datensatz Nr des Tages Tag.
 type gedaechtnisKopf struct {
@@ -175,16 +176,33 @@ func (s *schreiber) hashes(m map[string]uint64) {
 	}
 }
 
+func (s *schreiber) zahlen(m map[uint64]uint64) {
+	s.zahl(uint64(len(m)))
+	for k, v := range m {
+		s.fest(k)
+		s.fest(v)
+	}
+}
+
 func (s *schreiber) feld(f any) error {
 	switch v := f.(type) {
-	case *map[string]uint64:
-		s.hashes(*v)
-	case *map[string]map[string]uint64:
+	case *map[uint64]uint64:
+		s.zahlen(*v)
+	case *map[string]map[uint64]uint64:
 		s.zahl(uint64(len(*v)))
 		for k, m := range *v {
 			s.text(k)
-			s.hashes(m)
+			s.zahlen(m)
 		}
+	case *map[uint64]string:
+		s.zahl(uint64(len(*v)))
+		for k, t := range *v {
+			s.fest(k)
+			s.text(t)
+		}
+	case *map[string]uint64:
+		s.hashes(*v)
+
 	case *bestand:
 		s.zahl(uint64(len(*v)))
 		for k, m := range *v {
@@ -259,9 +277,26 @@ func (l *leser) text() string {
 	return string(b)
 }
 
+// vorab: so viele Einträge legt das Lesen einer Map gleich an. Ohne Vorgabe wuchs die Map beim Laden mehrfach auf das
+// Doppelte, und alte und neue Fassung lagen kurz nebeneinander; bei einer beschädigten Anzahl begrenzt es die Anforderung.
+const vorab = 1 << 25
+
+func (l *leser) zahlen() map[uint64]uint64 {
+	n := l.anzahl()
+	m := make(map[uint64]uint64, min(n, vorab))
+	for range n {
+		if l.err != nil {
+			break
+		}
+		k := l.fest()
+		m[k] = l.fest()
+	}
+	return m
+}
+
 func (l *leser) hashes() map[string]uint64 {
 	n := l.anzahl()
-	m := make(map[string]uint64, min(n, 1<<16))
+	m := make(map[string]uint64, min(n, vorab))
 	for range n {
 		if l.err != nil {
 			break
@@ -274,21 +309,34 @@ func (l *leser) hashes() map[string]uint64 {
 
 func (l *leser) feld(f any) error {
 	switch v := f.(type) {
-	case *map[string]uint64:
-		*v = l.hashes()
-	case *map[string]map[string]uint64:
+	case *map[uint64]uint64:
+		*v = l.zahlen()
+	case *map[string]map[uint64]uint64:
 		n := l.anzahl()
-		*v = make(map[string]map[string]uint64, min(n, 1<<10))
+		*v = make(map[string]map[uint64]uint64, min(n, 1<<10))
 		for range n {
 			if l.err != nil {
 				break
 			}
 			k := l.text()
-			(*v)[k] = l.hashes()
+			(*v)[k] = l.zahlen()
 		}
+	case *map[uint64]string:
+		n := l.anzahl()
+		*v = make(map[uint64]string, min(n, vorab))
+		for range n {
+			if l.err != nil {
+				break
+			}
+			k := l.fest()
+			(*v)[k] = l.text()
+		}
+	case *map[string]uint64:
+		*v = l.hashes()
+
 	case *bestand:
 		n := l.anzahl()
-		*v = make(bestand, min(n, 1<<16))
+		*v = make(bestand, min(n, vorab))
 		for range n {
 			if l.err != nil {
 				break
@@ -298,7 +346,7 @@ func (l *leser) feld(f any) error {
 		}
 	case *map[string]string:
 		n := l.anzahl()
-		*v = make(map[string]string, min(n, 1<<16))
+		*v = make(map[string]string, min(n, vorab))
 		for range n {
 			if l.err != nil {
 				break
@@ -308,7 +356,7 @@ func (l *leser) feld(f any) error {
 		}
 	case *map[string][2]float32:
 		n := l.anzahl()
-		*v = make(map[string][2]float32, min(n, 1<<16))
+		*v = make(map[string][2]float32, min(n, vorab))
 		for range n {
 			if l.err != nil {
 				break

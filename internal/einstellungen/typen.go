@@ -632,6 +632,11 @@ type Verarbeiter struct {
 	// je Strom auf. GedaechtnisAbstand: so oft je Quelle sichern.
 	GedaechtnisPfad    string `toml:"gedaechtnis_pfad"`
 	GedaechtnisAbstand Dauer  `toml:"gedaechtnis_abstand"`
+	// GedaechtnisDaten: höchstens so viel aufgezeichnete Zeit liegt zwischen zwei Sicherungen einer Quelle; so viel spielt
+	// ein Neustart höchstens nach. Beim Aufholen verarbeitet der Verarbeiter eine Stunde Aufzeichnung in einer Minute.
+	GedaechtnisDaten Dauer `toml:"gedaechtnis_daten"`
+	// OhneFortschritt: /health meldet eine Quelle als gestört, wenn sie so lange bei vorhandenem Rückstand nichts gesichert hat.
+	OhneFortschritt Dauer `toml:"ohne_fortschritt"`
 }
 
 type Rohspeicher struct {

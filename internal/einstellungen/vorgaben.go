@@ -372,6 +372,8 @@ func Vorgaben() Einstellungen {
 			// delfi_original_rt merkt sich rund 12 Millionen Halte (Dezember 2026): eine Sicherung braucht rund 9 s und
 			// 260 MiB auf der Platte, Laden 13 s; ein Neustart spielt höchstens diesen Abstand an Antworten nach
 			GedaechtnisAbstand: Dauer(30 * time.Minute),
+			GedaechtnisDaten:   Dauer(2 * time.Hour), // beim Neuaufbau rund alle zwei Minuten eine Sicherung
+			OhneFortschritt:    Dauer(15 * time.Minute),
 		},
 		Auskunft: Auskunft{
 			Adresse: "127.0.0.1:8082",

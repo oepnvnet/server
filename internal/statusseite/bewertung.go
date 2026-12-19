@@ -43,6 +43,7 @@ type Messung struct {
 	Verarbeitet map[string]float64 // Quelle → Zeit des zuletzt verarbeiteten Datensatzes
 	Stand       map[string]float64 // Quelle → was die Auskunft in ClickHouse als verarbeitet sieht
 	Fehler      map[string]float64 // Quelle → 1, wenn die Verarbeitung gestört war
+	Neustarts   map[string]float64 // Dienst (sammler, verarbeiter, auskunft) → Starts des Containers in 30 Minuten
 }
 
 // Grenzen legt fest, ab wann etwas als gestört gilt.
@@ -52,11 +53,15 @@ type Grenzen struct {
 	Rueckstand time.Duration            // Verarbeitung: so weit darf sie hinter dem Abruf liegen
 	Auswertung time.Duration            // Auswertung: so weit darf der Stand der Auskunft hinter dem Abruf liegen
 	Erreichbar float64                  // Anteil der Zeit, ab dem ein Dienst oder die Seite als erreichbar gilt
+	// Neustarts: ab so vielen Starts eines Dienstes in 30 Minuten steht sein Teil als Ausfall da. Ein Dienst, der kurz nach
+	// jedem Start abstürzt, ist für Prometheus meist erreichbar und meldet nach jedem Start keinen Fehler (19.12.2026:
+	// Verarbeiter des zweiten Stapels 857 Starts in 4,5 Stunden).
+	Neustarts float64
 }
 
 // StandardGrenzen sind die Vorgaben; begründet in docs/betrieb.md, Abschnitt „Statusseite“.
 func StandardGrenzen() Grenzen {
-	return Grenzen{MinAlter: 10 * time.Minute, Rueckstand: 15 * time.Minute, Auswertung: 20 * time.Minute, Erreichbar: 0.8}
+	return Grenzen{MinAlter: 10 * time.Minute, Rueckstand: 15 * time.Minute, Auswertung: 20 * time.Minute, Erreichbar: 0.8, Neustarts: 3}
 }
 
 func (g Grenzen) alter(quelle string) time.Duration {
@@ -101,8 +106,13 @@ func seite(m Messung, g Grenzen) Befund {
 	return Befund{Zustand: Gut}
 }
 
+// startetImmerWieder meldet, ob ein Dienst in 30 Minuten mindestens g.Neustarts-mal gestartet wurde.
+func startetImmerWieder(m Messung, g Grenzen, dienst string) bool {
+	return g.Neustarts > 0 && m.Neustarts[dienst] >= g.Neustarts
+}
+
 func aufzeichnung(m Messung, g Grenzen) Befund {
-	if v, da := m.Oben["sammler"]; da && v < g.Erreichbar {
+	if v, da := m.Oben["sammler"]; da && v < g.Erreichbar || startetImmerWieder(m, g, "sammler") {
 		return Befund{Zustand: Ausfall, Quellen: len(m.Letzter)}
 	}
 	return ueber(m.Letzter, func(q string, t float64) (float64, bool) {
@@ -112,7 +122,7 @@ func aufzeichnung(m Messung, g Grenzen) Befund {
 }
 
 func verarbeitung(m Messung, g Grenzen) Befund {
-	if v, da := m.Oben["verarbeiter"]; da && v < g.Erreichbar {
+	if v, da := m.Oben["verarbeiter"]; da && v < g.Erreichbar || startetImmerWieder(m, g, "verarbeiter") {
 		return Befund{Zustand: Ausfall, Quellen: len(m.Verarbeitet)}
 	}
 	return ueber(m.Verarbeitet, func(q string, t float64) (float64, bool) {
@@ -125,6 +135,9 @@ func verarbeitung(m Messung, g Grenzen) Befund {
 }
 
 func auswertung(m Messung, g Grenzen) Befund {
+	if startetImmerWieder(m, g, "auskunft") {
+		return Befund{Zustand: Ausfall, Quellen: len(m.Stand)}
+	}
 	return ueber(m.Stand, func(q string, t float64) (float64, bool) {
 		abstand := 0.0
 		if a, da := m.Letzter[q]; da && a > t {

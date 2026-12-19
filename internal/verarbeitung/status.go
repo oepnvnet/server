@@ -19,6 +19,7 @@ var (
 	metrikQuarantaene = prometheus.NewDesc("fahrtenschreiber_verarbeitet_quarantaene", "Datensätze in der Quarantäne je Quelle seit dem Start", []string{"quelle"}, nil)
 	metrikLetzte      = prometheus.NewDesc("fahrtenschreiber_verarbeitet_letzte_zeit_sekunden", "Unix-Zeit des zuletzt verarbeiteten Datensatzes", []string{"quelle"}, nil)
 	metrikFehler      = prometheus.NewDesc("fahrtenschreiber_verarbeitet_fehler", "1, solange die Verarbeitung einer Quelle gestört ist", []string{"quelle"}, nil)
+	metrikProbleme    = prometheus.NewDesc("fahrtenschreiber_verarbeitet_probleme", "Zahl der Probleme, die /health meldet (gestörte Quellen, Quellen ohne Fortschritt, Starts ohne Fortschritt)", nil, nil)
 )
 
 type sammlerMetriken struct{ v *Verarbeiter }
@@ -28,6 +29,7 @@ func (s sammlerMetriken) Describe(ch chan<- *prometheus.Desc) {
 	ch <- metrikQuarantaene
 	ch <- metrikLetzte
 	ch <- metrikFehler
+	ch <- metrikProbleme
 }
 
 func (s sammlerMetriken) Collect(ch chan<- prometheus.Metric) {
@@ -41,9 +43,10 @@ func (s sammlerMetriken) Collect(ch chan<- prometheus.Metric) {
 		}
 		ch <- prometheus.MustNewConstMetric(metrikFehler, prometheus.GaugeValue, fehler, q)
 	}
+	ch <- prometheus.MustNewConstMetric(metrikProbleme, prometheus.GaugeValue, float64(len(s.v.probleme(time.Now()))))
 }
 
-// Handler liefert /health (JSON, 200 oder 503 bei gestörter Quelle) und /metrics.
+// Handler liefert /health (JSON, 200 oder 503 bei einem Problem, siehe probleme) und /metrics.
 func (v *Verarbeiter) Handler() http.Handler {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(sammlerMetriken{v}, collectors.NewGoCollector())
@@ -57,16 +60,13 @@ func (v *Verarbeiter) Handler() http.Handler {
 			namen = append(namen, n)
 		}
 		sort.Strings(namen)
-		gesund := true
-		var probleme []string
+		probleme := v.probleme(time.Now())
+		gesund := len(probleme) == 0
 		quellen := map[string]any{}
 		for _, n := range namen {
 			s := st[n]
-			if s.Fehler != "" {
-				gesund = false
-				probleme = append(probleme, n+": "+s.Fehler)
-			}
-			quellen[n] = map[string]any{"tag": s.Tag, "datensatz": s.Datensatz, "letzte_zeit": s.LetzteZeit.Format(time.RFC3339), "datensaetze": s.Datensaetze, "quarantaene": s.Quarantaene}
+			quellen[n] = map[string]any{"tag": s.Tag, "datensatz": s.Datensatz, "letzte_zeit": s.LetzteZeit.Format(time.RFC3339), "datensaetze": s.Datensaetze,
+				"quarantaene": s.Quarantaene, "rueckstand": s.Rueckstand, "fortschritt": s.Fortschritt.Format(time.RFC3339)}
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if !gesund {

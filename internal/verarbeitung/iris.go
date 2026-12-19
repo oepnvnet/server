@@ -16,14 +16,14 @@ import (
 // Änderungen und Meldungen werden nur geschrieben, wenn sie neu sind.
 type IRIS struct {
 	mu       sync.Mutex
-	stand    map[string]map[string]uint64 // je Betriebstag: eva|id|art → Fingerabdruck
-	meldung  map[string]uint64
-	meldTage map[string]string // Schlüssel → Abruftag, zum Aufräumen
+	stand    map[string]map[uint64]uint64 // je Betriebstag: schluessel(eva, id, art) → Fingerabdruck
+	meldung  map[uint64]uint64
+	meldTage map[uint64]string // Schlüssel → Abruftag, zum Aufräumen
 	geraeumt string            // Grenze der letzten Aufräumrunde; aufgeräumt wird einmal je Tag
 }
 
 func NeuIRIS() *IRIS {
-	return &IRIS{stand: map[string]map[string]uint64{}, meldung: map[string]uint64{}, meldTage: map[string]string{}}
+	return &IRIS{stand: map[string]map[uint64]uint64{}, meldung: map[uint64]uint64{}, meldTage: map[uint64]string{}}
 }
 
 type irisTafel struct {
@@ -159,7 +159,7 @@ func (p *IRIS) Verarbeite(k Kontext, aus Ausgabe) error {
 				ev := e.ev
 				ist, storno := irisZeit(ev.CT, zone), irisZeit(ev.CLT, zone)
 				fa := fingerabdruck(ist, ev.CP, ev.CS, storno, ev.CPTH, ev.Linie)
-				if !neu(p.stand, tagText, eva+"|"+h.ID+"|"+e.art, fa) {
+				if !neu(p.stand, tagText, schluessel(eva, h.ID, e.art), fa) {
 					continue
 				}
 				if err := aus.Fuege("iris_aenderung", betriebstag, evaNr, h.ID, d.Zeit, e.art, ist, ev.CP, ev.CS, storno, ev.CPTH, ev.Linie); err != nil {
@@ -184,13 +184,13 @@ func (p *IRIS) Verarbeite(k Kontext, aus Ausgabe) error {
 }
 
 func (p *IRIS) meldungSchreiben(m irisMeldung, eva uint32, id string, d rohspeicher.Datensatz, zone *time.Location, aus Ausgabe) error {
-	schluessel := m.ID + "|" + strconv.FormatUint(uint64(eva), 10) + "|" + id
+	s := schluessel(m.ID, strconv.FormatUint(uint64(eva), 10), id)
 	fa := fingerabdruck(m.Typ, m.Code, m.Kategorie, m.Prio, m.Von, m.Bis, m.TS, m.Del)
-	if alt, ok := p.meldung[schluessel]; ok && alt == fa {
+	if alt, ok := p.meldung[s]; ok && alt == fa {
 		return nil
 	}
-	p.meldung[schluessel] = fa
-	p.meldTage[schluessel] = d.Zeit.Format("20060102")
+	p.meldung[s] = fa
+	p.meldTage[s] = d.Zeit.Format("20060102")
 	var code *uint16
 	if c, err := strconv.ParseUint(m.Code, 10, 16); err == nil {
 		code = zeiger(uint16(c))
