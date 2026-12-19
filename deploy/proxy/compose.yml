@@ -19,6 +19,7 @@ services:
       default:
         ipv4_address: ${PROXY_IP:-172.31.90.2}
       auskunft: {}
+      zweit: {}
     read_only: true
     tmpfs:
       - /config
@@ -43,4 +44,9 @@ networks:
   # Netz des laufenden Stapels, in dem die Auskunft unter ihrem Namen erreichbar ist
   auskunft:
     name: ${PROXY_NETZ:-deploy_default}
+    external: true
+  # Netz des zweiten Stapels: seine Auskunft ist die öffentliche Seite. Der laufende Container ist dem Netz mit
+  # `docker network connect oepnv-zweit oepnv-proxy-proxy-1` beigetreten, ohne neu zu entstehen.
+  zweit:
+    name: ${PROXY_NETZ_ZWEIT:-oepnv-zweit}
     external: true
