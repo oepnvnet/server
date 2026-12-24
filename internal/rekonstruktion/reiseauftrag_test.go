@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -70,5 +71,63 @@ func TestReiseAuftrag(t *testing.T) {
 	code, s = hole("/reise/zeiten?von=halt:A&nach=halt:D&von_h=7&bis_h=9")
 	if code != 200 || !strings.Contains(s, `"abfahrten"`) {
 		t.Fatalf("Ergebnis nach Abbruch: %d %s", code, s[:min(len(s), 300)])
+	}
+}
+
+// Fragt niemand mehr nach einer Rechnung, endet sie nach auskunft.reise_zeiten_verlassen und gibt ihren Platz frei; die
+// nächste Anfrage rechnet neu. Solange jemand wartet, läuft sie weiter.
+func TestReiseAuftragVerlassen(t *testing.T) {
+	a, q, _ := langsameAuskunft(t, time.Minute)
+	a.geo = NeueGeo("http://127.0.0.1:1", "", "test", time.Second)
+	a.jetzt = func() time.Time { return testTag.Zeit().Add(5 * 24 * time.Hour) }
+	a.e.ReiseZeitenVerlassen, a.e.ReiseZeitenAbschnitt = einstellungen.Dauer(60*time.Millisecond), einstellungen.Dauer(150*time.Millisecond)
+	frage := func() {
+		a.OeffentlicherHandler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/reise/zeiten?von=halt:A&nach=halt:D&von_h=8&bis_h=9&fortschritt=1", nil))
+	}
+	auftrag := func() *reiseAuftrag {
+		a.auftraege.mu.Lock()
+		defer a.auftraege.mu.Unlock()
+		return a.auftraege.m["halt:a|halt:d|8|9|alle"]
+	}
+	frage() // ein Abschnitt, länger als die Frist: die Quelle lädt noch
+	x := auftrag()
+	if _, fertig, _ := x.stand(0); fertig {
+		t.Fatal("die Rechnung endete, obwohl noch jemand wartete")
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	if _, err := x.warte(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("die verlassene Rechnung soll abgebrochen enden: %v", err)
+	}
+	if n := len(a.plaetze.tage); n != 0 {
+		t.Fatalf("%d Rechenplätze sind noch belegt", n)
+	}
+	close(q.frei)
+	frage()
+	if y := auftrag(); y == x {
+		t.Fatal("die nächste Anfrage soll neu rechnen")
+	} else if ant, err := y.warte(ctx); err != nil || len(ant.Abfahrten) == 0 {
+		t.Fatalf("neue Rechnung: %v %v", ant, err)
+	}
+}
+
+// Eine einzelne Reise, deren Anfrage endet, hört auf zu suchen: Sie liefert keine Antwort und lässt den Platz frei.
+func TestReiseEndetMitDerAnfrage(t *testing.T) {
+	a := testAuskunft(t)
+	ab := time.Unix(zeit(a.p, 8, 0), 0)
+	a.plaetze.einzeln <- struct{}{} // eine andere Reise rechnet
+	ctx, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer stop()
+	if ant, err := a.Reise(ctx, "halt:A", "halt:D", ab); ant != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("wartend beendet: %v %v", ant, err)
+	}
+	<-a.plaetze.einzeln
+	r := NeuerRouter(a.p, a.n, a.e)
+	s := sucheAb(a.p, 8, 0, "A", "D", nil, Soll)
+	if s.Kontext = context.Background(); !r.Suche(s).Gefunden {
+		t.Fatal("laufende Anfrage: die Verbindung fehlt")
+	}
+	if s.Kontext = ctx; r.Suche(s).Gefunden {
+		t.Fatal("die Suche einer beendeten Anfrage lief weiter")
 	}
 }

@@ -864,8 +864,16 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   13.11. bis 15.12.2026 (7 bis 9 Uhr, 18 Tage): Kassel Hbf → Göttingen 129 von 144 Fahrten ohne Echtzeit (RE98 und
   RT5 bis Wilhelmshöhe; Tage vor dem Fahrplanwechsel am 13.12. haben kaum passende Echtzeit, Issue #19), Berlin Hbf →
   Potsdam Hbf 13 von 144.
-- Jede Rechnung läuft als Auftrag unabhängig von der Verbindung (höchstens `auskunft.reise_zeiten_auftraege`
-  zugleich, längstens `auskunft.reise_zeiten_frist`); gleiche Anfragen teilen sich einen. Mit `fortschritt=1`
+- Jede Rechnung läuft als Auftrag (höchstens `auskunft.reise_zeiten_auftraege` zugleich, längstens
+  `auskunft.reise_zeiten_frist`); gleiche Anfragen teilen sich einen. Fragt `auskunft.reise_zeiten_verlassen` (10 s) lang
+  niemand mehr nach, endet die Rechnung; ihre fertigen Tage bleiben im Zwischenspeicher. Auch eine einzelne Reise
+  (`/reise/einzeln`) hört auf zu suchen, sobald ihre Anfrage endet; davon rechnen `auskunft.reise_einzeln_gleichzeitig`
+  (1) zugleich, weitere warten.
+- Eine Rechnung nimmt ihre Tage der Reihe nach und liest so jeden Tag höchstens einmal aus seiner Datei. Gestern und heute
+  weichen dabei nie aus dem Speicher: Karte und Tafel brauchen sie, und sie laden 10 bis 17 s aus ClickHouse. Solange ein
+  neuer Fahrplan neben dem alten lädt, wartet jede Reise.
+- Die Verbindungen reichen zuerst nur eine Stunde und die Luftlinie mit 100 km/h über die letzte Abfahrt hinaus; reicht das
+  nicht, verdoppelt sich das Fenster bis `auskunft.reise_zeiten_spanne`. Das Ergebnis ist dasselbe wie mit dem vollen Fenster. Mit `fortschritt=1`
   antwortet die Auskunft in Abschnitten von `auskunft.reise_zeiten_abschnitt` (Vorgabe 2 s) und schließt mit
   `{"weiter": n, "auftrag": id}`; die Seite fragt mit `ab=n&auftrag=id` weiter. Grund: ein vorgeschalteter Proxy gibt eine
   Antwort erst am Ende weiter und bricht lange Antworten ab. Eine fertige Rechnung bleibt
@@ -2080,6 +2088,23 @@ Kernel beendet; jeder Neustart kostete die öffentliche Seite rund 20 Sekunden b
 - 22-mal, weil der VM der Speicher ausging: Der Dienst `strassen` des bisherigen Stapels lud alle sechs Stunden das ganze
   Straßennetz (5,7 bis 7,3 GiB), auch wenn es nichts zu tun gab, und `oom_score_adj` 500 machte die öffentliche Seite zum
   ersten Opfer. Der Verarbeiter wurde dabei 6-mal beendet.
+
+Seit den festen Rechenplätzen, den wiederverwendeten Listen und den Tagen der Reihe nach (0.14.x, 24.12.2026), gemessen
+mit den aufgezeichneten Tagen 9. bis 16.12.2026 im Container mit 5 GiB und 2 Kernen, `GOMEMLIMIT` 4000 MiB:
+
+| | vorher | nachher |
+|---|---|---|
+| Köln Hbf → Bonn Hbf, 6 bis 9 Uhr, sieben Tage | 9,8 s | 1,5 s |
+| danach Freiburg Hbf → Titisee | nach 26 s nicht fertig | 0,1 s |
+| Tafel eines Bahnhofs währenddessen, längste | 42,7 s | 0,1 s |
+| Köln → Bonn, nachdem drei Besucher lange Reisen verließen | nach 25 s nicht fertig | 8,2 s |
+| Tafel währenddessen, längste | 74,7 s | 0,1 s |
+| heute oder gestern neu aus ClickHouse geladen | 2-mal | nie |
+
+Zehn Vergleichsreisen (kurz, lang, über Mitternacht, Wochenende) gaben Zeichen für Zeichen dieselbe Antwort. Der Heap darf
+bis `GOMEMLIMIT` wachsen und tut es unter Last auch (Spitze 4,2 GiB); mit 3000 MiB rechnete derselbe Ablauf gleich schnell,
+gebraucht wird also weniger als 3 GiB. Auf dem Server kommen die Zwischenspeicher der Karte und der Auswertungen dazu
+(höchstens rund 0,8 GiB).
 
 **Speicher von ClickHouse (#97).** `system.metric_log` hat je Kennzahl eine Spalte (1.435 in 25.8). Sobald ein
 zusammengeführter Teil größer als `min_bytes_for_wide_part` (10 MiB) wird, schreibt ClickHouse ihn breit, mit einem

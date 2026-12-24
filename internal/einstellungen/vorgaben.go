@@ -453,6 +453,7 @@ func Vorgaben() Einstellungen {
 			ReiseZeitenMaxTage:      28,
 			ReiseZeitenMinTage:      10,
 			ReiseZeitenGleichzeitig: 2, // zwei Tage zugleich: je Tag rund 0,5 GB Verbindungen (Lübeck → München, 10.10.2026)
+			ReiseGleichzeitig:       1,
 			ReiseZeitenStand:        6, // 24.12.2026: 6 = ohne Angaben des vorigen Laufs, doppelte Fahrten einmal; 5 = anderer Lauf erst nach bestätigtem Halt; 4 = ohne Angaben eines anderen Laufs (Zeitleiste.Lage); 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt
 			ReiseZeitenAufbewahrung: Dauer(90 * 24 * time.Hour),
 			ReiseZeitenNachtStunde:  5, // nach dem Abschluss des Vortags und dem nächtlichen Antwort-Abgleich
@@ -465,6 +466,7 @@ func Vorgaben() Einstellungen {
 			AntwortenGepacktMB:      64,
 			ReiseZeitenAuftraege:    6,
 			ReiseZeitenFrist:        Dauer(30 * time.Minute),
+			ReiseZeitenVerlassen:    Dauer(10 * time.Second), // die Seite fragt sofort weiter, nach einem Netzfehler bis zu fünfmal im Abstand von 2 s
 			ReiseZeitenNachlauf:     Dauer(15 * time.Minute),
 			ReiseZeitenAbschnitt:    Dauer(2 * time.Second), // kurz genug für Proxys, die eine Antwort erst am Ende weitergeben
 			PrognoseStufenMin:       []int{30, 15, 5},

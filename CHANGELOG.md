@@ -12,6 +12,13 @@ in Konfiguration, Datenformat oder API.
 - Karte: „Zu meinem Standort“ darf den Browser nach dem Standort fragen (`Permissions-Policy: geolocation=(self)`).
 - Fehlermeldungen sagen Besuchern, was sie tun können, statt Einstellungen, das Log oder die Kennung des Fahrplans zu
   nennen. Die Ursache steht im Log der Auskunft.
+- Reise: Eine Rechnung kann die Seite nicht mehr anhalten. Gestern und heute bleiben im Speicher, auch wenn eine Reise über
+  viele Tage rechnet; bisher luden Karte und Tafel sie danach jedes Mal 10 bis 17 s neu. Wer die Seite verlässt, beendet
+  seine Rechnung nach zehn Sekunden (`auskunft.reise_zeiten_verlassen`), eine einzelne Reise sofort. Einzelne Reisen
+  rechnen nacheinander (`auskunft.reise_einzeln_gleichzeitig`), und während ein neuer Fahrplan lädt, rechnet keine.
+- Reise: schneller, bei gleichem Ergebnis. Köln Hbf → Bonn Hbf über sieben Tage braucht 1,5 statt 9,8 s: Die Tage rechnen der
+  Reihe nach, das Netz reicht nur so weit wie nötig, und Tagesdateien lesen sich in einem Drittel der Zeit.
+- Zweiter Stapel: neun statt vier Tage im Speicher (`auskunft.tage_im_speicher`), sieben davon vorab geladen.
 
 ## 0.14.22 (24.12.2026)
 

@@ -57,7 +57,9 @@ type Auskunft struct {
 	zusatz    []func(*frische.Mux) // weitere Routen, etwa der Abfrage-Editor
 	intern    []func(*frische.Mux) // weitere Routen nur am internen Port
 	start     startSpeicher
+	dateiMu   sync.Mutex     // Lesen der Tagesdateien nacheinander, unabhängig vom Laden aus ClickHouse (ladeMu)
 	reise     reiseSpeicher  // Reisezeiten abgeschlossener Tage
+	plaetze   rechenplaetze  // begrenzt, wie viele Reisen zugleich rechnen
 	auftraege reiseAuftraege // laufende und kürzlich fertige Rechnungen der Reisezeiten
 	prognose  prognoseSpeicher
 
@@ -101,7 +103,7 @@ func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger
 		nutzeragent = geo.Nutzeragent
 	}
 	return &Auskunft{e: e, q: q, geo: geo, log: log, zone: zone, jetzt: time.Now, gattungen: g, echtzeit: plan, tage: map[Datum]*Zeitleiste{}, genutzt: map[Datum]time.Time{},
-		ladungen: map[Datum]*tagLadung{}, planAbdruck: planAbdruck(plan),
+		ladungen: map[Datum]*tagLadung{}, planAbdruck: planAbdruck(plan), plaetze: neueRechenplaetze(e),
 		reisen: zwischenspeicher.NeuerSpeicher[reiseSchluessel, *Antwort](speicherReiseEinzeln, int64(e.ReiseEinzelnSpeicherMB)<<20),
 		karte:  kartenSpeicher{lagen: zwischenspeicher.NeuerSpeicher[kartenSchluessel, *Kartenlage](speicherKarte, int64(e.KarteZwischenspeicherMB)<<20)},
 		nina:   NeueNina(e.NinaURL, e.NinaQuellen, e.NinaAbstand.D(), e.NinaMax, nutzeragent, e.GeoZeitlimit.D())}, nil
@@ -148,8 +150,6 @@ func (a *Auskunft) Lauf(ctx context.Context) {
 
 // Aktualisiere lädt eine neue Fahrplanversion und neue Echtzeit der Tage ab gestern.
 func (a *Auskunft) Aktualisiere(ctx context.Context) error {
-	a.ladeMu.Lock()
-	defer a.ladeMu.Unlock()
 	v, err := a.q.NeuesteVersion(ctx, a.e.FahrplanQuelle)
 	if err != nil {
 		a.setzeFehler(err)
@@ -158,7 +158,19 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 	a.mu.RLock()
 	alt := a.p
 	a.mu.RUnlock()
-	if alt == nil || alt.Version != v {
+	neuerPlan := alt == nil || alt.Version != v
+	if neuerPlan {
+		// Der neue Fahrplan lädt neben dem alten; rechnet dabei noch eine Reise, reicht der Speicher nicht. Erst die Plätze,
+		// dann ladeMu: Eine rechnende Reise wartet selbst auf Tage, die unter ladeMu laden.
+		frei, err := a.plaetze.alle(ctx)
+		if err != nil {
+			return err
+		}
+		defer frei()
+	}
+	a.ladeMu.Lock()
+	defer a.ladeMu.Unlock()
+	if neuerPlan {
 		start := time.Now()
 		p, ausDatei := a.ladeFahrplanDatei(v)
 		if !ausDatei {
@@ -329,15 +341,26 @@ func (a *Auskunft) ladeTag(basis context.Context, l *tagLadung, d Datum) {
 
 // ladeTagGesperrt lädt unter ladeMu, damit Tage nacheinander laden und der Speicher nicht kurzzeitig
 // über die Grenze steigt. Die Zeitgrenze zählt ab dem Beginn des Ladens, das Warten davor zählt nicht.
+// Abgeschlossene Tage kommen aus ihrer Datei, ohne auf das Laden aus ClickHouse zu warten.
 func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) (z *Zeitleiste, err error) {
-	a.ladeMu.Lock()
-	defer a.ladeMu.Unlock()
 	defer func() {
 		if r := recover(); r != nil { // läuft ohne Anfrage: ein Fehler beim Laden darf den Dienst nicht beenden
 			a.log.Error("Laden der Echtzeit eines Tages abgestürzt", "tag", d.String(), "fehler", r, "stapel", string(debug.Stack()))
 			z, err = nil, fmt.Errorf("Das Laden der Echtzeit für den %s ist an einem internen Fehler gescheitert. Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", d)
 		}
 	}()
+	defer func() { // auch für Tage aus ihrer Datei
+		if z != nil {
+			z.setzeDoppelte(p.doppelteAm(d))
+		}
+	}()
+	if d < a.ersterOffenerTag() {
+		if z, ok := a.ladeAusDatei(p, d); ok {
+			return z, nil
+		}
+	}
+	a.ladeMu.Lock()
+	defer a.ladeMu.Unlock()
 	a.mu.RLock()
 	z = a.tage[d]
 	gleich := a.p == p
@@ -345,19 +368,7 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	if z != nil && gleich {
 		return z, nil
 	}
-	defer func() {
-		if z != nil {
-			z.setzeDoppelte(p.doppelteAm(d))
-		}
-	}()
-	abgeschlossen := d < DatumAus(a.jetzt().In(a.zone))-1 // wird nicht mehr nachgeladen
-	if abgeschlossen {
-		beginn := time.Now()
-		if z, ok := a.ladeTagDatei(p, d); ok {
-			tagLadenDatei.Observe(time.Since(beginn).Seconds())
-			return z, nil
-		}
-	}
+	abgeschlossen := d < a.ersterOffenerTag() // wird nicht mehr nachgeladen
 	grenze := a.e.TagLadenZeitlimit.D()
 	ctx, stop := context.WithTimeout(basis, grenze)
 	defer stop()
@@ -381,6 +392,20 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	a.log.Info("Echtzeit eines Tages geladen", "tag", d.String(), "aenderungen", zeilen, "unpassend", unpassend, "sekunden", int(time.Since(start).Seconds()))
 	return z, nil
 }
+
+func (a *Auskunft) ladeAusDatei(p *Fahrplan, d Datum) (*Zeitleiste, bool) {
+	a.dateiMu.Lock()
+	defer a.dateiMu.Unlock()
+	beginn := time.Now()
+	z, ok := a.ladeTagDatei(p, d)
+	if ok {
+		tagLadenDatei.Observe(time.Since(beginn).Seconds())
+	}
+	return z, ok
+}
+
+// ersterOffenerTag ist gestern: Ab dort lädt Aktualisiere neue Echtzeit nach, frühere Tage sind abgeschlossen.
+func (a *Auskunft) ersterOffenerTag() Datum { return DatumAus(a.jetzt().In(a.zone)) - 1 }
 
 // Zustand für /health.
 type Zustand struct {
@@ -522,6 +547,11 @@ func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.
 	if len(abgang) == 0 {
 		return nil, EingabeFehler{fmt.Errorf("Im Umkreis von %d m um das Ziel „%s“ hält nichts. Such dir einen Ort in der Nähe eines Halts.", a.e.ZugangRadius, ziel.Name)}
 	}
+	frei, err := belege(ctx, a.plaetze.einzeln)
+	if err != nil {
+		return nil, err
+	}
+	defer frei()
 	letzter := DatumAus(ab.Add(a.e.MaxReisedauer.D()).In(a.zone))
 	var tage []Tag
 	for t := d - 1; t <= letzter; t++ {
@@ -540,12 +570,17 @@ func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.
 	if g, ok := n.Direkt(start.Lat, start.Lon, ziel.Lat, ziel.Lon); ok {
 		direkt = g
 	}
-	suche := Suche{Ab: t0, Start: starts, Ziel: abgang, Direkt: direkt, Tage: tage}
+	suche := Suche{Ab: t0, Start: starts, Ziel: abgang, Direkt: direkt, Tage: tage, Kontext: ctx}
 	suche.Bis = Soll
 	soll := r.Suche(suche)
 	suche.Bis = Ist
 	rueck := r.Suche(suche)
-	real := NeuerReisender(r, tage, abgang).Reise(t0, starts, direkt)
+	reisender := NeuerReisender(r, tage, abgang)
+	reisender.ctx = ctx
+	real := reisender.Reise(t0, starts, direkt)
+	if err := ctx.Err(); err != nil { // eine abgebrochene Suche findet nichts; das ist keine Antwort
+		return nil, err
+	}
 
 	b := antwortBauer{a: a, p: p, tage: tage, ctx: ctx}
 	ant := &Antwort{Von: start, Nach: ziel, Abfahrt: ab.In(a.zone), Betriebstag: d.String(), Fahrplan: p.Quelle + " " + p.Version}
@@ -574,7 +609,9 @@ func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.
 // verdraenge entfernt die am längsten ungenutzten Tage, solange mehr als auskunft.tage_im_speicher
 // Tage oder mehr als auskunft.echtzeit_max_aenderungen Änderungen im Speicher liegen. Der Tag
 // behalte bleibt immer. Kleine Tage (etwa künftige) zählen so kaum; früher verdrängten sie den
-// großen laufenden Tag, der danach jedes Mal neu geladen wurde. Aufruf mit gehaltenem a.mu.
+// großen laufenden Tag, der danach jedes Mal neu geladen wurde. Gestern und heute bleiben, solange ein anderer Tag
+// weichen kann: Karte und Tafel brauchen sie laufend, und sie laden 10 bis 17 s aus ClickHouse, ein abgeschlossener Tag
+// in einer Sekunde aus seiner Datei. Bis 0.14.14 verdrängte jede Reise sie. Aufruf mit gehaltenem a.mu.
 func (a *Auskunft) verdraenge(behalte Datum) {
 	summe := func() int64 {
 		var n int64
@@ -584,12 +621,14 @@ func (a *Auskunft) verdraenge(behalte Datum) {
 		}
 		return n
 	}
+	offen := a.ersterOffenerTag()
 	for len(a.tage) > a.e.TageImSpeicher || (len(a.tage) > 1 && summe() > a.e.EchtzeitMaxAenderungen) {
 		var aeltester Datum
-		erst := time.Time{}
+		erst, weich := time.Time{}, false // weich: der gefundene Tag ist keiner von gestern und heute
 		for t, g := range a.genutzt {
-			if t != behalte && (erst.IsZero() || g.Before(erst)) {
-				aeltester, erst = t, g
+			w := t != offen && t != offen+1
+			if t != behalte && (erst.IsZero() || w && !weich || w == weich && g.Before(erst)) {
+				aeltester, erst, weich = t, g, w
 			}
 		}
 		if erst.IsZero() {

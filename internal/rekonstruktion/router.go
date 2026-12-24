@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"cmp"
+	"context"
 	"math"
 	"slices"
 	"sort"
@@ -37,6 +38,10 @@ type Suche struct {
 
 	Gesperrt map[FahrtAmTag]bool // Fahrten, die nicht genutzt werden (etwa schon verpasst)
 
+	// Kontext der Anfrage (nil: keiner). Endet er, hört die Suche auf und findet nichts; wer sucht, prüft danach
+	// Kontext.Err() und verwirft das Ergebnis.
+	Kontext context.Context
+
 	korridor       []bool // je Halt: liegt im Korridor (auskunft.korridor_faktor); nil ohne Korridor
 	korridorMuster []bool // je Muster des Index: berührt den Korridor; nil ohne Korridor oder Index
 }
@@ -69,8 +74,9 @@ type fensterFahrt struct {
 	fahrt int32
 }
 
+// verbindung ist eine Fahrt von einem Halt zum nächsten (24 Byte; eine lange Reise baut Millionen davon).
 type verbindung struct {
-	ab, an          int64
+	ab, an          int32 // Sekunden seit Netzstand.basis
 	von, nach       int32
 	ff              int32
 	posVon, posNach uint16
@@ -86,17 +92,24 @@ type Router struct {
 	korridorMu                     sync.Mutex
 	korridorVon, korridorNach      int32
 	korridorHalte, korridorMusterL []bool
+
+	// Listen früherer Suchen zum Wiederverwenden (*Netzstand, *suchplatz): Neu angelegt kosteten sie je Suche bis zu
+	// einigen hundert MB, die erst die Speicherbereinigung freigab. Ungenutzte gibt sync.Pool selbst frei.
+	netze, plaetze sync.Pool
 }
+
+// beendet meldet, ob die Anfrage der Suche zu Ende ist.
+func (s *Suche) beendet() bool { return s.Kontext != nil && s.Kontext.Err() != nil }
 
 func NeuerRouter(p *Fahrplan, n *Netz, e einstellungen.Auskunft) *Router {
 	return &Router{p: p, n: n, e: e}
 }
 
-// verbindungen baut die Verbindungen aller Fahrten, die im Fenster [ab, bis] fahren können.
-func (r *Router) verbindungen(s Suche, bis int64) ([]fensterFahrt, []verbindung) {
+// verbindungen baut die Verbindungen aller Fahrten, die im Fenster [ab, bis] fahren können, in die Listen von n.
+func (r *Router) verbindungen(n *Netzstand, s Suche, bis int64) {
 	puffer := int64(r.e.VerspaetungPuffer.D().Seconds())
-	var ff []fensterFahrt
-	var v []verbindung
+	n.basis = s.Ab
+	ff, v := n.ff[:0], n.verb[:0]
 	var l Lage
 	idx := r.p.index()
 	var kandidaten []tagFahrt
@@ -114,7 +127,19 @@ func (r *Router) verbindungen(s Suche, bis int64) ([]fensterFahrt, []verbindung)
 				fahrten[i] = k.fahrt
 			}
 		}
-		for _, f := range fahrten {
+		// Platz für alle Halte der Fahrten auf einmal: beim Anhängen lägen alte und neue Liste zugleich im Speicher
+		if idx != nil {
+			halte := 0
+			for _, f := range fahrten {
+				a, e := r.p.Positionen(f)
+				halte += int(e - a)
+			}
+			v = slices.Grow(v, halte)
+		}
+		for i, f := range fahrten {
+			if i%4096 == 0 && s.beendet() {
+				return
+			}
 			if s.Gesperrt[FahrtAmTag{t.Datum, f}] || r.p.Fahrten[f].OhneSollzeiten {
 				continue
 			}
@@ -138,7 +163,7 @@ func (r *Router) verbindungen(s Suche, bis int64) ([]fensterFahrt, []verbindung)
 					continue
 				}
 				if vorher >= 0 && l.Ab[vorher] >= s.Ab && l.Ab[vorher] <= bis {
-					v = append(v, verbindung{ab: l.Ab[vorher], an: l.An[i], von: r.p.HaltIdx[a+int32(vorher)], nach: r.p.HaltIdx[a+int32(i)], ff: fi, posVon: uint16(vorher), posNach: uint16(i)})
+					v = append(v, verbindung{ab: int32(l.Ab[vorher] - s.Ab), an: int32(l.An[i] - s.Ab), von: r.p.HaltIdx[a+int32(vorher)], nach: r.p.HaltIdx[a+int32(i)], ff: fi, posVon: uint16(vorher), posNach: uint16(i)})
 					genutzt = true
 				}
 				vorher = i
@@ -148,16 +173,18 @@ func (r *Router) verbindungen(s Suche, bis int64) ([]fensterFahrt, []verbindung)
 			}
 		}
 	}
-	return ff, sortiereVerbindungen(v)
+	n.ff = ff
+	n.verb, n.tausch = sortiereVerbindungen(v, n.tausch)
 }
 
 // sortiereVerbindungen ordnet nach Abfahrt, dann Ankunft, bei Gleichstand in der Einfügereihenfolge (Fahrt,
 // Position). Zählsortierung in zwei stabilen Durchläufen (erst Ankunft, dann Abfahrt): Zeiten sind Sekunden in
 // einem Bereich von wenigen Tagen, der Aufwand wächst linear. Die Vergleichssortierung kostete bei Millionen
 // Verbindungen je Suche rund 60 % der Rechenzeit einer Reise (Messung 10.10.2026).
-func sortiereVerbindungen(v []verbindung) []verbindung {
+// tmp ist die zweite Liste der Zählsortierung (nil: neu); sie kommt zurück, damit die nächste Suche sie wieder nutzt.
+func sortiereVerbindungen(v, tmp []verbindung) ([]verbindung, []verbindung) {
 	if len(v) < 2 {
-		return v
+		return v, tmp
 	}
 	spanne := func(schluessel func(*verbindung) int64) int64 {
 		lo, hi := schluessel(&v[0]), schluessel(&v[0])
@@ -166,13 +193,17 @@ func sortiereVerbindungen(v []verbindung) []verbindung {
 		}
 		return hi - lo
 	}
-	ab, an := func(x *verbindung) int64 { return x.ab }, func(x *verbindung) int64 { return x.an }
+	ab, an := func(x *verbindung) int64 { return int64(x.ab) }, func(x *verbindung) int64 { return int64(x.an) }
 	// Ausreißer (Ist-Zeiten Tage daneben) machen die Zähltabelle groß: dann vergleichend sortieren
 	if grenze := int64(4*len(v) + 1_000_000); spanne(ab) > grenze || spanne(an) > grenze {
 		slices.SortStableFunc(v, func(x, y verbindung) int { return cmp.Or(cmp.Compare(x.ab, y.ab), cmp.Compare(x.an, y.an)) })
-		return v
+		return v, tmp
 	}
-	tmp := make([]verbindung, len(v))
+	if cap(tmp) < len(v) {
+		tmp = nil // vor dem Anlegen loslassen
+		tmp = make([]verbindung, cap(v))
+	}
+	tmp = tmp[:len(v)]
 	zaehle := func(von, nach []verbindung, schluessel func(*verbindung) int64) {
 		lo, hi := schluessel(&von[0]), schluessel(&von[0])
 		for i := range von {
@@ -194,7 +225,7 @@ func sortiereVerbindungen(v []verbindung) []verbindung {
 	}
 	zaehle(v, tmp, an)
 	zaehle(tmp, v, ab)
-	return v
+	return v, tmp
 }
 
 // korridor markiert die Halte, über die ein Weg vom Start zum Ziel höchstens auskunft.korridor_faktor mal so
@@ -327,7 +358,7 @@ func (r *Router) Suche(s Suche) Weg {
 	for {
 		bis := s.Ab + int64(fenster.Seconds())
 		w := r.suche(s, bis)
-		if (w.Gefunden && w.Ankunft <= bis) || fenster >= r.e.MaxReisedauer.D() {
+		if (w.Gefunden && w.Ankunft <= bis) || fenster >= r.e.MaxReisedauer.D() || s.beendet() {
 			return w
 		}
 		fenster = min(fenster*2, r.e.MaxReisedauer.D())
@@ -335,46 +366,84 @@ func (r *Router) Suche(s Suche) Weg {
 }
 
 func (r *Router) suche(s Suche, bis int64) Weg {
-	ff, verb := r.verbindungen(s, bis)
-	return r.scan(s, ff, verb)
+	n := r.netz()
+	defer r.GibFrei(n)
+	r.verbindungen(n, s, bis)
+	return r.scan(s, n)
 }
 
 // Netzstand sind die sortierten Verbindungen eines Zeitfensters zu einem Wissensstand. Viele Suchen im selben
 // Fenster (etwa alle Abfahrtszeiten eines Tages) teilen ihn, statt die Verbindungen je Suche neu zu bauen.
 type Netzstand struct {
-	ff   []fensterFahrt
-	verb []verbindung
+	basis  int64 // Unix-Zeit, ab der die Zeiten der Verbindungen zählen
+	ff     []fensterFahrt
+	verb   []verbindung
+	tausch []verbindung // zweite Liste der Sortierung
 }
 
 // Verbindungen liefert die Zahl der Verbindungen im Netzstand.
 func (n *Netzstand) Verbindungen() int { return len(n.verb) }
 
+func (r *Router) netz() *Netzstand {
+	if n, ok := r.netze.Get().(*Netzstand); ok {
+		return n
+	}
+	return &Netzstand{}
+}
+
+// GibFrei überlässt die Listen eines Netzstands der nächsten Suche; danach darf ihn niemand mehr benutzen.
+func (r *Router) GibFrei(n *Netzstand) {
+	n.ff, n.verb = n.ff[:0], n.verb[:0]
+	r.netze.Put(n)
+}
+
 // BaueNetzstand baut die Verbindungen mit Abfahrt in [s.Ab, bis] zum Wissensstand s.Bis, im Korridor von
-// s.Start nach s.Ziel.
+// s.Start nach s.Ziel. Nach der letzten Suche mit GibFrei zurückgeben.
 func (r *Router) BaueNetzstand(s Suche, bis int64) *Netzstand {
 	s.korridor, s.korridorMuster = r.korridorMitMustern(s)
-	ff, verb := r.verbindungen(s, bis)
-	return &Netzstand{ff, verb}
+	n := r.netz()
+	r.verbindungen(n, s, bis)
+	return n
 }
 
 // SucheIn sucht im Netzstand ab s.Ab; was nach dem Fenster des Netzstands liegt, findet sie nicht.
-func (r *Router) SucheIn(n *Netzstand, s Suche) Weg { return r.scan(s, n.ff, n.verb) }
+func (r *Router) SucheIn(n *Netzstand, s Suche) Weg { return r.scan(s, n) }
+
+// suchplatz sind die Listen einer Suche je Halt und Fahrt, zum Wiederverwenden (549.000 Halte: rund 20 MB je Suche).
+type suchplatz struct {
+	ank, bereit []int64
+	wegAn       []ankunft
+	wegBereit   []herkunft
+	ein         []int32
+}
+
+func (r *Router) suchplatz(fahrten int) *suchplatz {
+	x, ok := r.plaetze.Get().(*suchplatz)
+	if n := len(r.p.Halte); !ok {
+		x = &suchplatz{ank: make([]int64, n), bereit: make([]int64, n), wegAn: make([]ankunft, n), wegBereit: make([]herkunft, n)}
+	}
+	// wegAn und wegBereit gelten nur, wo ank und bereit gesetzt sind
+	for i := range x.ank {
+		x.ank[i], x.bereit[i] = unendlich, unendlich
+	}
+	x.ein = slices.Grow(x.ein[:0], fahrten)[:fahrten]
+	for i := range x.ein {
+		x.ein[i] = -1
+	}
+	return x
+}
 
 // scan ist das Connection-Scan-Verfahren über die nach Abfahrt sortierten Verbindungen ab s.Ab.
-func (r *Router) scan(s Suche, ff []fensterFahrt, verb []verbindung) Weg {
+func (r *Router) scan(s Suche, netz *Netzstand) Weg {
+	if s.beendet() {
+		return Weg{}
+	}
 	s.Start = r.startMitFuss(s.Start)
+	ff, verb, basis := netz.ff, netz.verb, netz.basis
 	n := len(r.p.Halte)
-	ank := make([]int64, n)
-	bereit := make([]int64, n)
-	wegAn := make([]ankunft, n)
-	wegBereit := make([]herkunft, n)
-	for i := range n {
-		ank[i], bereit[i] = unendlich, unendlich
-	}
-	ein := make([]int32, len(ff))
-	for i := range ein {
-		ein[i] = -1
-	}
+	platz := r.suchplatz(len(ff))
+	defer r.plaetze.Put(platz)
+	ank, bereit, wegAn, wegBereit, ein := platz.ank, platz.bereit, platz.wegAn, platz.wegBereit, platz.ein
 	for i, sp := range s.Start {
 		if sp.Bereit < bereit[sp.Halt] {
 			bereit[sp.Halt] = sp.Bereit
@@ -387,34 +456,35 @@ func (r *Router) scan(s Suche, ff []fensterFahrt, verb []verbindung) Weg {
 		best, bestHalt = s.Ab+int64(s.Direkt), -1
 	}
 	umstieg := int64(r.e.UmstiegHalt.D().Seconds())
-	for ci := sort.Search(len(verb), func(i int) bool { return verb[i].ab >= s.Ab }); ci < len(verb); ci++ {
-		c := verb[ci]
-		if c.ab > best {
+	for ci := sort.Search(len(verb), func(i int) bool { return basis+int64(verb[i].ab) >= s.Ab }); ci < len(verb); ci++ {
+		c := &verb[ci]
+		ab, an := basis+int64(c.ab), basis+int64(c.an)
+		if ab > best {
 			break
 		}
 		if ein[c.ff] < 0 {
-			if bereit[c.von] > c.ab {
+			if bereit[c.von] > ab {
 				continue
 			}
 			ein[c.ff] = int32(ci)
 		}
-		if c.an >= ank[c.nach] {
+		if an >= ank[c.nach] {
 			continue
 		}
-		ank[c.nach] = c.an
+		ank[c.nach] = an
 		wegAn[c.nach] = ankunft{ein[c.ff], int32(ci)}
-		if c.an+umstieg < bereit[c.nach] {
-			bereit[c.nach] = c.an + umstieg
+		if an+umstieg < bereit[c.nach] {
+			bereit[c.nach] = an + umstieg
 			wegBereit[c.nach] = herkunft{art: 2}
 		}
 		for _, u := range r.n.Umstiege(c.nach) {
-			if c.an+int64(u.Dauer) < bereit[u.Halt] {
-				bereit[u.Halt] = c.an + int64(u.Dauer)
+			if an+int64(u.Dauer) < bereit[u.Halt] {
+				bereit[u.Halt] = an + int64(u.Dauer)
 				wegBereit[u.Halt] = herkunft{art: 3, von: c.nach, dauer: u.Dauer}
 			}
 		}
-		if g, ok := zielGehen[c.nach]; ok && c.an+int64(g) < best {
-			best, bestHalt = c.an+int64(g), c.nach
+		if g, ok := zielGehen[c.nach]; ok && an+int64(g) < best {
+			best, bestHalt = an+int64(g), c.nach
 		}
 	}
 	if bestHalt == -2 {
@@ -432,7 +502,7 @@ func (r *Router) scan(s Suche, ff []fensterFahrt, verb []verbindung) Weg {
 		a := wegAn[h]
 		e, x := verb[a.ein], verb[a.aus]
 		f := ff[e.ff]
-		rueck = append(rueck, Abschnitt{Von: e.von, Nach: x.nach, Ab: e.ab, An: x.an, Datum: s.Tage[f.tag].Datum, Fahrt: f.fahrt, PosVon: int(e.posVon), PosNach: int(x.posNach)})
+		rueck = append(rueck, Abschnitt{Von: e.von, Nach: x.nach, Ab: basis + int64(e.ab), An: basis + int64(x.an), Datum: s.Tage[f.tag].Datum, Fahrt: f.fahrt, PosVon: int(e.posVon), PosNach: int(x.posNach)})
 		b := wegBereit[e.von]
 		switch b.art {
 		case 1:
