@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -118,6 +119,11 @@ func TestLadeFahrtStatusEcht(t *testing.T) {
 	}
 	schreibe("echtzeit_aenderung", halte...)
 	schreibe("echtzeit_fahrt_aenderung", status(7, 5, "neu", 1))
+	var viele [][]any // so viele zusätzliche Fahrten mit so langen Kennungen nennt DELFI am Tag
+	for i := range 3000 {
+		viele = append(viele, status(7, 5, fmt.Sprintf("##VDV##COMPOSED;JI~DOO;%05d-01010-2#VGF#!ADD!#RMV#!ADD!#rcsued-server#~15.12.2026 00:00:00", i), 1))
+	}
+	schreibe("echtzeit_fahrt_aenderung", viele...)
 	lade(stufe)
 	ganz := NeueZeitleiste(testTag)
 	lade(ganz)

@@ -10,6 +10,12 @@ in Konfiguration, Datenformat oder API.
 - Echtzeit alter Tage landet nicht mehr bei einer Fahrt, die im neuen Fahrplan ihre Kennung behalten hat. Ein Halt mit
   ergänzter Stadt fällt nicht mit einem zusammen, der schon so heißt. Übernommene Sollzeiten und ihre Halte kommen immer aus
   derselben Fassung.
+- Ein Tag mit vielen zusätzlichen Fahrten lädt wieder: Seit 0.15.7 wurde die Abfrage nach ihren Halten zu lang, und die Echtzeit
+  des ganzen Tages fehlte.
+
+## 0.15.8 (24.12.2026)
+
+- Seite „Zusammenhänge“ unter `/zusammenhaenge` mit Titel und Beschreibung; die Sitemap nennt sie, sobald es eine Aussage gibt.
 
 ## 0.15.7 (24.12.2026)
 

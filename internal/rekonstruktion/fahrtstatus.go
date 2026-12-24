@@ -112,30 +112,40 @@ func (q CHQuelle) zusatzHalte(ctx context.Context, z *Zeitleiste, quelle string,
 			trips = append(trips, trip)
 		}
 	}
-	halte := map[string][]haltMinute{}
-	if len(trips) == 0 {
-		return halte, nil
-	}
 	slices.Sort(trips)
+	halte := map[string][]haltMinute{}
+	for teil := range slices.Chunk(trips, zusatzStapel) {
+		if err := q.ladeZusatzHalte(ctx, z.Datum, quelle, teil, halte); err != nil {
+			return nil, err
+		}
+	}
+	return halte, nil
+}
+
+// zusatzStapel: so viele Fahrten nennt eine Abfrage. DELFI hat am Tag rund 2.900 zusätzliche mit Kennungen von 90 Zeichen;
+// alle zusammen überschreiten die 256 KiB, die ClickHouse für eine Abfrage zulässt.
+const zusatzStapel = 500
+
+func (q CHQuelle) ladeZusatzHalte(ctx context.Context, tag Datum, quelle string, trips []string, halte map[string][]haltMinute) error {
 	rows, err := q.CH.Zeilen(ctx, abfrageZusatzHalte, `SELECT trip_id, stop_id, ifNull(toInt64(toUnixTimestamp(argMin(coalesce(ab_zeit, an_zeit), abgerufen))), toInt64(0)) -
 			argMin(toInt64(coalesce(if(ab_zeit IS NULL, an_verspaetung, ab_verspaetung), 0)), abgerufen)
 		FROM echtzeit_aenderung WHERE quelle = ? AND start_datum = ? AND trip_id IN (?) GROUP BY trip_id, stop_sequence, stop_id ORDER BY trip_id, stop_sequence`,
-		quelle, z.Datum.Zeit(), trips)
+		quelle, tag.Zeit(), trips)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var trip, stop string
 		var soll int64
 		if err := rows.Scan(&trip, &stop, &soll); err != nil {
-			return nil, err
+			return err
 		}
 		if soll > 0 {
 			halte[trip] = append(halte[trip], haltMinute{stationsTeil(stop), soll / 60})
 		}
 	}
-	return halte, rows.Err()
+	return rows.Err()
 }
 
 // stationsTeil kürzt eine DHID (de:05315:11201:2:3) auf die Station; andere Kennungen bleiben ganz.
