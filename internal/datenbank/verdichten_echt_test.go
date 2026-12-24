@@ -69,11 +69,7 @@ func TestVerdichtungInRunden(t *testing.T) {
 		t.Helper()
 		d := "tag = '" + tagText(tag) + "'"
 		for _, v := range Verdichtungen {
-			werte := zaehlwerte
-			if v.Vorwerte != "" {
-				werte = v.Vorwerte + ", " + zaehlwerte
-			}
-			voll, err := c.AlsText(ctx, abfrageTestVerdichtung, "SELECT "+v.Schluessel+", "+werte+" FROM ankunft FINAL WHERE "+d+" GROUP BY "+v.Gruppen+" ORDER BY ALL")
+			voll, err := c.AlsText(ctx, abfrageTestVerdichtung, v.auswahl("ankunft FINAL WHERE "+d)+" ORDER BY ALL")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -94,7 +90,7 @@ func TestVerdichtungInRunden(t *testing.T) {
 		}
 		return s.zeilen
 	}
-	alle := []string{"ankunft_tag", "ankunft_linie", "ankunft_bahnhof"}
+	alle := []string{"ankunft_tag", "ankunft_drittel", "ankunft_linie", "ankunft_bahnhof"}
 	g := func(m int) time.Time { return time.Date(2030, 1, 7, 12, m, 0, 0, time.UTC) }
 
 	// erste Runde: Stand nach dem Zusammenfassen unbekannt, alle Tabellen werden zusammengefasst
@@ -182,7 +178,7 @@ func TestVerdichtungInRunden(t *testing.T) {
 	}
 	vergleiche("Abschluss")
 	for _, v := range Verdichtungen {
-		n, err := c.AlsText(ctx, abfrageTestVerdichtung, "SELECT toString(count()), toString(assumeNotNull((SELECT count() FROM (SELECT DISTINCT "+v.Gruppen+" FROM ankunft WHERE tag = '"+tagText(tag)+"')))) FROM "+v.Tabelle+" WHERE tag = '"+tagText(tag)+"'")
+		n, err := c.AlsText(ctx, abfrageTestVerdichtung, "SELECT toString(count()), toString(assumeNotNull((SELECT count() FROM ("+v.auswahl("ankunft WHERE tag = '"+tagText(tag)+"'")+")))) FROM "+v.Tabelle+" WHERE tag = '"+tagText(tag)+"'")
 		if err != nil || n[1][0] != n[1][1] {
 			t.Fatalf("%s nach Abschluss: Zeilen und Schlüssel %v %v", v.Tabelle, n, err)
 		}

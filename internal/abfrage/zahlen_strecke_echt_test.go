@@ -31,7 +31,7 @@ func TestZahlenStreckeEcht(t *testing.T) {
 	}
 	defer ch.Schliesse()
 	tag := time.Date(2031, 7, 1, 0, 0, 0, 0, time.UTC)
-	if err := ch.Loesche(ctx, "ankunft", "tag = '2031-07-01'"); err != nil {
+	if err := ch.LoescheAnkunftTag(ctx, tag); err != nil {
 		t.Fatal(err)
 	}
 	var zeilen [][]any
@@ -74,9 +74,14 @@ func TestZahlenStreckeEcht(t *testing.T) {
 		return l[0], l[1], int32(l[2]), ok
 	})
 	z := &Zahlen{Gattungen: []ZahlenGattung{{Gattung: "ICE 1"}, {Gattung: "Bus 7"}}}
-	par := []any{clickhouse.Named("tag", "2031-07-01"), clickhouse.Named("toleranz", 300)}
-	if ok, err := d.zahlenStrecken(ctx, z, "linie", par); err != nil || !ok {
-		t.Fatal(ok, err)
+	par := []any{clickhouse.Named("tag", "2031-07-01"), clickhouse.Named("toleranz", 300), clickhouse.Named("toleranz_min", 5)}
+	fahrten, err := d.zahlenFahrten(ctx, &Dimension{Ausdruck: "linie", Spalten: []string{"linie"}}, par)
+	if err != nil || !fahrten.vollstaendig {
+		t.Fatal(fahrten, err)
+	}
+	fahrten.ergaenze(z)
+	if z.Drittel, err = d.zahlenDrittel(ctx, par); err != nil {
+		t.Fatal(err)
 	}
 	ice, bus := z.Gattungen[0], z.Gattungen[1]
 	wert := func(x *float64) any {

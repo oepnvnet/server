@@ -112,23 +112,19 @@ func (c *ClickHouse) TauscheOffene(ctx context.Context, tag time.Time, verdichte
 	nimm("ankunft")
 	if verdichten {
 		for _, v := range Verdichtungen {
-			werte := zaehlwerte
-			if v.Vorwerte != "" {
-				werte = v.Vorwerte + ", " + zaehlwerte
-			}
 			bau := offenBau(v.Tabelle, tag)
 			bauen = append(bauen, "DROP TABLE IF EXISTS "+bau+" SYNC", "CREATE TABLE "+bau+" AS "+Offen(v.Tabelle))
-			einfuegen := "INSERT INTO " + bau + " (" + strings.Join(Spalten[v.Tabelle], ", ") + ") SELECT " + v.Schluessel + ", " + werte +
-				" FROM " + quelle + " WHERE tag = '" + tagText(tag) + "'"
-			ende := " GROUP BY " + v.Gruppen + " SETTINGS max_threads = 2"
+			einfuegen := "INSERT INTO " + bau + " (" + strings.Join(Spalten[v.Tabelle], ", ") + ") "
+			von := quelle + " WHERE tag = '" + tagText(tag) + "'"
+			const ende = " SETTINGS max_threads = 2"
 			if !slices.Contains(strings.Split(v.Gruppen, ", "), "linie") {
-				bauen = append(bauen, einfuegen+ende)
+				bauen = append(bauen, einfuegen+v.auswahl(von)+ende)
 				nimm(v.Tabelle)
 				continue
 			}
 			// nach Linien in Scheiben: die Schlüssel jeder Scheibe sind andere, das Ergebnis ist dasselbe
 			for i := range offeneScheiben {
-				bauen = append(bauen, fmt.Sprintf("%s AND cityHash64(linie) %% %d = %d%s", einfuegen, offeneScheiben, i, ende))
+				bauen = append(bauen, einfuegen+v.auswahl(fmt.Sprintf("%s AND cityHash64(linie) %% %d = %d", von, offeneScheiben, i))+ende)
 			}
 			nimm(v.Tabelle)
 		}

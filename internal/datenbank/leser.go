@@ -13,8 +13,8 @@ import (
 )
 
 // leserTabellen darf der Abfrage-Editor lesen; echtzeit_aenderung für die Abdeckung je Quelle (Änderungen je Stunde).
-var leserTabellen = []string{"ankunft", "ankunft_lauf", "echtzeit_aenderung", "ankunft_linie", "ankunft_bahnhof", "ankunft_tag", "iris_meldung",
-	"anlage", "anlage_status", "netex_bahnhof", "netex_steig", "iris_plan", "iris_aenderung", "gbfs_fahrzeug", "gbfs_station", "gbfs_station_status",
+var leserTabellen = []string{"ankunft", "ankunft_lauf", "echtzeit_aenderung", "ankunft_linie", "ankunft_bahnhof", "ankunft_tag", "ankunft_drittel", "iris_meldung",
+	"anlage", "anlage_status", "netex_bahnhof", "netex_steig", "iris_plan", "iris_aenderung", "gleis_tag", "gbfs_fahrzeug", "gbfs_station", "gbfs_station_status",
 	"gtfs_fahrt", "gtfs_fahrtinhalt", "gtfs_haltestelle", "gtfs_fahrtverlauf", "gtfs_verlaufpunkt", "gtfs_linie", "gtfs_betreiber", "gtfs_version", "nutzung"} // Laufwege und Verläufe der Linien auf der Karte (abfrage.planNetz)
 
 var abfrageLeserEinrichten = Benenne("leser_einrichten")

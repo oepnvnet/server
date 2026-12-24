@@ -150,6 +150,7 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 					log.Info("Diese Auskunft schreibt keine Fakten (editor.fakten_schreiben = false)")
 					return
 				}
+				go haltGleistageFrisch(ctx, ch, ed.Zeitzone, log)
 				schreiber.Store(fs)
 				fs.Lauf(ctx)
 			}
@@ -233,6 +234,25 @@ func baueZaehler(st einstellungen.Statistik, zeitzone string, ch *datenbank.Clic
 	}
 	return nutzung.Neu(nutzung.Optionen{Zone: zone, Takt: st.Takt.D(), IPKopf: st.IPKopf, Bots: bots, Mobil: mobil, DNT: st.DNT, Ereignisse: st.Ereignisse,
 		SchluesselMax: st.SchluesselMax, JeMinute: st.JeMinute, SchluesselJeTag: st.SchluesselJeTag, DauerStufen: dauerStufen(st.DauerStufen), OhneDauer: st.OhneDauer}, ch, dienstLog("nutzung")), nil
+}
+
+// haltGleistageFrisch zählt alle 10 Minuten die Gleiswechsel der Tage neu, zu denen IRIS Zeilen bekam (gleis_tag). Nach dem
+// ersten Start holt es alle Tage nach, die jüngsten zuerst: rund eine Sekunde je Tag auf einem Kern.
+func haltGleistageFrisch(ctx context.Context, ch *datenbank.ClickHouse, zone string, log *slog.Logger) {
+	for ctx.Err() == nil {
+		beginn := time.Now()
+		if tage, err := ch.VerdichteGleise(ctx, zone); err != nil {
+			if ctx.Err() == nil {
+				log.Warn("Gleiswechsel je Tag nicht gezählt; Fragen rechnen so lange mit den Angaben je Halt", "fehler", err)
+			}
+		} else if len(tage) > 2 {
+			log.Info("Gleiswechsel je Tag gezählt", "tage", len(tage), "dauer", time.Since(beginn).Round(time.Second).String())
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Minute):
+		}
+	}
 }
 
 // dauerStufen wandelt die Sekundenwerte aus statistik.dauer_stufen in Zeitspannen.

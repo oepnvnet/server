@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/oepnvnet/server/internal/datenbank"
 )
 
@@ -147,6 +148,7 @@ var (
 	abfrageZahlenGattungen = datenbank.Benenne("zahlen_gattungen")
 	abfrageZahlenStufen    = datenbank.Benenne("zahlen_stufen")
 	abfrageZahlenTag       = datenbank.Benenne("zahlen_tag")
+	abfrageZahlenSpitze    = datenbank.Benenne("zahlen_spitze")
 	abfrageZahlenVerlauf   = datenbank.Benenne("zahlen_verlauf")
 )
 
@@ -172,146 +174,202 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 	if !ok1 || !ok2 || !ok3 {
 		return nil, eingabe("Die Kennzahl „mittel“ oder die Dimensionen „gattung“ und „bereich“ fehlen im Verzeichnis. Das Verzeichnis des Editors prüfen.")
 	}
-	if err := d.belegeWartend(ctx); err != nil {
+	z := &Zahlen{Tag: tag, ToleranzMin: a.toleranz, Gattungen: []ZahlenGattung{}, Klassen: []ZahlenKlasse{}, Tage: []ZahlenTag{},
+		GattungOrdnung: gattung.Stufen, BereichOrdnung: bereich.Stufen, LaengenStufen: []ZahlenLaengenStufe{}}
+	f := zahlenFrage{d: d, a: a, mittel: mittel, gattung: gattung, bereich: bereich,
+		par: append([]any{clickhouse.Named("tag", tag), clickhouse.Named("zahlen_tage", d.e.ZahlenTage)}, a.tolPar...)}
+	var fahrten *fahrtenDesTages
+	err = d.nebeneinander(ctx, []func(context.Context) error{
+		func(ctx context.Context) (err error) { z.Gattungen, err = f.gattungen(ctx); return },
+		func(ctx context.Context) (err error) {
+			fahrten, err = d.zahlenFahrten(ctx, gattung, f.par)
+			return
+		},
+		func(ctx context.Context) (err error) { z.Klassen, err = f.klassen(ctx); return },
+		func(ctx context.Context) (err error) { return f.umfang(ctx, z) },
+		func(ctx context.Context) (err error) { z.Groesste, err = f.groesste(ctx); return },
+		func(ctx context.Context) (err error) { z.Tage, err = f.verlauf(ctx); return },
+		func(ctx context.Context) (err error) { return d.zahlenQuellen(ctx, z) },
+		func(ctx context.Context) (err error) { z.Anlagen, err = d.zahlenAnlagen(ctx); return },
+		func(ctx context.Context) (err error) { z.Drittel, err = d.zahlenDrittel(ctx, f.par); return },
+	})
+	if err != nil {
 		return nil, err
 	}
-	defer d.frei()
-	z := &Zahlen{Tag: tag, ToleranzMin: a.toleranz, Gattungen: []ZahlenGattung{}, Klassen: []ZahlenKlasse{}, Tage: []ZahlenTag{},
-		GattungOrdnung: gattung.Stufen, BereichOrdnung: bereich.Stufen}
-	par := append([]any{clickhouse.Named("tag", tag), clickhouse.Named("zahlen_tage", d.e.ZahlenTage)}, a.tolPar...)
-	p, m := alsZahl(rohTabelle.ausdruck(a.k)), alsZahl(rohTabelle.ausdruck(mittel))
-	gefahren := "echtzeit = 1 AND status = 'gefahren'"
-	ausgefallen := "status IN ('ausgefallen', 'ausgelassen')"
-
-	// je Gattung am Tag
-	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageZahlenGattungen, "SELECT toString("+gattung.Ausdruck+") AS g, toString(any("+bereich.Ausdruck+")), uniqExact(fahrt), count(), countIf(echtzeit = 1), "+p+", "+m+
-		", countIf("+gefahren+" AND verspaetung_s > @toleranz), uniqExactIf(fahrt, "+ausgefallen+")"+
-		" FROM ankunft_aktuell WHERE tag = @tag GROUP BY g", par...)
-	if err != nil {
-		return nil, uebersetze(err)
+	fahrten.ergaenze(z)
+	if fahrten.vollstaendig { // ohne die Längen (Auskunft rechnet noch) nicht merken, sonst fehlten sie einen Tag lang
+		d.inSpeicher(schluessel, z, tag)
 	}
+	return z, nil
+}
+
+// zahlenFrage sind die Abfragen zu einem Tag. Was die verdichteten Tabellen tragen, kommt von dort: Über ankunft kostet jede
+// Abfrage einen Durchgang durch rund 16 Mio. Zeilen, zusammen waren das auf den zwei Kernen der Datenbank 4 bis 9 s.
+type zahlenFrage struct {
+	d                *Dienst
+	a                *ausschnitt
+	mittel           *Kennzahl
+	gattung, bereich *Dimension
+	par              []any
+}
+
+const (
+	zahlenGefahren    = "echtzeit = 1 AND status = 'gefahren'"
+	zahlenAusgefallen = "status IN ('ausgefallen', 'ausgelassen')"
+)
+
+// zeilen führt eine Abfrage aus und gibt je Zeile an lies weiter.
+func (d *Dienst) zeilen(ctx context.Context, name *datenbank.Abfrage, sql string, par []any, lies func(driver.Rows) error) error {
+	rows, err := d.l.Zeilen(d.grenzen(ctx), name, sql, par...)
+	if err != nil {
+		return uebersetze(err)
+	}
+	defer rows.Close()
 	for rows.Next() {
+		if err := lies(rows); err != nil {
+			return uebersetze(err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return uebersetze(err)
+	}
+	return nil
+}
+
+// gattungen liefert je Gattung Halte und Pünktlichkeit am Tag; die Fahrten ergänzt fahrtenDesTages.
+func (f zahlenFrage) gattungen(ctx context.Context) ([]ZahlenGattung, error) {
+	t, spaet := f.d.tabelleFuer(&ausschnitt{}, []*Kennzahl{f.a.k, f.mittel}, []*Dimension{f.gattung, f.bereich}), "countIf("+zahlenGefahren+" AND verspaetung_s > @toleranz)"
+	if t.spalten != nil {
+		spaet = "arraySum(arraySlice(sumForEach(verteilung), @toleranz_min + 2))"
+	}
+	aus := []ZahlenGattung{}
+	err := f.d.zeilen(ctx, abfrageZahlenGattungen, "SELECT toString("+f.gattung.Ausdruck+") AS g, toString(any("+f.bereich.Ausdruck+")), "+t.halte+", "+t.mit+", "+alsZahl(t.ausdruck(f.a.k))+", "+alsZahl(t.ausdruck(f.mittel))+
+		", "+spaet+" FROM "+t.name+" WHERE tag = @tag GROUP BY g", f.par, func(rows driver.Rows) error {
 		var x ZahlenGattung
-		if err := rows.Scan(&x.Gattung, &x.Bereich, &x.Fahrten, &x.Halte, &x.MitEchtzeit, &x.Puenktlichkeit, &x.Mittel, &x.Verspaetet, &x.Ausgefallen); err != nil {
-			rows.Close()
-			return nil, uebersetze(err)
+		if err := rows.Scan(&x.Gattung, &x.Bereich, &x.Halte, &x.MitEchtzeit, &x.Puenktlichkeit, &x.Mittel, &x.Verspaetet); err != nil {
+			return err
 		}
 		x.Puenktlichkeit, x.Mittel = endlich(x.Puenktlichkeit), endlich(x.Mittel)
-		z.Gattungen = append(z.Gattungen, x)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, uebersetze(err)
-	}
+		aus = append(aus, x)
+		return nil
+	})
 	rang := func(g string) int {
-		if i := slices.Index(gattung.Stufen, g); i >= 0 {
+		if i := slices.Index(f.gattung.Stufen, g); i >= 0 {
 			return i
 		}
-		return len(gattung.Stufen)
+		return len(f.gattung.Stufen)
 	}
-	slices.SortFunc(z.Gattungen, func(x, y ZahlenGattung) int { return cmp.Compare(rang(x.Gattung), rang(y.Gattung)) })
+	slices.SortFunc(aus, func(x, y ZahlenGattung) int {
+		return cmp.Or(cmp.Compare(rang(x.Gattung), rang(y.Gattung)), cmp.Compare(x.Gattung, y.Gattung))
+	})
+	return aus, err
+}
 
-	// Stufen der Verspätung: pünktlich bis zur Toleranz, dann editor.zahlen_klassen_min, darüber offen
-	grenzen := []int{a.toleranz}
-	for _, k := range d.e.ZahlenKlassenMin {
+// klassen zählt die gefahrenen Halte je Stufe der Verspätung: pünktlich bis zur Toleranz, dann editor.zahlen_klassen_min,
+// darüber offen.
+func (f zahlenFrage) klassen(ctx context.Context) ([]ZahlenKlasse, error) {
+	grenzen := []int{f.a.toleranz}
+	for _, k := range f.d.e.ZahlenKlassenMin {
 		if k > grenzen[len(grenzen)-1] {
 			grenzen = append(grenzen, k)
 		}
 	}
-	var stufe strings.Builder
-	stufe.WriteString("multiIf(")
-	for i, g := range grenzen {
-		fmt.Fprintf(&stufe, "verspaetung_s <= %d, %d, ", g*60, i)
-	}
-	fmt.Fprintf(&stufe, "%d)", len(grenzen))
-	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageZahlenStufen, "SELECT "+stufe.String()+" AS k, count() FROM ankunft_aktuell WHERE tag = @tag AND "+gefahren+" GROUP BY k ORDER BY k", par...)
-	if err != nil {
-		return nil, uebersetze(err)
-	}
-	je := map[int]uint64{}
-	for rows.Next() {
-		var k uint8
-		var n uint64
-		if err := rows.Scan(&k, &n); err != nil {
-			rows.Close()
-			return nil, uebersetze(err)
+	je := make([]uint64, len(grenzen)+1)
+	// verteilung zählt einzelne Minuten bis datenbank.VerteilungBis; Grenzen darüber kennt nur ankunft
+	if f.d.e.Verdichten && grenzen[len(grenzen)-1] <= datenbank.VerteilungBis {
+		if err := f.d.zeilen(ctx, abfrageZahlenStufen, "SELECT sumForEach(verteilung) FROM ankunft_tag_aktuell WHERE tag = @tag", f.par, func(rows driver.Rows) error {
+			var v []uint64
+			if err := rows.Scan(&v); err != nil {
+				return err
+			}
+			for minute, n := range v {
+				stufe, _ := slices.BinarySearch(grenzen, minute)
+				je[stufe] += n
+			}
+			return nil
+		}); err != nil {
+			return nil, err
 		}
-		je[int(k)] = n
+	} else {
+		var stufe strings.Builder
+		stufe.WriteString("multiIf(")
+		for i, g := range grenzen {
+			fmt.Fprintf(&stufe, "verspaetung_s <= %d, %d, ", g*60, i)
+		}
+		fmt.Fprintf(&stufe, "%d)", len(grenzen))
+		if err := f.d.zeilen(ctx, abfrageZahlenStufen, "SELECT "+stufe.String()+" AS k, count() FROM ankunft_aktuell WHERE tag = @tag AND "+zahlenGefahren+" GROUP BY k ORDER BY k", f.par, func(rows driver.Rows) error {
+			var k uint8
+			var n uint64
+			err := rows.Scan(&k, &n)
+			if int(k) < len(je) {
+				je[k] = n
+			}
+			return err
+		}); err != nil {
+			return nil, err
+		}
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, uebersetze(err)
-	}
-	for i := 0; i <= len(grenzen); i++ {
-		k := ZahlenKlasse{Bis: -1, Halte: je[i]}
+	var aus []ZahlenKlasse
+	for i, n := range je {
+		k := ZahlenKlasse{Bis: -1, Halte: n}
 		if i > 0 {
 			k.Von = grenzen[i-1]
 		}
 		if i < len(grenzen) {
 			k.Bis = grenzen[i]
 		}
-		z.Klassen = append(z.Klassen, k)
+		aus = append(aus, k)
 	}
+	return aus, nil
+}
 
-	// Ausfälle, Umfang und größte Verspätung des Tages (bis editor.zahlen_spitze_max_min, darüber gelten Werte als Fehler)
-	spitze := gefahren + " AND verspaetung_s <= @spitze_max"
-	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageZahlenTag, "SELECT countIf(echtzeit = 1 AND "+ausgefallen+"), uniqExact(station_name), uniqExact(linie, betreiber),"+
-		" toInt64(maxIf(verspaetung_s, "+spitze+")), argMaxIf(toString("+gattung.Ausdruck+"), verspaetung_s, "+spitze+"),"+
-		" argMaxIf(station_name, verspaetung_s, "+spitze+"), argMaxIf(formatDateTime(soll_an, '%H:%i', @zone), verspaetung_s, "+spitze+")"+
-		" FROM ankunft_aktuell WHERE tag = @tag", append(par, clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("spitze_max", d.e.ZahlenSpitzeMaxMin*60))...)
-	if err != nil {
-		return nil, uebersetze(err)
+// umfang zählt ausgelassene Halte, Bahnhöfe und Linien des Tages.
+func (f zahlenFrage) umfang(ctx context.Context, z *Zahlen) error {
+	sql := "SELECT countIf(echtzeit = 1 AND " + zahlenAusgefallen + "), uniqExact(station_name), uniqExact(linie, betreiber) FROM ankunft_aktuell WHERE tag = @tag"
+	if f.d.e.Verdichten {
+		sql = "SELECT (SELECT sum(ausfaelle) FROM ankunft_tag_aktuell WHERE tag = @tag), (SELECT uniqExact(station_name) FROM ankunft_bahnhof_aktuell WHERE tag = @tag)," +
+			" (SELECT uniqExact(linie, betreiber) FROM ankunft_linie_aktuell WHERE tag = @tag)"
 	}
-	if rows.Next() {
+	return f.d.zeilen(ctx, abfrageZahlenTag, sql, f.par, func(rows driver.Rows) error { return rows.Scan(&z.Ausgelassen, &z.Bahnhoefe, &z.Linien) })
+}
+
+// zahlenOhneEnde: Größere Verspätungen speichert die Auskunft als diesen Wert (16 Bit), er ist keine Angabe.
+const zahlenOhneEnde = 32767
+
+// groesste sucht die größte Verspätung des Tages (bis editor.zahlen_spitze_max_min, darüber gelten Werte als Fehler). Erst
+// der größte Wert, dann seine Zeile: So liest die Datenbank Halt und Linie nur für ihn.
+func (f zahlenFrage) groesste(ctx context.Context) (g *ZahlenSpitze, err error) {
+	wo := " FROM ankunft_aktuell WHERE tag = @tag AND " + zahlenGefahren + " AND verspaetung_s "
+	par := append(slices.Clone(f.par), clickhouse.Named("zone", f.d.e.Zeitzone), clickhouse.Named("spitze_max", min(f.d.e.ZahlenSpitzeMaxMin*60, zahlenOhneEnde-1)))
+	err = f.d.zeilen(ctx, abfrageZahlenSpitze, "SELECT toInt64(verspaetung_s), toString("+f.gattung.Ausdruck+"), toString(station_name), formatDateTime(soll_an, '%H:%i', @zone)"+
+		wo+"= (SELECT max(verspaetung_s)"+wo+"<= @spitze_max) ORDER BY soll_an, station_name LIMIT 1", par, func(rows driver.Rows) error {
 		var s int64
-		var g, h, zeit string
-		if err := rows.Scan(&z.Ausgelassen, &z.Bahnhoefe, &z.Linien, &s, &g, &h, &zeit); err != nil {
-			rows.Close()
-			return nil, uebersetze(err)
+		var x ZahlenSpitze
+		if err := rows.Scan(&s, &x.Gattung, &x.Halt, &x.Zeit); err != nil {
+			return err
 		}
 		if s > 0 {
-			z.Groesste = &ZahlenSpitze{Minuten: float64(s) / 60, Gattung: g, Halt: h, Zeit: zeit}
+			x.Minuten = float64(s) / 60
+			g = &x
 		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, uebersetze(err)
-	}
+		return nil
+	})
+	return g, err
+}
 
-	// Verlauf der letzten Tage
-	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageZahlenVerlauf, d.verlaufSQL(p, m, a, mittel, ausgefallen), par...)
-	if err != nil {
-		return nil, uebersetze(err)
-	}
-	for rows.Next() {
+// verlauf liefert die letzten editor.zahlen_tage Tage.
+func (f zahlenFrage) verlauf(ctx context.Context) ([]ZahlenTag, error) {
+	aus := []ZahlenTag{}
+	err := f.d.zeilen(ctx, abfrageZahlenVerlauf, f.d.verlaufSQL(alsZahl(rohTabelle.ausdruck(f.a.k)), alsZahl(rohTabelle.ausdruck(f.mittel)), f.a, f.mittel, zahlenAusgefallen), f.par, func(rows driver.Rows) error {
 		var x ZahlenTag
 		if err := rows.Scan(&x.Tag, &x.Fahrten, &x.Halte, &x.MitEchtzeit, &x.Puenktlichkeit, &x.Mittel, &x.Ausgefallen); err != nil {
-			rows.Close()
-			return nil, uebersetze(err)
+			return err
 		}
 		x.Puenktlichkeit, x.Mittel = endlich(x.Puenktlichkeit), endlich(x.Mittel)
-		z.Tage = append(z.Tage, x)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, uebersetze(err)
-	}
-
-	if err := d.zahlenQuellen(ctx, z); err != nil {
-		return nil, err
-	}
-	if z.Anlagen, err = d.zahlenAnlagen(ctx); err != nil {
-		return nil, err
-	}
-	z.LaengenStufen = []ZahlenLaengenStufe{}
-	vollstaendig, err := d.zahlenStrecken(ctx, z, gattung.Ausdruck, par)
-	if err != nil {
-		return nil, err
-	}
-	if vollstaendig { // ohne die Längen (Auskunft rechnet noch) nicht merken, sonst fehlten sie einen Tag lang
-		d.inSpeicher(schluessel, z, tag)
-	}
-	return z, nil
+		aus = append(aus, x)
+		return nil
+	})
+	return aus, err
 }
 
 // zahlenAnlagen bildet Ausfälle der Aufzüge und Rolltreppen aus den Statuswechseln (anlage_status): ein Ausfall

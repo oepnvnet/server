@@ -4,7 +4,9 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strings"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/oepnvnet/server/internal/datenbank"
 )
 
@@ -64,23 +66,24 @@ type streckeJe struct {
 	laengen                  []float64
 }
 
-// zahlenStrecken ergänzt z um die Strecke je Gattung, die Pünktlichkeit nach Länge und nach Drittel der Fahrt. Ohne
-// Längen (Auskunft noch beim Rechnen) bleiben die Felder null; false: die Antwort nicht zwischenspeichern.
-func (d *Dienst) zahlenStrecken(ctx context.Context, z *Zahlen, gattungAusdruck string, par []any) (bool, error) {
-	if err := d.zahlenDrittel(ctx, z, par); err != nil {
-		return false, err
+// fahrtenDesTages fasst die Fahrten eines Tages zusammen: gezählt je Gattung, ihre Strecke und die Pünktlichkeit nach Länge.
+type fahrtenDesTages struct {
+	gezaehlt     map[string][2]uint64 // je Gattung Fahrten und davon mit Ausfall
+	je           map[string]*streckeJe
+	stufen       []ZahlenLaengenStufe // leer ohne Längen
+	vollstaendig bool                 // false: Die Auskunft rechnet die Längen noch
+}
+
+// zahlenFahrten geht einmal durch die Fahrten des Tages. Der Hash der Kennung reicht als Schlüssel: Er findet auch die Länge,
+// und die Datenbank braucht ein Drittel der Zeit wie mit dem Text.
+func (d *Dienst) zahlenFahrten(ctx context.Context, gattung *Dimension, par []any) (*fahrtenDesTages, error) {
+	t := &fahrtenDesTages{gezaehlt: map[string][2]uint64{}, je: map[string]*streckeJe{}, vollstaendig: d.fahrtLaenge == nil}
+	laenge := d.fahrtLaenge
+	if laenge != nil && d.streckeBereit != nil && d.streckeBereit() {
+		t.vollstaendig = true
+	} else {
+		laenge = nil
 	}
-	if d.fahrtLaenge == nil || d.streckeBereit == nil || !d.streckeBereit() {
-		return d.fahrtLaenge == nil, nil
-	}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageZahlenFahrten, "SELECT cityHash64(fahrt), toString("+gattungAusdruck+") AS g, count(), countIf(echtzeit = 1),"+
-		" countIf(echtzeit = 1 AND status = 'gefahren' AND verspaetung_s <= @toleranz), countIf(status IN ('ausgefallen', 'ausgelassen'))"+
-		" FROM ankunft WHERE tag = @tag GROUP BY fahrt, g", par...)
-	if err != nil {
-		return false, uebersetze(err)
-	}
-	defer rows.Close()
-	je := map[string]*streckeJe{}
 	grenzen := make([]float64, len(d.e.ZahlenStreckeStufenKm))
 	for i, g := range d.e.ZahlenStreckeStufenKm {
 		grenzen[i] = float64(g)
@@ -96,20 +99,36 @@ func (d *Dienst) zahlenStrecken(ctx context.Context, z *Zahlen, gattungAusdruck 
 			stufen[i].BisKm = &b
 		}
 	}
-	for rows.Next() {
+	// eine Fahrt hat eine Linie: erst je Fahrt deren Spalten, dann die Gattung daraus, statt für jeden Halt
+	var spalten strings.Builder
+	for _, s := range gattung.Spalten {
+		spalten.WriteString(", any(" + s + ") AS " + s)
+	}
+	err := d.zeilen(ctx, abfrageZahlenFahrten, "SELECT k, toString("+gattung.Ausdruck+"), halte, mit, puenktlich, aus FROM (SELECT cityHash64(fahrt) AS k"+spalten.String()+", count() AS halte, countIf(echtzeit = 1) AS mit,"+
+		" countIf("+zahlenGefahren+" AND verspaetung_s <= @toleranz) AS puenktlich, countIf("+zahlenAusgefallen+") AS aus"+
+		" FROM ankunft_aktuell WHERE tag = @tag GROUP BY k)", par, func(rows driver.Rows) error {
 		var hash, halte, mit, puenktlich, aus uint64
 		var g string
 		if err := rows.Scan(&hash, &g, &halte, &mit, &puenktlich, &aus); err != nil {
-			return false, uebersetze(err)
+			return err
 		}
-		meter, wegM, dauer, ok := d.fahrtLaenge(hash)
+		n := t.gezaehlt[g]
+		n[0]++
+		if aus > 0 {
+			n[1]++
+		}
+		t.gezaehlt[g] = n
+		if laenge == nil {
+			return nil
+		}
+		meter, wegM, dauer, ok := laenge(hash)
 		if !ok {
-			continue
+			return nil
 		}
-		s := je[g]
+		s := t.je[g]
 		if s == nil {
 			s = &streckeJe{}
-			je[g] = s
+			t.je[g] = s
 		}
 		km := meter / 1000
 		s.m += km
@@ -127,13 +146,30 @@ func (d *Dienst) zahlenStrecken(ctx context.Context, z *Zahlen, gattungAusdruck 
 		stufen[i].Halte += halte
 		stufen[i].MitEchtzeit += mit
 		gut[i] += puenktlich
+		return nil
+	})
+	if err != nil || laenge == nil {
+		return t, err
 	}
-	if err := rows.Err(); err != nil {
-		return false, uebersetze(err)
+	for i := range stufen {
+		if stufen[i].MitEchtzeit > 0 {
+			stufen[i].Puenktlichkeit = rund1(100 * float64(gut[i]) / float64(stufen[i].MitEchtzeit))
+		}
+	}
+	t.stufen = stufen
+	return t, nil
+}
+
+// ergaenze trägt Fahrten und Strecke in die Gattungen ein und die Stufen der Länge in z.
+func (t *fahrtenDesTages) ergaenze(z *Zahlen) {
+	if t.stufen != nil {
+		z.LaengenStufen = t.stufen
 	}
 	for i := range z.Gattungen {
 		x := &z.Gattungen[i]
-		s := je[x.Gattung]
+		n := t.gezaehlt[x.Gattung]
+		x.Fahrten, x.Ausgefallen = n[0], n[1]
+		s := t.je[x.Gattung]
 		if s == nil || s.fahrten == 0 {
 			continue
 		}
@@ -151,33 +187,23 @@ func (d *Dienst) zahlenStrecken(ctx context.Context, z *Zahlen, gattungAusdruck 
 		}
 		x.FahrtenMitStrecke = s.fahrten
 	}
-	for i := range stufen {
-		if stufen[i].MitEchtzeit > 0 {
-			stufen[i].Puenktlichkeit = rund1(100 * float64(gut[i]) / float64(stufen[i].MitEchtzeit))
-		}
-	}
-	z.LaengenStufen = stufen
-	return true, nil
 }
 
-// zahlenDrittel rechnet die Pünktlichkeit je Drittel der Fahrt: Position des Halts gegen die Zahl der Halte der Fahrt.
-func (d *Dienst) zahlenDrittel(ctx context.Context, z *Zahlen, par []any) error {
-	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageZahlenDrittel, "SELECT multiIf(pos * 3 < n, 0, pos * 3 < 2 * n, 1, 2) AS k, countIf(echtzeit = 1),"+
-		" countIf(echtzeit = 1 AND status = 'gefahren' AND verspaetung_s <= @toleranz), avgIf(verspaetung_s, echtzeit = 1 AND status = 'gefahren') / 60"+
-		" FROM (SELECT pos, echtzeit, status, verspaetung_s, max(pos) OVER (PARTITION BY fahrt) + 1 AS n FROM ankunft WHERE tag = @tag)"+
-		" GROUP BY k ORDER BY k", par...)
-	if err != nil {
-		return uebersetze(err)
-	}
-	defer rows.Close()
+// zahlenDrittel liefert die Pünktlichkeit je Drittel der Fahrt: Position des Halts gegen die Zahl der Halte der Fahrt. Fehlt
+// der Tag in ankunft_drittel (der Faktenschreiber holt ihn nach dem Start nach), rechnet die Abfrage über ankunft.
+func (d *Dienst) zahlenDrittel(ctx context.Context, par []any) ([]ZahlenDrittel, error) {
+	const kopf = "SELECT toUInt8(drittel) AS k, "
+	const verdichtet = kopf + "sum(mit), arraySum(arraySlice(sumForEach(verteilung), 1, @toleranz_min + 1)), sum(verspaetung_summe) / sum(gefahren) / 60 FROM ankunft_drittel_aktuell WHERE tag = @tag GROUP BY k ORDER BY k"
+	roh := kopf + "countIf(echtzeit = 1), countIf(" + zahlenGefahren + " AND verspaetung_s <= @toleranz), avgIf(verspaetung_s, " + zahlenGefahren + ") / 60 FROM " +
+		datenbank.MitDrittel("ankunft_aktuell WHERE tag = @tag") + " GROUP BY k ORDER BY k"
 	namen := []string{"anfang", "mitte", "ende"}
-	z.Drittel = []ZahlenDrittel{}
-	for rows.Next() {
+	aus := []ZahlenDrittel{}
+	lies := func(rows driver.Rows) error {
 		var k uint8
 		var mit, gut uint64
 		var mittel float64
 		if err := rows.Scan(&k, &mit, &gut, &mittel); err != nil {
-			return uebersetze(err)
+			return err
 		}
 		x := ZahlenDrittel{Drittel: namen[min(int(k), 2)], MitEchtzeit: mit}
 		if mit > 0 {
@@ -186,9 +212,15 @@ func (d *Dienst) zahlenDrittel(ctx context.Context, z *Zahlen, par []any) error 
 		if !math.IsNaN(mittel) && !math.IsInf(mittel, 0) {
 			x.Mittel = rund1(mittel)
 		}
-		z.Drittel = append(z.Drittel, x)
+		aus = append(aus, x)
+		return nil
 	}
-	return rows.Err()
+	if d.e.Verdichten {
+		if err := d.zeilen(ctx, abfrageZahlenDrittel, verdichtet, par, lies); err != nil || len(aus) > 0 {
+			return aus, err
+		}
+	}
+	return aus, d.zeilen(ctx, abfrageZahlenDrittel, roh, par, lies)
 }
 
 func median(sortiert []float64) float64 {

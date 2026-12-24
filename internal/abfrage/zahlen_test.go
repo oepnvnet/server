@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
@@ -17,12 +18,16 @@ func TestZahlen(t *testing.T) {
 	e.ZahlenTage, e.ZahlenKlassenMin, e.ZahlenSpitzeMaxMin, e.ZahlenDauerStunden, e.ZahlenBahnhoefe = 3, []int{10, 20}, 300, []int{2, 12}, 1
 	p := func(v float64) *float64 { return &v }
 	jetzt := time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC).Unix() // wie anlagenDienst
+	verteilung := make([]uint64, datenbank.VerteilungBis+2)       // Minute 0 bis 60 und mehr
+	verteilung[0], verteilung[5], verteilung[6], verteilung[20], verteilung[21], verteilung[61] = 70, 10, 3, 4, 1, 1
 	d, l := anlagenDienst(t, e,
 		regel{"GROUP BY g", [][]any{
-			{"RE", "Regionalverkehr", uint64(500), uint64(9000), uint64(8000), p(91.5), p(1.2), uint64(400), uint64(3)},
-			{"ICE", "Fernverkehr", uint64(40), uint64(300), uint64(290), p(62.0), p(6.5), uint64(110), uint64(1)}}},
-		regel{"AS k, count()", [][]any{{uint8(0), uint64(80)}, {uint8(3), uint64(2)}}},
-		regel{"argMaxIf(station_name", [][]any{{uint64(7), uint64(120), uint64(30), int64(5400), "ICE", "Köln Hbf", "08:15"}}},
+			{"RE", "Regionalverkehr", uint64(9000), uint64(8000), p(91.5), p(1.2), uint64(400)},
+			{"ICE", "Fernverkehr", uint64(300), uint64(290), p(62.0), p(6.5), uint64(110)}}},
+		regel{"(SELECT cityHash64(fahrt) AS k", [][]any{{uint64(1), "ICE", uint64(9), uint64(9), uint64(8), uint64(0)}, {uint64(2), "ICE", uint64(9), uint64(9), uint64(8), uint64(1)}, {uint64(3), "RE", uint64(5), uint64(0), uint64(0), uint64(0)}}},
+		regel{"SELECT sumForEach(verteilung) FROM ankunft_tag", [][]any{{verteilung}}},
+		regel{"SELECT (SELECT sum(ausfaelle)", [][]any{{uint64(7), uint64(120), uint64(30)}}},
+		regel{"max(verspaetung_s)", [][]any{{int64(5400), "ICE", "Köln Hbf", "08:15"}}},
 		regel{"GROUP BY tag ORDER BY tag", [][]any{{"2026-10-07", uint64(100), uint64(900), uint64(800), p(90.0), p(1.5), uint64(2)}}},
 		regel{"count() FROM (SELECT anlage_id", [][]any{{"ELEVATOR", "Köln Hbf", uint64(6)}, {"ELEVATOR", "", uint64(4)}, {"ESCALATOR", "Köln Hbf", uint64(2)}, {"ESCALATOR", "Berlin Hbf", uint64(2)}}},
 		regel{"countIf(verspaetung_s < -@frueh)", [][]any{{"delfi_original_rt", uint64(900), uint64(3), uint64(1)}, {"iris", uint64(50), uint64(0), uint64(0)}}},
@@ -40,18 +45,21 @@ func TestZahlen(t *testing.T) {
 	if z.Tag != "2026-10-08" || len(z.Gattungen) != 2 || z.Bahnhoefe != 120 || z.Linien != 30 || z.Ausgelassen != 7 {
 		t.Fatalf("Tag: %+v", z)
 	}
+	if ice, re := z.Gattungen[0], z.Gattungen[1]; ice.Gattung != "ICE" || ice.Fahrten != 2 || ice.Ausgefallen != 1 || ice.Verspaetet != 110 || re.Fahrten != 1 {
+		t.Fatalf("Gattungen: %+v", z.Gattungen)
+	}
 	if z.Groesste == nil || z.Groesste.Minuten != 90 || z.Groesste.Halt != "Köln Hbf" || z.Groesste.Zeit != "08:15" {
 		t.Fatalf("größte Verspätung: %+v", z.Groesste)
 	}
 	tol := z.ToleranzMin
-	if len(z.Klassen) != 4 || z.Klassen[0] != (ZahlenKlasse{0, tol, 80}) || z.Klassen[1] != (ZahlenKlasse{tol, 10, 0}) || z.Klassen[3] != (ZahlenKlasse{20, -1, 2}) {
+	if len(z.Klassen) != 4 || z.Klassen[0] != (ZahlenKlasse{0, tol, 80}) || z.Klassen[1] != (ZahlenKlasse{tol, 10, 3}) || z.Klassen[2] != (ZahlenKlasse{10, 20, 4}) || z.Klassen[3] != (ZahlenKlasse{20, -1, 2}) {
 		t.Fatalf("Klassen: %+v", z.Klassen)
 	}
 	if len(z.Tage) != 1 || *z.Tage[0].Puenktlichkeit != 90 {
 		t.Fatalf("Tage: %+v", z.Tage)
 	}
 	sql, par := strings.Join(l.sqls, "\n"), fmt.Sprint(l.par)
-	for _, teil := range []string{"verspaetung_s <= 600", "verspaetung_s <= 1200", "@spitze_max", "@zahlen_tage"} {
+	for _, teil := range []string{"FROM ankunft_linie_aktuell WHERE tag = @tag GROUP BY g", "@spitze_max", "@zahlen_tage"} {
 		if !strings.Contains(sql, teil) {
 			t.Fatalf("SQL ohne %q:\n%s", teil, sql)
 		}
