@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.14 (24.12.2026)
+
 - Sammler: Der nächtliche Lauf packt und prüft Datensätze Stück für Stück, statt sie mehrfach ganz zu entpacken. Mit der
   NeTEx-Datei von OpenStation (300 MB) sinkt sein Speicher von 1,3 GiB auf 0,1 GiB, bei gleichem Ergebnis und gleicher
   Dauer (#28).
