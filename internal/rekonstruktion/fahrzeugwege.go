@@ -267,6 +267,8 @@ type fahrzeugWege struct {
 	p       *Fahrplan
 	gleis   *wegNetz
 	strasse *wegNetz
+	// Stand der Dateien, aus denen sie stammen
+	gleisStand, strasseStand dateiStand
 }
 
 // Art eines Verlaufs in den Antworten.
@@ -375,33 +377,95 @@ func punktBei(v []gleise.Punkt, anteil float64) gleise.Punkt {
 	return v[len(v)-1]
 }
 
-// wegeLaden hält das Laden der Verläufe je Fahrplan: einmal gelesen, alle Anfragen warten darauf.
+// wegeLaden hält das Laden der Verläufe: je Fahrplan einmal gelesen, die ersten Anfragen warten darauf. Danach prüft
+// fahrzeugWegeVon alle auskunft.karte_gleise_pruefen, ob eine Datei neu ist, und liest sie im Hintergrund.
 type wegeLaden struct {
-	mu     sync.Mutex
-	p      *Fahrplan
-	fertig chan struct{}
-	w      *fahrzeugWege
+	mu       sync.Mutex
+	p        *Fahrplan
+	fertig   chan struct{}
+	w        *fahrzeugWege
+	geprueft time.Time
+	liest    bool // eine neue Datei wird gerade gelesen
+}
+
+// dateiStand erkennt eine neue Datei an Zeitstempel und Größe; leer, wenn sie fehlt.
+type dateiStand struct {
+	zeit  time.Time
+	bytes int64
+}
+
+func dateiStandVon(pfad string) dateiStand {
+	if pfad == "" {
+		return dateiStand{}
+	}
+	info, err := os.Stat(pfad)
+	if err != nil {
+		return dateiStand{}
+	}
+	return dateiStand{info.ModTime(), info.Size()}
+}
+
+// liesFahrzeugWege liest die Dateien, deren Stand von dem in alt abweicht, und übernimmt sonst das Netz aus alt. Fehlt
+// eine Datei jetzt oder ist sie nicht lesbar (etwa halb kopiert), bleibt ihr bisheriges Netz. Der Stand entsteht vor dem
+// Lesen: Ändert sich die Datei währenddessen, fällt das bei der nächsten Prüfung auf.
+func (a *Auskunft) liesFahrzeugWege(p *Fahrplan, alt *fahrzeugWege) *fahrzeugWege {
+	start := time.Now()
+	w := &fahrzeugWege{p: p}
+	if alt != nil {
+		*w = *alt
+	}
+	lies := func(pfad string, netz **wegNetz, stand *dateiStand) {
+		jetzt := dateiStandVon(pfad)
+		if alt != nil && (jetzt == *stand || jetzt == dateiStand{}) {
+			return
+		}
+		*stand = jetzt
+		if n := neuesWegNetz(p, pfad, a.log.Warn); n != nil {
+			*netz = n
+		}
+	}
+	lies(a.e.KarteStreckenDatei, &w.gleis, &w.gleisStand)
+	lies(a.e.KarteStrassenDatei, &w.strasse, &w.strasseStand)
+	a.log.Info("Verläufe der Fahrzeugkarte gelesen", "gleis_paare", w.gleis.anzahlPaare(), "strassen_paare", w.strasse.anzahlPaare(),
+		"mb", (w.gleis.bytes()+w.strasse.bytes())>>20, "sekunden", time.Since(start).Seconds())
+	return w
 }
 
 // fahrzeugWegeVon liefert die Verläufe zum Fahrplan p und liest sie beim ersten Aufruf (beide Dateien, einige Sekunden).
+// Liegt später eine neue Datei da, gelten die bisherigen Verläufe weiter, bis die neue gelesen ist.
 func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 	l := &a.fahrzeuge.wege
 	l.mu.Lock()
-	if l.p != p {
-		l.p, l.fertig, l.w = p, make(chan struct{}), nil
+	switch {
+	case l.p != p:
+		l.p, l.fertig, l.w, l.geprueft = p, make(chan struct{}), nil, time.Now()
 		fertig := l.fertig
 		go func() {
-			start := time.Now()
-			w := &fahrzeugWege{p: p, gleis: neuesWegNetz(p, a.e.KarteStreckenDatei, a.log.Warn), strasse: neuesWegNetz(p, a.e.KarteStrassenDatei, a.log.Warn)}
+			w := a.liesFahrzeugWege(p, nil)
 			l.mu.Lock()
 			if l.p == p {
 				l.w = w
 			}
 			l.mu.Unlock()
 			close(fertig)
-			a.log.Info("Verläufe der Fahrzeugkarte gelesen", "gleis_paare", w.gleis.anzahlPaare(), "strassen_paare", w.strasse.anzahlPaare(),
-				"mb", (w.gleis.bytes()+w.strasse.bytes())>>20, "sekunden", time.Since(start).Seconds())
 		}()
+	case l.w != nil && !l.liest && time.Since(l.geprueft) >= a.e.KarteGleisePruefen.D():
+		l.geprueft = time.Now()
+		if w := l.w; w.veraltet(a.e.KarteStreckenDatei, a.e.KarteStrassenDatei) {
+			l.liest = true
+			go func() {
+				neu := a.liesFahrzeugWege(p, w)
+				l.mu.Lock()
+				if l.p == p {
+					l.w = neu
+				}
+				l.liest = false
+				l.mu.Unlock()
+				// Stände und Kacheln vergangener Zeitpunkte zeigen sonst weiter die alten Verläufe und halten sie im Speicher
+				a.fahrzeuge.alt.Leere()
+				a.fahrzeuge.kacheln.Leere()
+			}()
+		}
 	}
 	fertig := l.fertig
 	l.mu.Unlock()
@@ -412,6 +476,15 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 		return &fahrzeugWege{p: p}
 	}
 	return l.w
+}
+
+// veraltet sagt, ob eine der Dateien da ist und einen anderen Stand hat als beim Lesen.
+func (w *fahrzeugWege) veraltet(gleis, strasse string) bool {
+	neu := func(pfad string, gelesen dateiStand) bool {
+		jetzt := dateiStandVon(pfad)
+		return jetzt != dateiStand{} && jetzt != gelesen
+	}
+	return neu(gleis, w.gleisStand) || neu(strasse, w.strasseStand)
 }
 
 func (n *wegNetz) anzahlPaare() int {

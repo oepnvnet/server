@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Fahrzeugkarte: Neue Dateien der Dienste `gleise` und `strassen` gelten nach höchstens `auskunft.karte_gleise_pruefen`
+  (1 min), ohne Neustart der Auskunft (#92).
+
 ## 0.14.11 (24.12.2026)
 
 - Dienste `gleise` und `strassen`: Ob es etwas zu tun gibt, entscheiden sie jetzt am Kopf der gespeicherten Dateien. Bisher
