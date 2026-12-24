@@ -339,6 +339,9 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 			continue
 		}
 		quelle := eq.Name
+		if err := q.ladeNachfolger(ctx, p, z, quelle, plan.Regeln.Fassung); err != nil {
+			return err
+		}
 		ab := time.Unix(int64(z.Stand(quelle)), 0).UTC()
 		rows, err := q.CH.Zeilen(ctx, abfrageLadeEchtzeit, `SELECT cityHash64(trip_id), stop_sequence, toUInt32(toUnixTimestamp(abgerufen)),
 			ifNull(toUnixTimestamp(an_zeit), toUInt32(0)), ifNull(toUnixTimestamp(ab_zeit), toUInt32(0)), halt_status, fahrt_status
@@ -357,7 +360,11 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 			if len(seq) == 0 {
 				return
 			}
-			if f, ok := p.FahrtNachHash(aktuell); ok {
+			f, ok := p.FahrtNachHash(aktuell)
+			if !ok {
+				f, ok = z.nachfolger[aktuell]
+			}
+			if ok {
 				z.Fuege(p, quelle, f, seq, t, an, abz, hst, fst)
 			} else {
 				z.mu.Lock()

@@ -371,6 +371,11 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	if z != nil && gleich {
 		return z, nil
 	}
+	if p.Gueltig(d) != nil { // der Fahrplan kennt an dem Tag keine Fahrt, etwa am Vortag seines ersten Tages: nichts zu laden (#19)
+		z = NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
+		z.Abschliessen()
+		return z, nil
+	}
 	abgeschlossen := d < a.ersterOffenerTag() // wird nicht mehr nachgeladen
 	grenze := a.e.TagLadenZeitlimit.D()
 	ctx, stop := context.WithTimeout(basis, grenze)

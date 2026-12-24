@@ -227,6 +227,9 @@ type Zeitleiste struct {
 	irisPlan   *Fahrplan       // Fahrplan, zu dem irisIdx gehört
 	irisJe     irisErgebnis    // zugeordnete Meldungen aus IRIS
 
+	nachfolger        map[uint64]int32 // alte trip_id (Hash) → Fahrt im geladenen Fahrplan (ladeNachfolger)
+	nachfolgerGeladen bool
+
 	doppelt map[int32][]int32 // je Fahrt ihre doppelten, die der Tag weglässt (Fahrplan.doppelteAm)
 
 	t0     uint32 // Abrufzeit des Schritts 0: ein Drittel des Fensters vor Mitternacht UTC des Tages
@@ -805,7 +808,7 @@ func (z *Zeitleiste) Abschliessen() (vorher, nachher int) {
 		return z.zeilen, z.zeilen
 	}
 	z.zuordnungFest, z.fremd = fest, map[string]*fremdStand{}
-	z.irisIdx, z.irisPlan = nil, nil
+	z.irisIdx, z.irisPlan, z.nachfolger = nil, nil, nil
 	z.abgeschlossen = true
 	vorher = z.zeilen
 	fl := &flacherTag{fahrten: make([]int32, 0, len(z.jeFahrt))}

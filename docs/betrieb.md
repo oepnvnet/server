@@ -1322,6 +1322,16 @@ höchstens 5 Minuten nach Soll, vorher → nachher (ohne Regel): SWU Ulm 73,4 �
 ersten Gruppe wechselte der Feed zwischen zwei Ständen wie beim RE1; was die Regel jetzt durchlässt, sind vor allem
 SWU-Fahrten, deren alter Lauf nur einen Abruf nach dem letzten passierten Halt hatte.
 
+**Echtzeit älterer Tage (seit Version @@VERSION@@).** DELFI veröffentlicht jede Woche einen neuen Fahrplan und vergibt dabei die
+meisten trip_ids neu; die Auskunft hält nur den neuesten. Die Echtzeit eines Tages davor nennt noch die alten IDs. Am
+24.12.2026 fand so nur ein gutes Drittel der Fahrten vom 18.12. ihre Sollfahrt, Tafel, Karte und Reise zeigten den Rest ohne
+Echtzeit. Halte und Zeiten einer Fahrt stehen über alle Fassungen unter demselben Schlüssel (`gtfs_fahrt.inhalt`):
+`ladeNachfolger` ordnet eine alte Fahrt darüber der Fahrt des Tages im neuen Fahrplan zu, mit demselben Liniennamen und
+bevorzugt derselben Nummer. Zusammen finden 94 % der Fahrten des 18.12. eine Sollfahrt mit gleichem Inhalt. Die zwei
+Abfragen laufen einmal je Tag, an dem ein anderer Fahrplan galt, und brauchen je 0,4 s und 80 MB. Fakten schreibt der
+Neuaufbau mit dem Fahrplan des Tages (`auskunft.fahrplan_stand`), dort ist nichts zuzuordnen. Tage vor dem ersten Tag des
+Fahrplans lädt die Auskunft nicht mehr (#19).
+
 **IRIS neben den anderen Quellen (seit Version 0.14.22).** Die Quelle `auskunft.iris_echtzeit` (Vorgabe `iris`) ergänzt
 die Echtzeit jeder anderen Quelle, statt nur Fahrten ohne Echtzeit zu füllen: Ist-Zeiten und ausfallende Halte aus
 `iris_aenderung`, Zugnummer und Soll aus `iris_plan`, alle Gattungen (`iris_echtzeit_kategorien` leer) und die
