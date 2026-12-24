@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/oepnvnet/server/internal/datenbank"
@@ -210,4 +211,12 @@ func prozentVon(teil, ganz uint64) float64 {
 		return 0
 	}
 	return float64(teil) / float64(ganz) * 100
+}
+
+// Aufwaermen beantwortet nach dem Start die teuerste Frage, die Erkunden beim Öffnen stellt (24.12.2026: 15 s), bevor der
+// erste Besucher sie stellt.
+func (d *Dienst) Aufwaermen(ctx context.Context) error {
+	heute := d.jetzt().In(mustZone(d.e.Zeitzone))
+	_, err := d.GleiswechselIm(ctx, Musterfrage{Von: heute.AddDate(0, 0, -1).Format(time.DateOnly), Bis: heute.Format(time.DateOnly)})
+	return err
 }

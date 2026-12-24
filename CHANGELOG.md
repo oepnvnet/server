@@ -5,6 +5,16 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Seiten eines Zugs und einer Linie laden in rund einer statt in 10 bis 23 Sekunden: Die Abfragen lesen nur noch die Zeilen
+  der Linie statt aller Fahrten des Zeitraums.
+- Suche: Züge erscheinen nur noch, wenn ein Wort im Zug selbst steht. „Köln Hbf“ findet keine Straßenbahnfahrten mit
+  Betriebsnummern mehr, „ICE Fulda“ weiter die ICE in Fulda. Die Suche nach Zügen braucht so rund eine statt 2 bis 12 Sekunden.
+- Suche ohne Umlaute: „koeln“ und „muenchen“ finden Köln und München.
+- `POST /erkunden/verbindungen` liefert mit `nur_linien: true` nur die Linien eines Halts mit ihren Werten, ohne Laufwege, in
+  Bruchteilen einer Sekunde statt 4 bis 10.
+- Nach einem Neustart zählt die Auskunft `/start/zahlen` und die Gleiswechsel von heute selbst vorab; alle Besucher warten
+  auf dieselbe Rechnung, statt jeder auf eine eigene.
+
 ## 0.14.24 (24.12.2026)
 
 ## 0.14.23 (24.12.2026)

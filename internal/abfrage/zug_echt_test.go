@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,6 +100,37 @@ func TestZugUndLinieEcht(t *testing.T) {
 	}
 	if l.Richtung != "Hannover Hbf" || len(l.Halte) != 3 || l.Halte[1].Name != "Göttingen" || l.Halte[1].Fahrten != 3 || l.Tage[0].Fahrten != 3 || l.Tage[0].FahrtenOhneEchtzeit != 1 {
 		t.Fatalf("Linie: %s", zeige(l))
+	}
+
+	// Suche nach Zügen: ein Wort muss im Zug selbst stehen, ein Halt grenzt nur ein
+	for _, f := range []struct {
+		suche string
+		zuege []string
+	}{
+		{"1001", []string{"RE7 1001"}},
+		{"RE7 Kassel", []string{"RE7 1001", "RE7 1002"}}, // 1003 beginnt in Göttingen
+		{"Kassel Hbf", nil},
+		{"Göttingen", nil},
+	} {
+		werte, err := d.Werte(ctx, WerteFrage{Dimension: "zugnummer", Suche: f.suche, Frage: Frage{Von: "2031-06-02", Bis: "2031-06-03"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var zuege []string
+		for _, w := range werte {
+			zuege = append(zuege, w.Wert)
+		}
+		if slices.Sort(zuege); !slices.Equal(zuege, f.zuege) {
+			t.Errorf("Suche %q nach Zügen: %v, erwartet %v", f.suche, zuege, f.zuege)
+		}
+	}
+	// die Linien eines Halts ohne Laufwege
+	vb, err := d.Verbindungen(ctx, Kartenfrage{Von: "2031-06-02", Bis: "2031-06-03", NurLinien: true, Filter: []Filter{{"bahnhof", "ist", []string{"Göttingen"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vb.Linien) != 1 || vb.Linien[0].Linie != "RE7 · Bahn Nord" || vb.Linien[0].Fahrten != 4 || *vb.Linien[0].Puenktlichkeit != 66.7 || len(vb.Kanten) != 0 {
+		t.Errorf("Linien am Halt: %s", zeige(vb))
 	}
 
 	// über HTTP: Zeitraum vergangen → Klasse abgeschlossen; unbekannter Zug 404

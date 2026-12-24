@@ -3,6 +3,7 @@ package rekonstruktion
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -68,6 +69,44 @@ func TestStartzahlen(t *testing.T) {
 	r.Body.Close()
 	if r.StatusCode != 200 || !strings.Contains(b.String(), `<div id="seite">`) {
 		t.Fatalf("Startseite: %d", r.StatusCode)
+	}
+}
+
+type langsameStatistik struct {
+	statistikQuelle
+	frei chan struct{}
+}
+
+func (q *langsameStatistik) Statistik(ctx context.Context, tage int, toleranz time.Duration, dienste []string, g gattung.Regeln) (*Startzahlen, error) {
+	z, err := q.statistikQuelle.Statistik(ctx, tage, toleranz, dienste, g)
+	<-q.frei
+	return z, err
+}
+
+// Nach dem Start fragen mehrere zugleich: Sie warten auf eine gemeinsame Rechnung.
+func TestStartzahlenEinmalNachDemStart(t *testing.T) {
+	a := testAuskunft(t)
+	q := &langsameStatistik{statistikQuelle{testQuelle: a.q.(*testQuelle)}, make(chan struct{})}
+	a.q = q
+	ergebnis := make(chan error, 5)
+	for range 5 {
+		go func() {
+			z, err := a.Startzahlen(context.Background())
+			if err == nil && z.ZeilenGesamt != 1010 {
+				err = errors.New("falsche Summe")
+			}
+			ergebnis <- err
+		}()
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(q.frei)
+	for range 5 {
+		if err := <-ergebnis; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if q.abrufe != 1 {
+		t.Fatalf("%d-mal gezählt, erwartet einmal", q.abrufe)
 	}
 }
 
