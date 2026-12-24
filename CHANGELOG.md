@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.25 (24.12.2026)
+
 - Seiten eines Zugs und einer Linie laden in rund einer statt in 10 bis 23 Sekunden: Die Abfragen lesen nur noch die Zeilen
   der Linie statt aller Fahrten des Zeitraums.
 - Suche: Züge erscheinen nur noch, wenn ein Wort im Zug selbst steht. „Köln Hbf“ findet keine Straßenbahnfahrten mit
