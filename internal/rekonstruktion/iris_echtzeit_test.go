@@ -1,8 +1,14 @@
 package rekonstruktion
 
 import (
+	"context"
+	"fmt"
+	"os"
 	"testing"
 	"time"
+
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // irisPlan: ICE 100 A 8:00 → B 9:00/9:02 → C 10:00, ICE 200 A 8:00 → C 9:30, Bus 100 A 9:00 → D 9:20 (andere
@@ -148,5 +154,125 @@ func TestIRISNebenDELFI(t *testing.T) {
 	z.Lage(p, 0, basis, Ist, &l)
 	if l.Ab[0] != zeit(p, 8, 0) || l.Ab[1] != zeit(p, 8, 16) || l.Ab[2] != zeit(p, 9, 10) || z.QuelleVon(0) != delfi || z.Verdraengt()["vbb_rt"] != 2 {
 		t.Fatalf("Rang: %v, Quelle %q, verdrängt %v", l.Ab, z.QuelleVon(0), z.Verdraengt())
+	}
+}
+
+// Läuft nur mit einem echten Server: FS_TEST_CLICKHOUSE=host:port, FS_TEST_CLICKHOUSE_PASSWORT.
+// Die Abfrage der Meldungen: alle Gattungen (Vorgabe) oder nur genannte, Zugnummern mit führenden Nullen, Ausfall und
+// Rücknahme, und beim Nachladen nur, was seither kam.
+func TestLadeIRISEcht(t *testing.T) {
+	adresse := os.Getenv("FS_TEST_CLICKHOUSE")
+	if adresse == "" {
+		t.Skip("FS_TEST_CLICKHOUSE nicht gesetzt")
+	}
+	ctx := context.Background()
+	e := einstellungen.Vorgaben()
+	e.ClickHouse.Adresse, e.ClickHouse.Datenbank = adresse, "fahrtenschreiber_test_iris" // eigene Datenbank
+	ch, err := datenbank.Verbinde(ctx, e.ClickHouse, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ch.Schliesse()
+	p := testPlan(t)
+	for f, nr := range []string{"101", "102", "103"} { // F1 und F2 Züge, F3 S-Bahn
+		p.Fahrten[f].Nummer = nr
+	}
+	p.Indexe(p.fahrtHash)
+	tag := testTag.Zeit()
+	um := func(h, m int) time.Time { return time.Unix(zeit(p, h, m), 0).UTC() }
+	for _, q := range []string{"iris_plan", "iris_aenderung"} {
+		if err := ch.Loesche(ctx, q, "betriebstag = ?", tag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan := func(id, kategorie, nummer string, soll time.Time) []any {
+		return []any{tag, uint32(1), id, um(4, 0), kategorie, nummer, "", "", "", "", &soll, &soll, "", "", "", ""}
+	}
+	if err := ch.Schreibe(ctx, "iris_plan", [][]any{plan("a", "RE", "00101", um(8, 10)), plan("b", "ICE", "102", um(8, 15)), plan("c", "S", "103", um(8, 11))}); err != nil {
+		t.Fatal(err)
+	}
+	aenderung := func(id string, abgerufen time.Time, ist *time.Time, status string) []any {
+		return []any{tag, uint32(1), id, abgerufen, "dp", ist, "", status, (*time.Time)(nil), "", ""}
+	}
+	spaeter := um(8, 40)
+	if err := ch.Schreibe(ctx, "iris_aenderung", [][]any{aenderung("a", um(7, 0), nil, "c"), aenderung("b", um(7, 0), &spaeter, ""), aenderung("c", um(7, 0), nil, "c")}); err != nil {
+		t.Fatal(err)
+	}
+	basis := testTag.Basis(p.Zone)
+	q := CHQuelle{CH: ch}
+	lage := func(z *Zeitleiste, f int32) string {
+		var l Lage
+		z.Lage(p, f, basis, Ist, &l)
+		k := map[int32]int{0: 1, 1: 0, 2: 0}[f]
+		return fmt.Sprintf("%v %v %+d", l.Echtzeit, l.Bedient[k], (l.Ab[k]-basis-int64(p.Ab[p.Start[f]+int32(k)]))/60)
+	}
+	nurICE, alle := NeueZeitleiste(testTag), NeueZeitleiste(testTag)
+	quelle := Echtzeitquelle{Name: "iris", IRIS: true, Kategorien: []string{"ICE"}, Klassen: e.Auskunft.IRISEchtzeitKlassen}
+	if err := q.ladeIRIS(ctx, p, nurICE, quelle); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := lage(nurICE, 0), lage(nurICE, 1); a != "false true +0" || b != "true true +25" {
+		t.Fatalf("nur ICE: %s, %s", a, b)
+	}
+	quelle.Kategorien = e.Auskunft.IRISEchtzeitKategorien // Vorgabe: leer
+	if err := q.ladeIRIS(ctx, p, alle, quelle); err != nil {
+		t.Fatal(err)
+	}
+	if a, b, c := lage(alle, 0), lage(alle, 1), lage(alle, 2); a != "true false +0" || b != "true true +25" || c != "true false +0" {
+		t.Fatalf("alle Gattungen: %s, %s, %s", a, b, c)
+	}
+	// Rücknahme ohne Zeit, beim Nachladen
+	if err := ch.Schreibe(ctx, "iris_aenderung", [][]any{aenderung("a", um(7, 30), nil, "p")}); err != nil {
+		t.Fatal(err)
+	}
+	vorher := alle.IRISZuordnung().Zugeordnet
+	if err := q.ladeIRIS(ctx, p, alle, quelle); err != nil {
+		t.Fatal(err)
+	}
+	if a, n := lage(alle, 0), alle.IRISZuordnung().Zugeordnet-vorher; a != "true true +0" || n > 4 {
+		t.Fatalf("nach der Rücknahme: %s, %d Meldungen nachgeladen", a, n)
+	}
+}
+
+// Die Tafel zeigt einen Zug, dessen Ausfall nur IRIS kennt, als ausgefallen (Prüfung vom 24.12.2026: RE7 17430 in Köln
+// Hbf stand als „planmäßig“ da, IRIS kannte den Ausfall seit fünf Stunden).
+func TestTafelAusfallNurIRIS(t *testing.T) {
+	a := testAuskunft(t)
+	p := a.p
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 8, 5), 0) }
+	z, err := a.tag(context.Background(), p, testTag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	basis := testTag.Basis(p.Zone)
+	melde := func(quelle string, m int, st uint8, iris bool) {
+		for k := range int32(3) { // F1: Anfang, Bahnhof, Christusplatz
+			ist := basis + int64(p.An[k])
+			if st == 1 {
+				ist = 0
+			}
+			z.fuege(p, quelle, 0, []int32{k}, []uint32{uint32(zeit(p, 7, m))}, []int64{ist}, []int64{ist}, []uint8{st}, []uint8{0}, iris)
+		}
+	}
+	melde("delfi_original_rt", 0, 0, false)
+	zeile := func() string {
+		tafel, err := a.Bahntafel(context.Background(), "Bahnhof", time.Unix(zeit(p, 8, 5), 0), "ab", "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range tafel.Zeilen {
+			if x.Linie == "RE1" {
+				return x.Status
+			}
+		}
+		return "fehlt"
+	}
+	if s := zeile(); s != "planmäßig" {
+		t.Fatalf("vor der Meldung: %s", s)
+	}
+	melde("iris", 10, 1, true)
+	melde("delfi_original_rt", 30, 0, false) // DELFI meldet den Zug danach weiter als pünktlich
+	if s := zeile(); s != "ausgefallen" {
+		t.Fatalf("nach der Meldung aus IRIS: %s", s)
 	}
 }

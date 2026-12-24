@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Fällt ein Zug an allen Halten aus, steht er auf Tafel und Karte als „ausgefallen“ statt als „Halt entfällt“.
+
 ## 0.14.22 (24.12.2026)
 
 - Ausgefallene Regionalzüge und S-Bahnen stehen auf der Tafel und in den Auswertungen als ausgefallen. Bisher kannte die

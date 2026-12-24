@@ -33,17 +33,6 @@ func (k *faktenKontext) zeilen(fahrt int32, l *Lage) [][]any {
 	klasse := Verkehrsklasse(li.Typ)
 	tagZeit := k.tag.Zeit()
 	fahrplan := p.Quelle + " " + p.Version
-	// gtfs.de meldet Ausfälle als „alle Halte ausgelassen“, ohne Status für die Fahrt
-	ausfall := l.Ausgefallen
-	if l.Echtzeit && !ausfall {
-		ausfall = true
-		for _, b := range l.Bedient {
-			if b {
-				ausfall = false
-				break
-			}
-		}
-	}
 	echtzeitQuelle := k.z.QuelleVon(fahrt)
 	aus := make([][]any, 0, e-s)
 	for i := int32(0); i < e-s; i++ {
@@ -68,7 +57,7 @@ func (k *faktenKontext) zeilen(fahrt int32, l *Lage) [][]any {
 			status = "ohne_sollzeiten"
 		case !l.Echtzeit:
 			status = "ohne_echtzeit"
-		case ausfall:
+		case l.Ausgefallen:
 			status = "ausgefallen"
 		case !l.Bedient[i]:
 			status = "ausgelassen"

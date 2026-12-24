@@ -663,6 +663,10 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 		if irisAus {
 			ausfaelleAusIRIS(l.iris, l.st)
 		}
+		// IRIS und gtfs.de melden eine ausgefallene Fahrt als „alle Halte ausgelassen“, ohne Status für die Fahrt
+		if n > 0 && l.Echtzeit && !slices.ContainsFunc(l.st, func(s uint8) bool { return s != 1 }) {
+			l.Ausgefallen = true
+		}
 		z.mu.RUnlock()
 	}
 	// Zeiten laufen entlang der Fahrt vorwärts: Ist-Angaben ergeben vereinzelt eine Ankunft vor der Abfahrt am
