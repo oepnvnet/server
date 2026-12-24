@@ -437,6 +437,9 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 	l := &a.fahrzeuge.wege
 	l.mu.Lock()
 	switch {
+	case l.p != p && !a.istGeltend(p): // eine Anfrage von vor dem Wechsel: Sie holt die alten Wege nicht zurück
+		l.mu.Unlock()
+		return &fahrzeugWege{p: p}
 	case l.p != p:
 		l.p, l.fertig, l.w, l.geprueft = p, make(chan struct{}), nil, time.Now()
 		fertig := l.fertig

@@ -66,6 +66,7 @@ type Kartenlage struct {
 }
 
 type kartenSchluessel struct {
+	plan    string // Fahrplan.kennung
 	zeit    int64
 	ist     bool
 	verkehr string
@@ -98,8 +99,13 @@ func (a *Auskunft) streckennetz(p *Fahrplan) *Streckennetz {
 	a.karte.mu.Lock()
 	defer a.karte.mu.Unlock()
 	if a.karte.p != p {
+		if !a.istGeltend(p) {
+			if len(a.e.KarteStreckeKlassen) == 0 {
+				return nil
+			}
+			return NeuesStreckennetz(p, a.e.KarteStreckeKlassen, float64(a.e.KarteStreckeAb), a.e.KarteStreckeUmweg)
+		}
 		a.karte.p, a.karte.netz = p, nil
-		a.karte.lagen.Leere()
 	}
 	if a.karte.netz == nil && len(a.e.KarteStreckeKlassen) > 0 {
 		a.karte.netz = NeuesStreckennetz(p, a.e.KarteStreckeKlassen, float64(a.e.KarteStreckeAb), a.e.KarteStreckeUmweg)
@@ -216,7 +222,7 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 		}
 	}
 	sort.Strings(namen)
-	sch := kartenSchluessel{zeit: t.Unix() / 60, ist: ist, verkehr: strings.Join(namen, ",")}
+	sch := kartenSchluessel{plan: p.kennung(), zeit: t.Unix() / 60, ist: ist, verkehr: strings.Join(namen, ",")}
 	bisJetzt := a.jetzt().Unix()
 	if t.Unix()+int64(a.e.KarteFenster.D().Seconds()/2) > bisJetzt {
 		sch.bis = bisJetzt / 60
@@ -232,12 +238,6 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 	}
 	netz := a.streckennetz(p)
 	gleis := a.gleisStreckenVon(p)
-	a.karte.mu.Lock()
-	if a.karte.p != p {
-		a.karte.p, a.karte.netz = p, nil
-		a.karte.lagen.Leere()
-	}
-	a.karte.mu.Unlock()
 	if k, ok := a.karte.lagen.Hole(sch); ok {
 		return k, nil
 	}
@@ -306,7 +306,7 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 	for _, t := range teile[1:] {
 		k.fuegeHinzu(t)
 	}
-	a.karte.lagen.Lege(sch, k, k.groesse())
+	a.legeFuer(p, func() { a.karte.lagen.Lege(sch, k, k.groesse()) })
 	return k, nil
 }
 

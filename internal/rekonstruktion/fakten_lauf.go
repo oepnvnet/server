@@ -64,7 +64,7 @@ type Faktenschreiber struct {
 	kalender *kalender.Kalender
 
 	mu  sync.Mutex
-	ort map[*Fahrplan]map[int32]grenzen.Gebiet
+	ort map[string]map[int32]grenzen.Gebiet // nach Fahrplan.kennung
 
 	neuMu        sync.Mutex
 	neu          []Datum          // zum Neuschreiben vorgemerkte Tage
@@ -132,7 +132,7 @@ func (fs *Faktenschreiber) loesche(ctx context.Context, l FaktenLoescher, tag Da
 }
 
 func NeuerFaktenschreiber(a *Auskunft, ziel Faktenziel, e einstellungen.Editor, g *grenzen.Gebiete, k *kalender.Kalender) *Faktenschreiber {
-	return &Faktenschreiber{a: a, ziel: ziel, e: e, gebiete: g, kalender: k, ort: map[*Fahrplan]map[int32]grenzen.Gebiet{}}
+	return &Faktenschreiber{a: a, ziel: ziel, e: e, gebiete: g, kalender: k, ort: map[string]map[int32]grenzen.Gebiet{}}
 }
 
 // wetterVon lädt die Wetterwarnungen für einen Tag (gesendet ab editor.wetter_vorlauf vor Tagesbeginn).
@@ -181,10 +181,10 @@ func (fs *Faktenschreiber) tagVon(ctx context.Context, tag Datum) func(ags strin
 // ortVon liefert Bundesland, Kreis und Gemeinde je Station, einmal je Fahrplan berechnet.
 func (fs *Faktenschreiber) ortVon(p *Fahrplan) func(int32) grenzen.Gebiet {
 	fs.mu.Lock()
-	m := fs.ort[p]
+	m := fs.ort[p.kennung()]
 	if m == nil {
 		m = map[int32]grenzen.Gebiet{}
-		fs.ort = map[*Fahrplan]map[int32]grenzen.Gebiet{p: m} // ein älterer Fahrplan fällt weg
+		fs.ort = map[string]map[int32]grenzen.Gebiet{p.kennung(): m} // ein älterer Fahrplan fällt weg
 	}
 	fs.mu.Unlock()
 	return func(st int32) grenzen.Gebiet {

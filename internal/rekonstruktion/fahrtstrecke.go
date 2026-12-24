@@ -130,7 +130,7 @@ func berechneFahrtStrecken(p *Fahrplan, dateien []string, log func(msg string, a
 func (a *Auskunft) rechneFahrtStrecken(p *Fahrplan) {
 	start := time.Now()
 	fs := berechneFahrtStrecken(p, []string{a.e.KarteStreckenDatei, a.e.KarteStrassenDatei}, a.log.Warn)
-	a.strecken.Store(fs)
+	a.legeFuer(p, func() { a.strecken.Store(fs) })
 	a.log.Info("Längen der Fahrten gerechnet", "fahrten", len(fs.meter), "paare", fs.paare, "paare_mit_weg", fs.wegPaar,
 		"sekunden", time.Since(start).Seconds())
 }
@@ -162,8 +162,10 @@ func (a *Auskunft) StreckenBereit() bool {
 	if fs := a.strecken.Load(); fs != nil && fs.p == p {
 		return true
 	}
-	if alt := a.streckenFuer.Load(); alt != p && a.streckenFuer.CompareAndSwap(alt, p) {
-		go a.rechneFahrtStrecken(p)
-	}
+	a.legeFuer(p, func() {
+		if alt := a.streckenFuer.Load(); alt != p && a.streckenFuer.CompareAndSwap(alt, p) {
+			go a.rechneFahrtStrecken(p)
+		}
+	})
 	return false
 }
