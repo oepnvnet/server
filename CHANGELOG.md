@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.11 (24.12.2026)
+
 - `klauspost/compress` 1.21: Stufe 19 beim nächtlichen Nachverdichten packt wie bisher. Das neue, viel langsamere
   Ultra-Verfahren der Bibliothek gilt erst ab `rohspeicher.nachverdichten_stufe` 20.
 
