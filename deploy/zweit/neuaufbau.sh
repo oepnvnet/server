@@ -371,7 +371,6 @@ tauschen() {
   gibt_db $NEU || fehler "$NEU gibt es nicht."
   gibt_db $ALT && fehler "$ALT gibt es noch; erst wegräumen."
   local letzter ab gestern heute p schlecht offene beginn seit vorher jetzt versuch deckt
-  if [ -n "$(docker ps -q --filter name=oepnv-zweit-auskunft-b-)" ]; then fehler "Ein Ausrollen blieb unfertig, auskunft-b läuft noch. Erst ausrollen.sh."; fi
   dc config -q || fehler "compose.yml oder .env sind ungültig (Meldung oben), nichts getauscht."
   letzter=$(date -u -d "-$NEU_OFFEN_TAGE days" +%F) heute=$(date -u +%F) gestern=$(date -u -d '-1 day' +%F)
   ab=$(date -u -d "$letzter +1 day" +%F)

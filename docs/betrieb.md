@@ -790,14 +790,28 @@ und rückblickend bestmöglich.
 - `GET /bereit` (interner und öffentlicher Port) antwortet erst mit 200, wenn Fahrplan und die Tage für „jetzt“ im
   Speicher liegen; vorher 503 mit `fehlt` (etwa `["Echtzeit 2026-12-17"]`), immer mit `Cache-Control: no-store`.
   `/health` bleibt die Prüfung, ob der Dienst lebt (200, sobald der Fahrplan da ist).
-- `auskunft.oeffentlich_ab` sagt, ab wann der öffentliche Port Verbindungen annimmt: `start` (sofort, Vorgabe), `bereit`
-  (sobald `/bereit` 200 liefert) oder `geladen` (sobald auch die Tage aus `tage_vorladen` im Speicher liegen). Einmal offen,
-  bleibt er es, auch während ein neuer Fahrplan lädt. Ein Eingang mit zwei Zielen nimmt so nie eine Auskunft, die noch lädt.
-- Beim Beenden (SIGTERM) nimmt die Auskunft keine Verbindungen mehr an und beendet laufende Anfragen innerhalb von
-  `status.abschaltfrist`. Offene Rechnungen von `/reise/zeiten`, die länger brauchen, gehen verloren; die Seite fragt neu.
-- Zwei Auskünfte dürfen kurz nebeneinander laufen, auch mit demselben Ordner `auskunft.tag_dateien`. Fakten schreibt aber
-  immer nur eine: Die zweite bekommt `editor.fakten_schreiben = false`, sonst zählten verdichtete Tabellen doppelt.
-- Der zweite Stapel macht das beim Ausrollen selbst, siehe „Einrichten, ausrollen, zurück“ im Abschnitt „Zweiter Stapel“.
+- Neue Fassung ohne Unterbrechung für Besucher:
+  1. Die neue Auskunft als zweiten Container neben der alten starten, mit demselben Ordner `auskunft.tag_dateien`
+     (sie liest Fahrplan und Tagesdateien von dort; beide schreiben Dateien nur über eine Zwischendatei und
+     Umbenennen, gleichzeitiges Schreiben ist so unschädlich). Speicher: während des Wechsels laufen beide.
+  2. Warten, bis `curl -fs http://<neu>:8083/bereit` 200 liefert.
+  3. Im Eingangsproxy beide Ziele eintragen, die alte zuerst, mit Prüfung über `/bereit`, etwa in Caddy:
+     ```
+     reverse_proxy auskunft-alt:8083 auskunft-neu:8083 {
+         lb_policy first
+         lb_try_duration 10s
+         health_uri /bereit
+         health_interval 2s
+         header_up X-Forwarded-For {header.X-Forwarded-For}
+     }
+     ```
+  4. Die alte Auskunft beenden (`docker stop` schickt SIGTERM; laufende Anfragen enden innerhalb von
+     `status.abschaltfrist`). Neue Verbindungen gehen sofort an die neue, abgewiesene Versuche wiederholt der Proxy
+     innerhalb von `lb_try_duration`.
+  5. Später das Ziel im Proxy auf die neue allein stellen. Rückweg: die alte wieder starten, sie wird nach
+     `/bereit` von selbst wieder Ziel.
+  Laufende Rechnungen von `/reise/zeiten` in der alten Auskunft gehen dabei verloren; die Seite fragt neu und die
+  neue Auskunft rechnet sie (fertige Ergebnisse liegen in ClickHouse).
 
 ### Eingang mit Zwischenspeicher (vorbereitet, nicht in Betrieb)
 
@@ -1138,11 +1152,6 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
 - Ergebnisse je Strecke und Tag liegen in `reise_zeiten` (rund 8 KB je Strecke und Tag), gefragte Strecken in
   `reise_anfrage`. Nach einem Neustart kommt eine schon gerechnete Strecke aus der Datenbank (Hamburg → Berlin:
   181 s gerechnet, danach 0,17 s).
-- Erster Einstieg einer Reise: Wer zur Planzeit am Gleis steht, bekommt den Zug auch, wenn die Meldung genau auf eine volle
-  Minute fällt und höchstens eine Minute vor Plan liegt. Die Feeds melden Züge in ganzen Minuten, 07:44 kann 07:44:59 sein.
-  Sekundengenau oder zwei Minuten zu früh heißt verpasst, an Umstiegen zählt die gemeldete Zeit. Aufgezeichnete Daten vom
-  14. und 15.12.2026: 243 Züge auf dem Raster von 15 Minuten fuhren laut Meldung genau eine Minute zu früh; von 80
-  Reisen mit solchen Zügen kommen 75 früher an, meist um eine Stunde, pünktlich sind 72 statt 2.
 - **Nach jeder Änderung an Suche, Reisender oder `Zeitleiste.Lage` `auskunft.reise_zeiten_stand` erhöhen**
   (Vorgabe im Code und in `fahrtenschreiber.toml`): gespeicherte Ergebnisse älterer Stände gelten dann nicht
   mehr und werden nachts abgeräumt.
@@ -1155,11 +1164,7 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
 - `GET /karte/tafel?bahnhof=<Name der Station>&art=ab|an&zeit=JJJJ-MM-TT HH:MM&wissen=ist|stand&verkehr=zug,sbahn,…`:
   alle Halte und Steige mit dem Namen der Station, Soll ab `zeit − auskunft.tafel_rueckschau` bis
   `zeit + auskunft.tafel_fenster`; Züge, deren Ist-Zeit länger als `auskunft.tafel_nachlauf` vor `zeit` liegt,
-  fallen weg; `auskunft.tafel_zeilen` mit Soll ab `zeit` (Verspätete von davor stehen zusätzlich da, die letzte Minute ist
-  vollständig, `gekuerzt` sagt, ob noch welche folgen). Mit `bis=JJJJ-MM-TT HH:MM` stattdessen alle Fahrten mit Soll ab
-  `zeit` und vor `bis`, höchstens `auskunft.tafel_fenster` lang. Fährt ein Zug nur einen Teil seines Wegs, nennt
-  `endet_in` bei Abfahrten seinen letzten und `beginnt_in` bei Ankünften seinen ersten Halt; `richtung` und `ziel_name`
-  bleiben beim Plan. Ohne `zeit`: jetzt mit Prognose; vergangene Zeiten zeigen Ist
+  fallen weg; höchstens `auskunft.tafel_zeilen`. Ohne `zeit`: jetzt mit Prognose; vergangene Zeiten zeigen Ist
   (`wissen=stand`: den Stand zur gewählten Zeit).
 - Gleise aus `iris_plan` und `iris_aenderung` über Zugnummer und Soll-Minute (Ankunft und Abfahrt getrennt);
   an Halten ohne IRIS bleibt die Spalte leer. Doppelte Züge (gleiche Minute, Linie, Richtung) erscheinen einmal.
@@ -2095,7 +2100,7 @@ Rohdaten. Dateien: `deploy/zweit/`.
 | Zugangsdaten | `/opt/oepnv-zweit/.env` (Rechte 600): `CLICKHOUSE_PASSWORT`, `CLICKHOUSE_EDITOR_PASSWORT`; Vorlage `env.vorlage` |
 | Daten | `/daten/oepnv/zweit/`: `clickhouse/`, `daten/` (Rohspeicher des eigenen Sammlers), `tage/`, `oberflaeche/`, `gleise/` (Streckendateien, siehe unten) |
 | Gelesen, nur lesend | `/daten/fahrtenschreiber/daten/roh` und `woerterbuecher/` des laufenden Stapels |
-| Image | `oepnv-zweit:<Commit>`, in Betrieb auch `oepnv-zweit:aktuell`, der Stand davor `oepnv-zweit:vorher`; die Dienste starten mit der ID aus `/opt/oepnv-zweit/abbild.env`; Sammler und Verarbeiter behalten ihr Image, solange sich an ihnen nichts ändert |
+| Image | `oepnv-zweit:<Commit>`, in Betrieb auch `oepnv-zweit:aktuell`, der Stand davor `oepnv-zweit:vorher`; die Dienste starten mit der ID aus `/opt/oepnv-zweit/abbild.env` |
 | ClickHouse | gleiche Hauptversion wie der laufende Stapel, über den Digest festgelegt; Prometheus-Endpunkt eingebaut |
 | Meldungen | keine: `benachrichtigung.ziele` leer, keine SMTP-Zugangsdaten, kein Wächter |
 
@@ -2107,7 +2112,6 @@ Ports, alle nur auf 127.0.0.1:
 | verarbeiter | 18191 | `/health`, `/metrics` |
 | auskunft | 18192 | API, `/health`, `/metrics`, `/debug/pprof/` |
 | auskunft öffentlich | 18193 | Oberfläche und ihre Schnittstellen; im Netz `oepnv-zweit` unter `auskunft:8083` |
-| auskunft-b, auskunft-b öffentlich | 18194, 18195 | wie auskunft; nur während eines Ausrollens |
 | clickhouse | 19100 | natives Protokoll |
 | clickhouse | 19363 | `/metrics` (Prometheus) |
 
@@ -2285,37 +2289,12 @@ sudo bash ausrollen.sh main
 | Kosten für den laufenden Stapel | `bash deploy/zweit/messen.sh aufzeichnen <Datei>`, danach `… auswerten <Datei> <von> <bis>` |
 | Logs | `sudo docker logs --tail 50 oepnv-zweit-<dienst>-1` |
 
-`ausrollen.sh` holt den Stand, baut das Image und stellt dann um:
-
-1. Es sagt je Dienst, ob er neu entsteht und warum. Sammler und Verarbeiter laufen weiter, wenn sich weder ihre Pakete
-   (`dienste.txt`) noch ihre Einstellungen noch ihr Teil von `compose.yml` und `.env` geändert haben. ClickHouse entsteht nur neu,
-   wenn sich ihr Abbild, ihre Grenzen oder ihre Dateien ändern; das unterbricht die Auswertungen, das Skript sagt es vorher.
-2. Neben der laufenden Auskunft startet `auskunft-b` mit dem neuen Stand. Bis sie alle Tage geladen hat und der Eingang sie
-   erreicht, nimmt sie keine Verbindung an, und die bisherige dient weiter. Im Netz `oepnv-zweit` hören beide auf
-   `oepnv-zweit-auskunft-1`; Caddy bekommt beide Adressen und nimmt die, die eine Verbindung annimmt.
-3. Dann entsteht `auskunft` neu. Die alte nimmt keine Verbindungen mehr an und beendet ihre laufenden Anfragen (höchstens
-   60 s), `auskunft-b` dient. Ist die neue `auskunft` bereit, beendet sich `auskunft-b` genauso.
-4. Oberfläche holen, die übrigen betroffenen Dienste neu starten, alles prüfen.
-
-Wird `auskunft-b` nicht bereit (Absturz, 10 Minuten vorbei, Speicher der VM unter 768 MB), entfernt das Skript sie, nimmt
-Checkout und `abbild.env` zurück und endet mit Fehler; nichts anderes lief je mit dem neuen Stand. Scheitert erst Schritt 3, dient
-`auskunft-b` mit demselben Stand weiter, bis ein weiteres Ausrollen oder `zurueck.sh` gelingt. Scheitert Schritt 4, nennt das
-Skript `zurueck.sh`. Bricht jemand das Skript ab, genügt es, es noch einmal aufzurufen.
-
-Mit Unterbrechung (rund eine Minute) und einer Zeile, warum, wechselt es nur, wenn
-
-- der Speicher nicht reicht: verfügbar sein müssen der Verbrauch der laufenden Auskunft plus 15 % und 1,5 GB, also rund 6 GB,
-- der Stand `auskunft-b` nicht hat (vor dem 24.12.2026),
-- die laufende Auskunft nicht bereit ist oder `ZWEIT_NACHEINANDER=1` gesetzt ist.
-
-Laufende Anfragen haben dann nur 15 s zum Beenden. Neue hält der Eingang bis zu 20 s fest, bevor er einen Fehler meldet;
-`POST` scheitert sofort, weil Caddy 2.10 den Inhalt nicht ein zweites Mal senden kann.
-
-Nach `zurueck.sh` auf einen Stand vor dem 24.12.2026 liegt im Checkout wieder das alte `ausrollen.sh`. Damit das nächste Ausrollen
-schon das neue nimmt, vorher in `/opt/oepnv-zweit/repo` `sudo git fetch` und `sudo git checkout --detach origin/main`.
-
-`zurueck.sh` wechselt genauso auf das vorige Image (`oepnv-zweit:vorher`) und dessen Dateien. Ein Stand, der beim Start das Schema
-umbaut, braucht für den Rückweg zusätzlich die Daten von vorher.
+`ausrollen.sh` holt den Stand, baut das Image, holt die Oberfläche (`oberflaeche.sh` mit `OBERFLAECHE_ZIEL`), startet
+alle Dienste neu, die vom Stand abweichen, und prüft, dass jeder Go-Dienst das neue Image nutzt und gesund antwortet
+(ClickHouse über ihren Healthcheck, der Verarbeiter darf 503 melden, solange er aufholt). Schlägt das fehl, endet es mit
+Fehler und nennt `zurueck.sh`; das vorige Image bleibt als `oepnv-zweit:vorher`. `zurueck.sh` setzt Image und Dateien
+auf diesen Stand und prüft ebenso. Ein Stand, der beim Start das Schema umbaut, braucht für den Rückweg zusätzlich die
+Daten von vorher.
 
 ### Geschichte
 
@@ -2564,9 +2543,6 @@ Minuten, ein Abruf je Sekunde); ein zweiter Aufruf setzt fort. Der Verarbeiter n
 Pegelonline (16.11. bis 17.12.2026 gesichert, 28,8 MB) braucht keinen Nachtrag: Der erste eigene Abruf holt 31 Tage.
 Liegen zwischen Sicherung und Einschalten mehr als 31 Tage (ab dem 17.01.2027), fehlen die Tage dazwischen für immer.
 
-`dwd_radolan` wartet in einer leeren Datenbank, bis Haltestellen eines Fahrplans da sind; sonst schriebe die Quelle alle
-Rasterzellen statt der mit Halt.
-
 ### Zeitplan statt Intervall
 
 `quellen.<name>.uhrzeiten` (UTC, `"HH:MM"`), dazu auf Wunsch `wochentage` (`"mo"` … `"so"`) und `monate` (1 bis 12):
@@ -2584,7 +2560,7 @@ einmal je Takt (etwa die Stationsliste eines DWD-Verzeichnisses).
 | `pegelonline` | Wasserstand und Abfluss aller Pegel, 15 Minuten (minütliche Reihen auf das 15-Minuten-Raster) | 16.11.2026 | täglich 01:30, Übersicht und 834 Zeitreihen der letzten zwei Tage | dl-de/zero-2.0, keine Pflicht; genannt „WSV, PEGELONLINE“ |
 | `dwd_zehn_tu`, `_rr`, `_ff`, `_fx` | Temperatur in 2 m und 5 cm, Feuchte; Niederschlag; Wind; Böen; je Station 10 Minuten | 06.10.2026 | 11:50, 23:45 und 00:35 das Verzeichnis „now“ (465, 1.370, 276, 276 Stationen) | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `dwd_schnee` | Niederschlag, Schneehöhe, Neuschnee je Station und Tag (2.321 Stationen) | 06.10.2026 | montags 11:00, Oktober bis Mai; die Datei hält rund 500 Tage | CC BY 4.0, „Deutscher Wetterdienst“ |
-| `dwd_radolan` | Radarniederschlag RADOLAN RW je Stunde auf dem 1-km-Raster, an den Zellen mit Halt | 06.10.2026 | je Stunde eine Datei, 40 min nach der Stunde | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_radolan` | Radarniederschlag RADOLAN RW je Stunde auf dem 1-km-Raster, jede Zelle mit Niederschlag | 06.10.2026 | je Stunde eine Datei, 40 min nach der Stunde | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `dwd_warnwetter` | Meldungen der WarnWetter-App (Glätte, Nebel, Schnee, Hagel …) mit Ort und Zeit | 06.10.2026 | je Tag eine Datei, zwei Tage später kurz nach Mitternacht UTC; manche Tage sind leer (01.11.2026) | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `dwd_sicht` | Sichtweite (Nebel) je Station und Stunde (205 Stationen) | 06.10.2026 | montags 11:30, September bis April; nur „recent“ (rund 550 Tage, bis gestern) | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `smard` | Netzlast, Erzeugung aus Wind an Land, auf See und Photovoltaik in Deutschland je Stunde (Flächenreihe, Gebiet `00`) | 06.10.2026 | täglich 06:40 die letzten zwei Wochen je Reihe (12 Abrufe); ohne Großhandelspreis, dessen Lizenz prüft der Anbieter noch | CC BY 4.0, „Bundesnetzagentur \| SMARD.de“ |
@@ -2607,7 +2583,7 @@ Seite zu zeigen ist frei), RKI (CC BY 4.0, je Repository in `LIZENZ`), Wikidata 
 
 ClickHouse: gemessen am 17.12.2026 aus den Nachträgen (06.10. bis 16.12.2026), je Quelle einzeln zusammengeführt.
 Rohspeicher: im Betrieb nach dem Zeitplan; „gemessen“ aus den Nachträgen, „geschätzt“ aus den Größen im Verzeichnis
-des Anbieters. Zusammen rund 1,2 MB am Tag in ClickHouse und rund 20 MB am Tag im Rohspeicher, davon zwei Drittel
+des Anbieters. Zusammen rund 3,5 MB am Tag in ClickHouse und rund 20 MB am Tag im Rohspeicher, davon zwei Drittel
 DWD-ZIPs, die sich nicht weiter packen lassen. Der Nachtrag vom 17.12.2026 liegt mit 276 MB auf der VM unter
 `/daten/oepnv/umwelt-nachtrag/roh/`.
 
@@ -2617,7 +2593,7 @@ DWD-ZIPs, die sich nicht weiter packen lassen. Der Nachtrag vom 17.12.2026 liegt
 | `dwd_zehn_tu`, `_rr`, `_ff`, `_fx` | rund 7.200 (dreimal 2.387 Stationen) | rund 7 MB (geschätzt) | rund 7 MB | 381 KB (tu 236, rr 49, fx 51, ff 45) | 475.000 |
 | `dwd_schnee` | 2.322 je Woche, Oktober bis Mai | 4 MB (28 MB je Woche) | 4 MB | 4 KB | 5.500 |
 | `dwd_sicht` | 206 je Woche, September bis April | 2 MB (14 MB je Woche) | 2 MB | 11 KB | 4.800 |
-| `dwd_radolan` | 24 | 1,2 MB (gemessen) | 1,2 MB | 636 KB | 330.000 |
+| `dwd_radolan` | 24 | 1,2 MB (gemessen) | 1,2 MB | rund 2,8 MB | 1,7 Mio. |
 | `dwd_warnwetter` | 1 | 35 KB | 35 KB | 47 KB | 1.600 |
 | `dwd_phaenologie` | 3 | 2 MB | nur bei Änderung, 0,1 MB | unter 1 KB | 10 |
 | `openligadb` | 4 | 1,5 MB | nur bei Änderung, 0,1 MB | 1 KB | 12 |

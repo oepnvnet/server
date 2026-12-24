@@ -3,11 +3,9 @@ package rekonstruktion
 import (
 	"context"
 	"fmt"
-	"math"
+	"github.com/oepnvnet/server/internal/datenbank"
 	"sort"
 	"time"
-
-	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Bahntafel: Abfahrten oder Ankünfte eines Bahnhofs (alle Halte und Steige mit dem Namen der Station) ab einem
@@ -32,12 +30,10 @@ type TafelZeile struct {
 	LinieSeite  string     `json:"linie_seite"` // Name für /linie/<Name> und /karte/linie
 	Zug         string     `json:"zug"`         // wie auf der Anzeige: „ICE 556“, im Nahverkehr die Linie
 	Verkehr     string     `json:"verkehr"`
-	Richtung    string     `json:"richtung"`             // Ziel bei Abfahrten, Herkunft bei Ankünften
-	ZielName    string     `json:"ziel_name"`            // richtung ausgeschrieben: „Mönchengladbach Hbf/Europaplatz“ statt „MG Hbf /Europaplatz“
-	EndetIn     string     `json:"endet_in,omitempty"`   // Abfahrt: die Fahrt endet vor dem Ziel, hier ihr letzter Halt
-	BeginntIn   string     `json:"beginnt_in,omitempty"` // Ankunft: die Fahrt beginnt nach ihrer Herkunft, hier ihr erster Halt
-	Ueber       []string   `json:"ueber"`                // die nächsten (Abfahrt) bzw. vorigen (Ankunft) Halte
-	Steig       string     `json:"steig"`                // Name des Halts im Fahrplan
+	Richtung    string     `json:"richtung"`  // Ziel bei Abfahrten, Herkunft bei Ankünften
+	ZielName    string     `json:"ziel_name"` // richtung ausgeschrieben: „Mönchengladbach Hbf/Europaplatz“ statt „MG Hbf /Europaplatz“
+	Ueber       []string   `json:"ueber"`     // die nächsten (Abfahrt) bzw. vorigen (Ankunft) Halte
+	Steig       string     `json:"steig"`     // Name des Halts im Fahrplan
 	Gleis       string     `json:"gleis,omitempty"`
 	GleisIst    string     `json:"gleis_ist,omitempty"` // abweichendes Gleis laut IRIS
 	Status      string     `json:"status"`              // planmäßig, ausgefallen, halt_entfaellt, ohne_echtzeit
@@ -48,11 +44,9 @@ type Tafel struct {
 	Bahnhof  string       `json:"bahnhof"`
 	Art      string       `json:"art"` // ab oder an
 	Zeit     time.Time    `json:"zeit"`
-	Bis      *time.Time   `json:"bis,omitempty"` // mit bis gefragt: alle Fahrten mit Soll ab zeit und vor bis
-	Wissen   string       `json:"wissen"`        // ist, stand oder jetzt
+	Wissen   string       `json:"wissen"` // ist, stand oder jetzt
 	Zeilen   []TafelZeile `json:"zeilen"`
-	Gekuerzt bool         `json:"gekuerzt"` // nach der letzten Zeile gibt es im Fenster weitere; weiter mit zeit = deren Soll oder mit bis
-	Gleise   bool         `json:"gleise"`   // IRIS kennt den Bahnhof (mindestens ein Gleis gefunden)
+	Gleise   bool         `json:"gleise"` // IRIS kennt den Bahnhof (mindestens ein Gleis gefunden)
 	Fahrplan string       `json:"fahrplan"`
 	Hinweise []string     `json:"hinweise"`
 }
@@ -102,16 +96,9 @@ SELECT p.zug, p.sab, p.san, p.gab, p.gan, ifNull(c.gl, '') FROM p LEFT JOIN c US
 
 // Bahntafel liefert die Tafel des Bahnhofs name (Name der Station) ab t; art ab oder an; wissen leer (Vorgabe),
 // ist oder stand; verkehr die Verkehrsklassen (zug, sbahn, stadtbahn, bus, faehre, sonst), nil für alle.
-//
-// Ohne ende stehen vorn verspätete Fahrten von vor t, die noch nicht weg sind, dann auskunft.tafel_zeilen Fahrten mit Soll
-// ab t; die letzte Minute ist vollständig. Mit ende stehen alle Fahrten mit Soll ab t und vor ende da, ohne Rücksicht
-// darauf, wann sie fuhren.
-func (a *Auskunft) Bahntafel(ctx context.Context, name string, t, ende time.Time, art, wissen string, verkehr map[string]bool) (*Tafel, error) {
+func (a *Auskunft) Bahntafel(ctx context.Context, name string, t time.Time, art, wissen string, verkehr map[string]bool) (*Tafel, error) {
 	if art != "ab" && art != "an" {
 		return nil, EingabeFehler{fmt.Errorf("Die Art %q gibt es nicht. ab (Abfahrten) oder an (Ankünfte) wählen.", art)}
-	}
-	if !ende.IsZero() && (!ende.After(t) || ende.Sub(t) > a.e.TafelFenster.D()) {
-		return nil, EingabeFehler{fmt.Errorf("bis muss nach zeit liegen, höchstens %.0f Minuten danach (auskunft.tafel_fenster).", a.e.TafelFenster.D().Minutes())}
 	}
 	a.mu.RLock()
 	p := a.p
@@ -143,15 +130,8 @@ func (a *Auskunft) Bahntafel(ctx context.Context, name string, t, ende time.Time
 	}
 	von, bis := t.Unix()-int64(a.e.TafelRueckschau.D().Seconds()), t.Unix()+int64(a.e.TafelFenster.D().Seconds())
 	grenze := t.Unix() - int64(a.e.TafelNachlauf.D().Seconds()) // was davor (Ist) fuhr, ist weg
-	if !ende.IsZero() {
-		von, bis, grenze = t.Unix(), ende.Unix()-1, math.MinInt64
-	}
 	puffer := int64(a.e.VerspaetungPuffer.D().Seconds())
 	tafel := &Tafel{Bahnhof: name, Art: art, Zeit: t.In(a.zone), Wissen: wissen, Zeilen: []TafelZeile{}, Fahrplan: p.Quelle + " " + p.Version, Hinweise: []string{}}
-	if !ende.IsZero() {
-		e := ende.In(a.zone)
-		tafel.Bis = &e
-	}
 	erster, letzter := DatumAus(unixZeit(von).In(a.zone))-1, DatumAus(unixZeit(bis).In(a.zone))
 	var l Lage
 	var kandidaten []tagFahrt
@@ -215,29 +195,14 @@ func (a *Auskunft) Bahntafel(ctx context.Context, name string, t, ende time.Time
 	}
 	sort.SliceStable(tafel.Zeilen, func(i, j int) bool { return tafel.Zeilen[i].Soll.Before(tafel.Zeilen[j].Soll) })
 	tafel.Zeilen = ohneDoppelte(tafel.Zeilen)
-	if ende.IsZero() {
-		tafel.Zeilen, tafel.Gekuerzt = ersteZeilen(tafel.Zeilen, t, a.e.TafelZeilen)
+	if len(tafel.Zeilen) > a.e.TafelZeilen {
+		tafel.Zeilen = tafel.Zeilen[:a.e.TafelZeilen]
 	}
 	a.tafelGleise(ctx, tafel, erster, letzter)
 	if len(tafel.Zeilen) == 0 {
 		tafel.Hinweise = append(tafel.Hinweise, fmt.Sprintf("Zwischen %s und %s fährt hier laut Fahrplan nichts.", unixZeit(von).In(a.zone).Format("15:04"), unixZeit(bis).In(a.zone).Format("15:04")))
 	}
 	return tafel, nil
-}
-
-// ersteZeilen kürzt die nach Soll geordneten Zeilen auf n mit Soll ab t und die übrigen in deren letzter Minute. Zeilen
-// mit Soll vor t (Verspätete) zählen nicht mit: An großen Bahnhöfen verdrängten sie sonst die pünktlichen.
-func ersteZeilen(z []TafelZeile, t time.Time, n int) ([]TafelZeile, bool) {
-	ab := sort.Search(len(z), func(i int) bool { return !z[i].Soll.Before(t) })
-	if len(z)-ab <= n {
-		return z, false
-	}
-	letzte := z[ab+n-1].Soll.Unix() / 60
-	i := ab + n
-	for i < len(z) && z[i].Soll.Unix()/60 == letzte {
-		i++
-	}
-	return z[:i], i < len(z)
 }
 
 // ohneDoppelte fasst Zeilen mit gleicher Soll-Minute, Linie und Richtung zusammen: DELFI führt manche Züge
@@ -263,28 +228,6 @@ func ohneDoppelte(z []TafelZeile) []TafelZeile {
 	return aus
 }
 
-// faehrtVonBis liefert den ersten und den letzten Halt des Stücks, das die Fahrt um Halt i herum durchfährt: Es beginnt, wo
-// sie zuletzt abfährt, ohne angekommen zu sein, und endet, wo sie ankommt und nicht weiterfährt. Fallen Halte am Rand ganz
-// aus, zählt der nächste bediente. Ausgefallene Fahrten und Halte, die sie auslässt, behalten ihren ganzen Weg.
-func (l *Lage) faehrtVonBis(i int) (von, bis int) {
-	n := len(l.Bedient)
-	if l.Ausgefallen || !l.Bedient[i] {
-		return 0, n - 1
-	}
-	von, bis = i, i
-	for k := i + 1; k < n && !l.AbAus[bis]; k++ {
-		if l.Bedient[k] && !l.AnAus[k] {
-			bis = k
-		}
-	}
-	for k := i - 1; k >= 0 && !l.AnAus[von]; k-- {
-		if l.Bedient[k] && !l.AbAus[k] {
-			von = k
-		}
-	}
-	return von, bis
-}
-
 // tafelZeile baut die Zeile einer Fahrt am Halt pos.
 func (a *Auskunft) tafelZeile(p *Fahrplan, f int32, pos int, soll int64, art string, l *Lage) TafelZeile {
 	s, e := p.Positionen(f)
@@ -300,14 +243,7 @@ func (a *Auskunft) tafelZeile(p *Fahrplan, f int32, pos int, soll int64, art str
 	if art == "an" {
 		schritt = -1
 	}
-	von, bis := l.faehrtVonBis(pos)
-	if teil := p.HaltIdx[s+int32(bis)]; art == "ab" && bis > pos && ort(p, teil) != ort(p, ende) {
-		z.EndetIn = a.zielName(p, teil)
-	}
-	if teil := p.HaltIdx[s+int32(von)]; art == "an" && von < pos && ort(p, teil) != ort(p, ende) {
-		z.BeginntIn = a.zielName(p, teil)
-	}
-	for i := pos + schritt; i >= von && i <= bis && len(z.Ueber) < a.e.TafelUeber; i += schritt {
+	for i := pos + schritt; i >= 0 && i < int(e-s) && len(z.Ueber) < a.e.TafelUeber; i += schritt {
 		if h := p.HaltIdx[s+int32(i)]; l.Bedient[i] && h != ende {
 			if n := p.Halte[ort(p, h)].Name; n != z.Richtung && (len(z.Ueber) == 0 || z.Ueber[len(z.Ueber)-1] != n) {
 				z.Ueber = append(z.Ueber, n)

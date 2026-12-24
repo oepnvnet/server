@@ -179,14 +179,8 @@ func (v *Verarbeiter) Lauf(ctx context.Context) error {
 func (v *Verarbeiter) folge(ctx context.Context, q string) {
 	z := v.neuerZustand(q)
 	defer func() { z.schliesse() }()
-	gewartet := false
 	for ctx.Err() == nil {
-		if p, ok := z.parser.(wartender); ok && !p.bereit() {
-			if !gewartet {
-				v.log.Info("Quelle wartet auf die Haltestellen des ersten Fahrplans", "quelle", q)
-				gewartet = true
-			}
-		} else if err := v.durchlauf(ctx, z); err != nil && ctx.Err() == nil {
+		if err := v.durchlauf(ctx, z); err != nil && ctx.Err() == nil {
 			v.log.Error("Verarbeitung einer Quelle unterbrochen; sie beginnt nach der Wartezeit erneut ab dem gesicherten Stand", "quelle", q, "fehler", err)
 			v.aendere(q, func(s *QuellenStand) { s.Fehler = err.Error() })
 			if z.buendel.fehler != nil {

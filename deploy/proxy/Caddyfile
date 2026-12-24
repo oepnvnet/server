@@ -139,17 +139,9 @@
 		handle @kartengrund_next {
 			reverse_proxy oepnv-next:8080
 		}
-		# Beim Ausrollen hören zwei Auskünfte auf diesen Namen (auskunft-b in deploy/zweit/compose.yml). Nimmt eine keine
-		# Verbindung an, weil sie noch lädt oder sich beendet, nimmt Caddy beim selben Versuch die andere.
 		reverse_proxy oepnv-zweit-auskunft-1:8083 {
-			# Ist gar keine offen, wartet die Anfrage so lange, statt zu scheitern
-			lb_try_duration 20s
 			# Antworten mit Fortschritt (/reise/zeiten) sofort weiterreichen
 			flush_interval -1
-			transport http {
-				# je Anfrage eine neue Verbindung: Auf einer ruhenden, die eine endende Auskunft gerade schließt, ginge sie verloren
-				keepalive off
-			}
 		}
 	}
 }

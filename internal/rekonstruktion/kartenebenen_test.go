@@ -82,7 +82,7 @@ func TestKartenLinieTrenntStaedte(t *testing.T) {
 // Die Linie nennt Halte und Endhalte; ihre Fahrzeuge sind nur ihre eigenen. Die Tafel verweist mit linie_seite und fahrt dorthin.
 func TestKartenLinieUndTafelGehoerenZusammen(t *testing.T) {
 	a := fahrzeugAuskunft(t, "", 8, 15)
-	tafel, err := a.Bahntafel(context.Background(), "Bahnhof", time.Unix(zeit(a.p, 8, 9), 0), time.Time{}, "ab", "", nil)
+	tafel, err := a.Bahntafel(context.Background(), "Bahnhof", time.Unix(zeit(a.p, 8, 9), 0), "ab", "", nil)
 	if err != nil || len(tafel.Zeilen) == 0 {
 		t.Fatalf("Tafel: %v %+v", err, tafel)
 	}

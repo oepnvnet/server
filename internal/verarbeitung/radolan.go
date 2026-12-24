@@ -3,14 +3,12 @@ package verarbeitung
 import (
 	"bytes"
 	"compress/gzip"
-	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
 	"math"
 	"regexp"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/oepnvnet/server/internal/rohspeicher"
@@ -19,15 +17,10 @@ import (
 
 // Radolan liest ein RADOLAN-Komposit des DWD im Binärformat (gzip): ASCII-Kopf bis zum Zeichen 0x03, danach 900 x 900
 // Werte zu zwei Byte (Little Endian, Bits 0 bis 11 der Wert, 13 fehlt, 14 negativ, 15 Clutter). Geschrieben wird je
-// Rasterzelle mit Haltestelle (UmweltKontext.Zellen) der Niederschlag über 0 mm; dazu je Datei unter ort "gesamt" die
-// Zahl der gemessenen Zellen und der Zellen mit Niederschlag, damit eine fehlende Zeile 0 mm heißt und nicht „keine
+// Rasterzelle der Niederschlag über 0 mm, auch wo kein Halt liegt: Der Verarbeiter liest die Rohdaten nur einmal, und welche
+// Halte der Fahrplan des Tages hat, weiß er dabei nicht. Dazu je Datei unter ort "gesamt" die Zahl der gemessenen Zellen und der Zellen mit Niederschlag, damit eine fehlende Zeile 0 mm heißt und nicht „keine
 // Messung“.
-type Radolan struct {
-	umweltBasis
-	mu      sync.Mutex
-	zellen  map[int]struct{}
-	geladen time.Time
-}
+type Radolan struct{ umweltBasis }
 
 func NeuRadolan() *Radolan { return &Radolan{} }
 
@@ -133,31 +126,19 @@ func (p *Radolan) Verarbeite(k Kontext, aus Ausgabe) error {
 	}
 	abgerufen := sekunde(d.Zeit)
 	dauer := uint32(b.Dauer.Seconds())
-	zellen := p.ladeZellen()
 	var gemessen, nass int
-	schreibe := func(z int) error {
+	for z := range b.Werte {
 		w, ok := b.Wert(z)
 		if !ok {
-			return nil
+			continue
 		}
 		gemessen++
 		if w <= 0 {
-			return nil
+			continue
 		}
 		nass++
-		return aus.Fuege("umwelt_punkt", k.Quelle, "niederschlag_mm", strconv.Itoa(z), beginn, dauer, float32(math.Round(w*100)/100), abgerufen)
-	}
-	if len(zellen) > 0 {
-		for z := range zellen {
-			if err := schreibe(z); err != nil {
-				return err
-			}
-		}
-	} else {
-		for z := range b.Werte {
-			if err := schreibe(z); err != nil {
-				return err
-			}
+		if err := aus.Fuege("umwelt_punkt", k.Quelle, "niederschlag_mm", strconv.Itoa(z), beginn, dauer, float32(math.Round(w*100)/100), abgerufen); err != nil {
+			return err
 		}
 	}
 	for g, n := range map[string]int{"zellen_gemessen": gemessen, "zellen_mit_niederschlag": nass} {
@@ -166,23 +147,4 @@ func (p *Radolan) Verarbeite(k Kontext, aus Ausgabe) error {
 		}
 	}
 	return nil
-}
-
-// bereit: erst wenn Haltestellen bekannt sind. Eine leere Datenbank (Neuaufbau) hat noch keinen Fahrplan, und die ganze
-// Geschichte stünde sonst für alle Zellen Deutschlands statt für die mit Halt in umwelt_punkt.
-func (p *Radolan) bereit() bool { return p.u.Zellen == nil || len(p.ladeZellen()) > 0 }
-
-// ladeZellen holt die Zellen mit Haltestelle höchstens einmal am Tag neu; ein Fehler behält die alten.
-func (p *Radolan) ladeZellen() map[int]struct{} {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.u.Zellen == nil || (len(p.zellen) > 0 && time.Since(p.geladen) < 24*time.Hour) {
-		return p.zellen
-	}
-	ctx, stop := context.WithTimeout(context.Background(), time.Minute)
-	defer stop()
-	if z, err := p.u.Zellen(ctx); err == nil {
-		p.zellen, p.geladen = z, time.Now()
-	}
-	return p.zellen
 }

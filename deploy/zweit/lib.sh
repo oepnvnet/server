@@ -46,208 +46,13 @@ dc() {
     --env-file "$ZWEIT_ENV" "${abbild[@]}" "$@"
 }
 
-g() { git -c safe.directory="$ZWEIT_REPO" -C "$ZWEIT_REPO" "$@"; }
-abbild_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || fehler "Das Abbild $1 fehlt."; }
-container_von() { docker ps -aq --filter "name=^oepnv-zweit-$1-1\$"; } # auch Dienste, die der Checkout nicht mehr kennt
-# bleibt_stehen DIENST: compose ließe den laufenden Container bei "up" stehen (--dry-run ändert nichts)
-bleibt_stehen() { dc --dry-run up -d --no-deps "$1" 2>&1 | grep -E "Container oepnv-zweit-$1-1 +Running" >/dev/null; }
-laeuft() { [ "$(docker inspect -f '{{.State.Running}}' "$(container_von "$1")" 2>/dev/null)" = true ]; }
-frei_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
-status_von() { curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$1" 2>/dev/null || true; }
-
-# wirksam DIENST ABBILD: die Einstellungen aus fahrtenschreiber.toml, wie dieses Abbild sie liest, ohne die Abschnitte, die
-# der Dienst nicht benutzt
-wirksam() {
-  local weg='auskunft|gleise|strassen|statistik'
-  [ "$1" != sammler ] || weg="$weg|editor"
-  docker run --rm --network none -v "$ZWEIT_REPO/deploy/zweit/fahrtenschreiber.toml:/k.toml:ro" "$2" einstellungen -konfig /k.toml 2>&1 \
-    | awk -v weg="^\\\\[(\\\\[)?($weg)[].]" '/^\[/ {aus = ($0 ~ weg)} !aus'
-}
-
-# betroffen DIENST SHA ID: Rückgabe 0 und der Grund auf der Ausgabe, wenn der Dienst für diesen Stand neu entstehen muss
-betroffen() {
-  local d=$1 sha=$2 neu=$3 alt stand pfade
-  laeuft "$d" || { echo "läuft nicht"; return 0; }
-  alt=$(docker inspect -f '{{.Image}}' "$(container_von "$d")")
-  if [ "$alt" = "$neu" ] && bleibt_mit "$d" "$neu"; then return 1; fi
-  [ "$d" != auskunft ] || { echo "neuer Stand"; return 0; }
-  stand=$(docker image inspect -f '{{range .RepoTags}}{{println .}}{{end}}' "$alt" 2>/dev/null | sed -n 's/^oepnv-zweit:\([0-9a-f]\{12\}\)$/\1/p' | head -1)
-  [ -n "$stand" ] || { echo "Stand seines Abbilds unbekannt"; return 0; }
-  mapfile -t pfade < <(sed -n "s/^$d //p" "$ZWEIT_REPO/deploy/zweit/dienste.txt" 2>/dev/null)
-  [ "${#pfade[@]}" -gt 0 ] || { echo "keine Angaben in dienste.txt"; return 0; }
-  if ! g diff --quiet "$stand" "$sha" -- "${pfade[@]}" ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/testdata/**'; then
-    echo "geändert: $(g diff --name-only "$stand" "$sha" -- "${pfade[@]}" ':(exclude,glob)**/*_test.go' ':(exclude,glob)**/testdata/**' | xargs -r -n1 dirname | sort -u | paste -sd' ')"
-    return 0
-  fi
-  if ! bleibt_mit "$d" "$alt"; then echo "geändert: compose.yml, .env oder Quellen"; return 0; fi
-  # Das bisherige Abbild muss die neue Datei auch lesen können: Beim nächsten Neustart bekommt der Dienst sie.
-  if [ "$(wirksam "$d" "$alt" | sha256sum)" != "$(wirksam "$d" "$neu" | sha256sum)" ]; then echo "geänderte Einstellungen"; return 0; fi
-  return 1
-}
-
-# bleibt_mit DIENST ID: compose ließe den Dienst mit diesem Abbild stehen
-bleibt_mit() {
-  local var
-  var="ZWEIT_IMAGE_$(printf '%s' "$1" | tr 'a-z-' 'A-Z_')"
-  (export "$var=$2"; bleibt_stehen "$1")
-}
-
-# umstellung_planen SHA ID: stellt fest, welche Go-Dienste neu entstehen (NEUE_DIENSTE), und merkt sich die Abbilder: Der
-# Checkout steht schon auf SHA. Bis umstellung_gilt lässt sich alles mit umstellung_verwerfen zurücknehmen.
-NEUE_DIENSTE="" UMSTELLUNG_OFFEN="" HELFER_NEU="" CLICKHOUSE_NEU=""
-umstellung_planen() {
-  local sha=$1 id=$2 d grund behalten=""
-  NEUE_DIENSTE=""
-  for d in $ZWEIT_DIENSTE; do
-    case "$d" in gleise | strassen) NEUE_DIENSTE="$NEUE_DIENSTE $d"; continue ;; esac
-    if grund=$(betroffen "$d" "$sha" "$id"); then
-      echo "$d: entsteht neu ($grund)"
-      NEUE_DIENSTE="$NEUE_DIENSTE $d"
-    else
-      echo "$d: unverändert, läuft weiter"
-      behalten="$behalten$(printf 'ZWEIT_IMAGE_%s=%s' "$(printf '%s' "$d" | tr a-z A-Z)" "$(docker inspect -f '{{.Image}}' "$(container_von "$d")")")"$'\n'
-    fi
-  done
-  if [ -e "$ZWEIT_ABBILD" ]; then cp -p "$ZWEIT_ABBILD" "$ZWEIT_ABBILD.vorher"; else rm -f "$ZWEIT_ABBILD.vorher"; fi
-  UMSTELLUNG_OFFEN=1
-  printf '# von ausrollen.sh oder zurueck.sh geschrieben: Abbild des Stands %s, darunter Dienste, die das ihre behalten\nZWEIT_IMAGE=%s\n%s' \
-    "${sha:0:12}" "$id" "$behalten" > "$ZWEIT_ABBILD.neu"
+# abbild_merken BILD: die Go-Dienste starten mit genau diesem Abbild (ID), nicht mit einem Tag, das jemand umhängen kann
+abbild_merken() {
+  local id
+  id=$(docker image inspect -f '{{.Id}}' "$1") || fehler "Das Abbild $1 fehlt."
+  printf '# von ausrollen.sh oder zurueck.sh geschrieben: %s\nZWEIT_IMAGE=%s\n' "$1" "$id" > "$ZWEIT_ABBILD.neu"
   chmod 644 "$ZWEIT_ABBILD.neu"
   mv "$ZWEIT_ABBILD.neu" "$ZWEIT_ABBILD"
-}
-# umstellung_gilt: ab hier gilt der neue Stand; stand_merken (ausrollen.sh, zurueck.sh) hält ihn fest
-umstellung_gilt() {
-  [ -n "$UMSTELLUNG_OFFEN" ] || return 0
-  UMSTELLUNG_OFFEN=""
-  rm -f "$ZWEIT_ABBILD.vorher"
-  stand_merken
-}
-umstellung_verwerfen() { # BISHERIGER_SHA
-  [ -n "$UMSTELLUNG_OFFEN" ] || return 0
-  UMSTELLUNG_OFFEN=""
-  [ -z "$HELFER_NEU" ] || helfer_beenden
-  if [ -e "$ZWEIT_ABBILD.vorher" ]; then mv "$ZWEIT_ABBILD.vorher" "$ZWEIT_ABBILD"; else rm -f "$ZWEIT_ABBILD"; fi
-  [ -z "$1" ] || g checkout --quiet --force --detach "$1"
-  [ -z "$CLICKHOUSE_NEU" ] || { echo "clickhouse: zurück zu den bisherigen Einstellungen"; dc up -d clickhouse >/dev/null 2>&1; }
-}
-
-# --- Auskunft ohne Unterbrechung wechseln -------------------------------------------------------------------------------
-# Neben der laufenden startet auskunft-b mit dem neuen Stand; im Netz hören beide auf den Namen, den der Eingang benutzt. Sie
-# öffnet ihren öffentlichen Port erst, wenn alles geladen ist. Dann entsteht auskunft neu: Die alte nimmt keine Verbindungen
-# mehr an und beendet ihre Anfragen, der Eingang nimmt auskunft-b. Ist auskunft wieder bereit, geht auskunft-b auf dieselbe
-# Weise. Am Ende läuft immer nur auskunft.
-: "${ZWEIT_EINGANG_CONTAINER:=oepnv-proxy-proxy-1}"
-: "${ZWEIT_RESERVE_MB:=1536}"               # so viel Speicher muss neben beiden Auskünften frei bleiben
-AUSKUNFT_BEREIT=http://127.0.0.1:18193/bereit HELFER_BEREIT=http://127.0.0.1:18195/bereit # öffentliche Ports: antworten erst, wenn sie offen sind
-
-helfer_beenden() {
-  local c
-  c=$(container_von auskunft-b)
-  [ -z "$c" ] || { docker stop "$c" >/dev/null && docker rm "$c" >/dev/null; } || true
-  HELFER_NEU=""
-}
-
-# einzeln_weil: Rückgabe 0 und der Grund, wenn der Wechsel nicht nebeneinander geht
-einzeln_weil() {
-  local rss
-  if [ "${ZWEIT_NACHEINANDER:-}" = 1 ]; then echo "ZWEIT_NACHEINANDER=1 gesetzt ist"; return 0; fi
-  if ! dc --profile wechsel config --services 2>/dev/null | grep -x auskunft-b >/dev/null; then echo "dieser Stand den Helfer auskunft-b noch nicht kennt"; return 0; fi
-  if ! laeuft auskunft || [ "$(status_von http://127.0.0.1:18192/bereit)" != 200 ]; then echo "die laufende Auskunft nicht bereit ist"; return 0; fi
-  rss=$(awk '/VmRSS/ {print int($2 / 1024)}' "/proc/$(docker inspect -f '{{.State.Pid}}' "$(container_von auskunft)")/status")
-  if [ "$(frei_mb)" -lt $((rss * 115 / 100 + ZWEIT_RESERVE_MB)) ]; then
-    echo "der Speicher für zwei Auskünfte nicht reicht ($(frei_mb) MB verfügbar, nötig $((rss * 115 / 100 + ZWEIT_RESERVE_MB)) MB)"; return 0
-  fi
-  return 1
-}
-
-helfer_starten() {
-  local ende grund=""
-  echo "Auskunft: der neue Stand startet neben dem laufenden ($(date -u '+%T UTC'))"
-  helfer_beenden
-  HELFER_NEU=1
-  dc --profile wechsel up -d --no-deps auskunft-b >/dev/null 2>&1 || grund="sie ließ sich nicht starten"
-  ende=$(($(date +%s) + ZWEIT_WARTEN))
-  while [ -z "$grund" ] && [ "$(status_von "$HELFER_BEREIT")" != 200 ]; do
-    if ! laeuft auskunft-b; then grund="sie hat sich beendet"
-    elif [ "$(frei_mb)" -lt $((ZWEIT_RESERVE_MB / 2)) ]; then grund="der Speicher der VM wurde knapp ($(frei_mb) MB)"
-    elif [ "$(date +%s)" -ge "$ende" ]; then grund="sie war nach $ZWEIT_WARTEN s nicht bereit"
-    else sleep 1; fi
-  done
-  if [ -z "$grund" ] && ! docker exec "$ZWEIT_EINGANG_CONTAINER" wget -q -T 10 -O /dev/null http://oepnv-zweit-auskunft-b-1:8083/bereit; then
-    grund="der Eingang ($ZWEIT_EINGANG_CONTAINER) erreicht sie nicht"
-  fi
-  [ -n "$grund" ] || return 0
-  docker logs --tail 15 "$(container_von auskunft-b)" 2>&1 | cut -c1-300 >&2 || true
-  helfer_beenden
-  echo "Die neue Auskunft taugt nicht: $grund (Protokoll oben). Die bisherige lief die ganze Zeit weiter." >&2
-  return 1
-}
-
-auskunft_warten() {
-  local ende=$(($(date +%s) + ZWEIT_WARTEN))
-  until [ "$(status_von http://127.0.0.1:18192/bereit)" = 200 ] && [ "$(status_von "$AUSKUNFT_BEREIT")" = 200 ]; do
-    if [ "$(date +%s)" -ge "$ende" ]; then echo "auskunft ist nach $ZWEIT_WARTEN s nicht bereit. Log: docker logs --tail 50 oepnv-zweit-auskunft-1" >&2; return 1; fi
-    sleep 1
-  done
-}
-
-# auskunft_umstellen: Rückgabe 0 fertig, 1 nichts geändert (der bisherige Stand dient weiter), 2 neuer Stand, aber nicht gesund
-auskunft_umstellen() {
-  local grund helfer=1
-  case " $NEUE_DIENSTE " in
-    *" auskunft "*) ;;
-    *)
-      umstellung_gilt
-      [ -n "$(container_von auskunft-b)" ] || return 0
-      echo "Auskunft: Der Helfer eines abgebrochenen Ausrollens läuft noch und geht, sobald auskunft bereit ist."
-      auskunft_warten || return 2
-      helfer_beenden
-      return 0
-      ;;
-  esac
-  if [ "$(status_von "$HELFER_BEREIT")" = 200 ] && [ "$(status_von "$AUSKUNFT_BEREIT")" != 200 ]; then
-    echo "Auskunft: Der Helfer eines abgebrochenen Ausrollens dient noch und bleibt, bis die neue bereit ist."
-  elif grund=$(einzeln_weil); then
-    echo "Auskunft: Wechsel MIT UNTERBRECHUNG (rund eine Minute), weil $grund."
-    helfer=""
-    helfer_beenden
-  else
-    helfer_starten || return 1
-  fi
-  umstellung_gilt
-  # ohne Vertretung zählt jede Sekunde: lange Anfragen höchstens 15 s zu Ende führen
-  [ -n "$helfer" ] || docker stop -t 15 "$(container_von auskunft)" >/dev/null 2>&1 || true
-  echo "Auskunft: Wechsel ($(date -u '+%T UTC'))"
-  dc up -d --no-deps auskunft >/dev/null 2>&1 || true
-  if ! auskunft_warten; then
-    [ -z "$helfer" ] || echo "auskunft-b mit demselben Stand dient weiter. Ursache beheben, dann erneut ausrollen." >&2
-    return 2
-  fi
-  [ -z "$helfer" ] || helfer_beenden
-  echo "Auskunft: fertig ($(date -u '+%T UTC'))"
-}
-
-# uebrige_umstellen: alles außer der Auskunft. compose lässt stehen, was sich nicht geändert hat.
-uebrige_umstellen() {
-  local rest aus rc=0
-  rest=$(printf '%s\n' $ZWEIT_START | grep -vx auskunft | paste -sd' ' || true)
-  [ -n "$rest" ] || return 0
-  # shellcheck disable=SC2086
-  aus=$(dc up -d --remove-orphans $rest 2>&1) || rc=1
-  if [ "$rc" != 0 ]; then printf '%s\n' "$aus" | tail -5 >&2; else printf '%s\n' "$aus" | grep -E ' (Recreated|Created|Started|Removed)' || true; fi
-  return $rc
-}
-
-# clickhouse_vorab: Ändert sich ClickHouse, muss sie vor der Auskunft neu starten; das unterbricht die Seite
-clickhouse_vorab() {
-  case " $ZWEIT_START " in *" clickhouse "*) ;; *) return 0 ;; esac
-  if laeuft clickhouse; then
-    if bleibt_stehen clickhouse; then echo "clickhouse: unverändert, läuft weiter"; return 0; fi
-    echo "clickhouse: entsteht neu (Abbild, Grenzen oder Einstellungen geändert). Auswertungen gehen so lange nicht."
-    CLICKHOUSE_NEU=1
-  fi
-  dc up -d clickhouse >/dev/null 2>&1
-  ZWEIT_DIENSTE="" gesund_warten
 }
 
 # ein_sammler: bricht ab, wenn nach der Übernahme auch der bisherige Sammler läuft. Zwei Sammler im selben Rohspeicher
@@ -299,13 +104,14 @@ gesund_warten() {
   return $f
 }
 
-# bilder_pruefen ID: jeder Dienst aus NEUE_DIENSTE läuft mit diesem Abbild
+# bilder_pruefen BILD: jeder Go-Dienst läuft mit diesem Image
 bilder_pruefen() {
-  local ist c d f=0
-  for d in $NEUE_DIENSTE; do
+  local soll ist c f=0
+  soll=$(docker image inspect -f '{{.Id}}' "$1")
+  for d in $ZWEIT_DIENSTE; do
     c=$(dc ps -q "$d" | head -1)
     ist=$([ -n "$c" ] && docker inspect -f '{{.Image}}' "$c" || echo fehlt)
-    if [ "$ist" != "$1" ]; then echo "FEHLER: $d nutzt nicht das neue Abbild." >&2; f=1; else echo "Abbild ok: $d"; fi
+    if [ "$ist" != "$soll" ]; then echo "FEHLER: $d nutzt nicht $1." >&2; f=1; else echo "Image ok: $d"; fi
   done
   return $f
 }
