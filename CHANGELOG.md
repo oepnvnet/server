@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.36 (24.12.2026)
+
 - Karte: `GET /karte/suche?text=` findet Halte und Linien in ganz Deutschland mit ihrer Lage, auch wo die Karte noch nichts
   geladen hat, dazu ein Fahrzeug der Linie, das gerade fährt (`auskunft.karte_suche_anzahl`). (#84)
 - Karte: Die Tafel eines Fahrzeugs nennt mit `linie_seite` den Namen der Linienseite. (#85)
