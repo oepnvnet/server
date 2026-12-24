@@ -335,7 +335,13 @@ func (d *Dienst) teilenRouten(mux *frische.Mux) {
 			fmt.Fprintf(&b, "  <url><loc>%s</loc><lastmod>%s</lastmod><changefreq>%s</changefreq></url>\n",
 				template.HTMLEscapeString(d.e.SeoAdresse+pfad), heute, haeufig)
 		}
+		// Ohne eine einzige Aussage sagt die Seite nur, dass die Tage noch nicht reichen: nichts für Suchmaschinen
+		z, err := d.Zusammenhaenge(r.Context())
+		ohneAussage := err != nil || len(z.Aussagen) == 0
 		for _, pfad := range oberflaeche.OhneNamen {
+			if pfad == "/zusammenhaenge" && ohneAussage {
+				continue
+			}
 			url(pfad, "daily")
 		}
 		for _, name := range d.sitemapOrte(r.Context()) {

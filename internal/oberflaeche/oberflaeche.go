@@ -21,9 +21,9 @@ import (
 	"github.com/oepnvnet/server/internal/frische"
 )
 
-// OhneNamen sind die Adressen der Seiten, die für sich stehen; auch die Sitemap nennt sie. Eine neue Seite der Oberfläche
+// OhneNamen sind die Adressen der Seiten, die für sich stehen; auch die Sitemap nennt sie (/zusammenhaenge erst mit einer Aussage). Eine neue Seite der Oberfläche
 // kommt hierher und in seitenPfad (adresse.go), Titel und Beschreibung in meta.go.
-var OhneNamen = []string{"/", "/verbindung", "/zahlen", "/karte", "/lage", "/aufzuege", "/erkunden", "/abfrage"}
+var OhneNamen = []string{"/", "/verbindung", "/zahlen", "/zusammenhaenge", "/karte", "/lage", "/aufzuege", "/erkunden", "/abfrage"}
 
 // Seiten sind die Routen der Oberfläche; jede bekommt index.html, die Oberfläche liest die Adresse selbst.
 var Seiten = func() []string {

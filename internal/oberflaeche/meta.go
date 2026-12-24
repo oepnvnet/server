@@ -115,6 +115,9 @@ func (o *Oberflaeche) meta(r *http.Request) Meta {
 	case "zahlen":
 		m.Titel = "Zahlen zur Pünktlichkeit von Bus und Bahn"
 		m.Beschreibung = "Wie pünktlich Bus und Bahn in Deutschland fahren, Tag für Tag und nach Verkehrsmittel, dazu Wetter, Wochentage und die Güte der Prognosen."
+	case "zusammenhaenge":
+		m.Titel = "Zusammenhänge: Regen, Heimspiele, Ferien und Pünktlichkeit"
+		m.Beschreibung = "Wie viele von 100 Bussen und Bahnen bei Regen, rund um Heimspiele und in den Ferien zu spät sind und wie viele sonst."
 	case "lage":
 		m.Titel = "Lage im Netz zu jeder Uhrzeit"
 		m.Beschreibung = "Wie viele Züge und S-Bahnen zu einer Uhrzeit ankamen, wie verspätet, und warum es an dem Tag hakte."
