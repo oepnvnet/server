@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.29 (24.12.2026)
+
 - Zahlen, Zug und Linie nennen den ersten Tag, von dem es Daten gibt, statt des ganzen Fensters („vom 17. Dezember“ statt „vom
   26. Oktober“). Der Datenstand beginnt am selben Tag; bisher zählten Tage mit, von denen nur der Fahrplan da ist.
 
