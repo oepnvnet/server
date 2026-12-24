@@ -78,7 +78,7 @@ var Spalten = map[string][]string{
 	"umwelt_profil":        {"quelle", "merkmal", "ebene", "gebiet", "wert", "stand", "abgerufen"},
 	"umwelt_bezug":         {"quelle", "ags", "ort", "abstand_m", "gebaut"},
 	"zusammenhang_tag":     {"frage", "art", "ort", "band", "tagart", "tag", "teil", "alle", "echt", "halte", "spaet", "stationen"},
-	"zusammenhang_lauf":    {"frage", "tag", "fassung", "fakten", "gerechnet"},
+	"zusammenhang_lauf":    {"frage", "tag", "fassung", "fakten", "gerechnet", "umwelt", "geprueft"},
 	"zusammenhang_aussage": {"stand", "inhalt", "verworfen"},
 	"gleis_tag":            {"tag", "eva", "stunde", "halte", "wechsel", "plan_zeilen", "aenderung_zeilen"},
 	"ankunft_drittel":      {"tag", "drittel", "halte", "mit", "gefahren", "verspaetung_summe", "ausfaelle", "verteilung"},

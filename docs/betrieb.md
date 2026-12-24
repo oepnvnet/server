@@ -2982,12 +2982,23 @@ Was Wetter, Spiele und Ferien mit der Pünktlichkeit machen (Paket `zusammenhang
 einmal am Tag, sobald ein Tag abgeschlossen ist und seine Umweltdaten da sind; `GET /muster/zusammenhaenge` liest nur das
 Ergebnis.
 
-1. **Tageswerte** (`zusammenhang_tag`): je Frage, Verkehrsmittel, Ort (Kreis oder Stadion mit Entfernung), Tageszeit, Art des
-   Tages und Tag die Halte mit und ohne das Ereignis. Eine Abfrage je Frage und Tag mit zwei Threads und höchstens 1,5 GB;
-   rund 0,7 MB am Tag. `zusammenhang_lauf` merkt sich, welche Tage gerechnet sind. Schreibt `fakten-neu` einen Tag neu oder
-   ändert sich `fassung` einer Frage oder die Toleranz, rechnet der Tag neu.
+1. **Tageswerte** (`zusammenhang_tag`): je Frage, Verkehrsmittel, Ort (Kreis, bei Spielen Entfernung, Stadion und
+   Haltestelle), Tageszeit, Art des Tages und Tag die Halte mit und ohne das Ereignis. Eine Abfrage je Frage und Tag mit zwei
+   Threads und höchstens 1,5 GB, zusammen rund 0,9 MB am Tag. `zusammenhang_lauf` merkt sich je Tag, woraus er gerechnet ist: Fassung der Frage, Stand der
+   Fakten und Fingerabdruck der Umweltdaten. Ändert sich eines davon (`fakten-neu`, ein Nachtrag, ein berichtigter Messwert,
+   ein verlegtes Spiel), rechnet der Tag neu. Ein neuer Abruf mit denselben Werten ändert nichts.
 2. **Aussagen** (`zusammenhang_aussage`): eine je Frage und Verkehrsmittel, als JSON mit Zahl der Tage, Vergleich,
-   Unsicherheit und Quellen. Mit 79 Tagen dauert das rund 35 s.
+   Unsicherheit und Quellen. Mit 79 Tagen (11,6 Mio. Zeilen) dauert das auf dem Server rund 35 s.
+
+Ein Tag wartet, bis seine Umweltdaten **vollständig** sind:
+
+- Wetter: 300 Stationen für die Temperatur, 900 für Regen, 180 für Böen, die mindestens 155 von 192 Werten zwischen
+  Mitternacht und 7 Uhr am nächsten Morgen gemeldet haben; beim Schnee 1.200 Stationen mit dem Wert des Tages. Die Zuordnung der
+  Gemeinden (`umwelt_bezug`) umfasst ebenso viele Stationen
+- Spiele: alle vier Wettbewerbe der Saison mit mindestens 200 Spielen je Liga im neuesten Abruf, und jedes Spiel des Tages ist
+  beendet. Bleibt eines sieben Tage offen, zählt sein Stadion an dem Tag nicht. Ein Spiel gilt so, wie der neueste Abruf es nennt
+
+Mehrere Abrufe desselben Messwerts: Es gilt der neueste.
 
 Die ganze Geschichte entsteht nach dem Einschalten und nach einem Neuaufbau von selbst: je Tag sieben Abfragen von zwei bis
 drei Sekunden (geschätzt aus gleichartigen Abfragen auf 15 Mio. Halten), für 80 Tage rund 25 Minuten.
@@ -2998,7 +3009,7 @@ drei Sekunden (geschätzt aus gleichartigen Abfragen auf 15 Mio. Halten), für 8
 | `sturm` | Böen ab 17,2 m/s (Windstärke 8) | Böen unter 10,8 m/s bei gleichem Regen |
 | `frost` | unter 0 Grad | 3 bis 12 Grad bei gleichem Regen |
 | `schnee` | mindestens 1 cm Schnee am Morgen | kein Schnee |
-| `spiel` | bis 3 km um ein Stadion, zwei Stunden vor bis vier Stunden nach dem Anstoß; `stunde`: −4 bis 5, `entfernung`: 0 bis 8 km | dieselben Haltestellen zur selben Stunde an gleichen Wochentagen ohne Heimspiel |
+| `spiel` | bis 3 km um ein Stadion, zwei Stunden vor bis vier Stunden nach dem Anstoß; `stunde`: −4 bis 5, `entfernung`: 0 bis 8 km | dieselbe Haltestelle zur selben Stunde am selben Wochentag derselben vier Wochen; keiner der 8 km nahen Vereine spielt zu Hause. Schulferien und Feiertage nur unter sich |
 | `ferien`, `feiertag` | Werktage in den Schulferien, Feiertage auf einem Werktag; ohne 24.12. bis 1.1. | Werktage mit Schule; `tageszeit`: je drei Stunden |
 
 **Gleiches mit Gleichem.** Verglichen wird nur innerhalb einer Schicht: derselbe Ort, dieselbe Tageszeit (drei Stunden, bei
