@@ -38,7 +38,7 @@ type teilAnsicht struct {
 func (d *Dienst) liesTeilen(z string) (teilAnsicht, error) {
 	var t teilAnsicht
 	if len(z) > d.e.TeilenMaxLaenge {
-		return t, eingabe("Der Link ist länger als %d Zeichen (editor.teilen_max_laenge). Die Ansicht neu teilen, mit kürzerem Text.", d.e.TeilenMaxLaenge)
+		return t, eingabe("Der Link ist länger als %d Zeichen. Die Ansicht neu teilen, mit kürzerem Text.", d.e.TeilenMaxLaenge)
 	}
 	roh, err := base64.RawURLEncoding.DecodeString(z)
 	if err != nil {
@@ -335,7 +335,7 @@ func (d *Dienst) teilenRouten(mux *frische.Mux) {
 			fmt.Fprintf(&b, "  <url><loc>%s</loc><lastmod>%s</lastmod><changefreq>%s</changefreq></url>\n",
 				template.HTMLEscapeString(d.e.SeoAdresse+pfad), heute, haeufig)
 		}
-		for _, pfad := range []string{"/", "/verbindung", "/zahlen", "/lage", "/erkunden", "/abfrage"} {
+		for _, pfad := range oberflaeche.OhneNamen {
 			url(pfad, "daily")
 		}
 		for _, name := range d.sitemapOrte(r.Context()) {

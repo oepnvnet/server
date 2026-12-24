@@ -38,7 +38,7 @@ func (d *Dienst) Liste(ctx context.Context, lf Listenfrage) (zeilen []ListenZeil
 		lf.Dimension = "linie"
 	}
 	if !slices.Contains(d.e.ListenDimensionen, lf.Dimension) {
-		return nil, false, eingabe("Eine Liste nach %q gibt es nicht. Möglich sind: %s (editor.listen_dimensionen).", lf.Dimension, strings.Join(d.e.ListenDimensionen, ", "))
+		return nil, false, eingabe("Eine Liste nach %q gibt es nicht. Möglich sind: %s.", lf.Dimension, strings.Join(d.e.ListenDimensionen, ", "))
 	}
 	kf := lf.Kartenfrage
 	schluessel, _ := json.Marshal(lf)

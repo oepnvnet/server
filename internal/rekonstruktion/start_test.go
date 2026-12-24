@@ -153,7 +153,7 @@ func TestSchreibeKompaktMeldetUnlesbareWerte(t *testing.T) {
 		r := httptest.NewRequest("GET", "/start/zahlen", nil)
 		r.Header.Set("Accept-Encoding", gzip)
 		schreibeKompakt(w, r, http.StatusOK, map[string]float64{"mittel": math.NaN()})
-		if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "ließ sich nicht zusammenstellen") || w.Header().Get("Content-Encoding") != "" {
+		if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "\"art\":\"intern\"") || w.Header().Get("Content-Encoding") != "" {
 			t.Fatalf("Kodierung %q: %d %q", gzip, w.Code, w.Body.String())
 		}
 	}

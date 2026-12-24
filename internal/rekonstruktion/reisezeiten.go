@@ -173,7 +173,7 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 		if len(zugang) > 0 {
 			ort = ziel.Name
 		}
-		return nil, EingabeFehler{fmt.Errorf("Im Umkreis von %d m um %q liegt kein Halt. Anderen Ort wählen oder auskunft.zugang_radius erhöhen.", a.e.ZugangRadius, ort)}
+		return nil, EingabeFehler{fmt.Errorf("Im Umkreis von %d m um „%s“ hält nichts. Such dir einen Ort in der Nähe eines Halts.", a.e.ZugangRadius, ort)}
 	}
 	direkt := int32(-1)
 	if g, ok := n.Direkt(start.Lat, start.Lon, ziel.Lat, ziel.Lon); ok {

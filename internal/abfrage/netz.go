@@ -325,7 +325,7 @@ func (d *Dienst) planVersion(ctx context.Context) (string, error) {
 		return "", uebersetze(err)
 	}
 	if v == "" {
-		return "", eingabe("Vom Fahrplan %s ist noch keine Version verarbeitet. Später erneut versuchen oder editor.netz_fahrplan prüfen.", d.e.NetzFahrplan)
+		return "", eingabe("Der Fahrplan lädt noch. Versuch es in ein paar Minuten noch einmal.")
 	}
 	return v, nil
 }

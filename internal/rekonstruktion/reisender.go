@@ -94,11 +94,11 @@ func (rs *Reisender) Reise(ab int64, start []Startpunkt, direkt int32) Verlauf {
 		v.Halt = halt
 		v.Neuplanungen++
 		if v.Neuplanungen > rs.r.e.MaxNeuplanungen {
-			v.Ereignisse = append(v.Ereignisse, Ereignis{Zeit: neuJetzt, Art: "nicht_erreicht", Halt: halt, Fahrt: -1, Text: fmt.Sprintf("Abbruch nach %d Neuplanungen (auskunft.max_neuplanungen).", rs.r.e.MaxNeuplanungen)})
+			v.Ereignisse = append(v.Ereignisse, Ereignis{Zeit: neuJetzt, Art: "nicht_erreicht", Halt: halt, Fahrt: -1, Text: fmt.Sprintf("Nach %d neuen Plänen immer noch nicht am Ziel, hier endet die Rechnung.", rs.r.e.MaxNeuplanungen)})
 			return v
 		}
 		if neuJetzt-ab > int64(rs.r.e.MaxReisedauer.D().Seconds()) {
-			v.Ereignisse = append(v.Ereignisse, Ereignis{Zeit: neuJetzt, Art: "nicht_erreicht", Halt: halt, Fahrt: -1, Text: "Abbruch: die Reise dauert länger als auskunft.max_reisedauer."})
+			v.Ereignisse = append(v.Ereignisse, Ereignis{Zeit: neuJetzt, Art: "nicht_erreicht", Halt: halt, Fahrt: -1, Text: "Die Reise dauert zu lange, hier endet die Rechnung."})
 			return v
 		}
 		start, jetzt, direkt, art = neuerStart, neuJetzt, -1, "neu_geplant"

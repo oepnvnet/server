@@ -258,7 +258,7 @@ func (d *Dienst) LeihKarte(ctx context.Context, f Leihfrage) (*LeihBestand, erro
 	r := [4]float64{f.Rahmen[0], f.Rahmen[1], f.Rahmen[2], f.Rahmen[3]}
 	breite := (r[2] - r[0]) * 111 * math.Cos((r[1]+r[3])/2*math.Pi/180)
 	if breite > float64(d.e.LeihMaxBreiteKm) {
-		return nil, eingabe("Der Ausschnitt ist %.0f km breit; Leihfahrzeuge zeigt die Karte bis %d km (editor.leih_max_breite_km). Hineinzoomen.", breite, d.e.LeihMaxBreiteKm)
+		return nil, eingabe("Der Ausschnitt ist %.0f km breit; Leihfahrzeuge zeigt die Karte bis %d km. Hineinzoomen.", breite, d.e.LeihMaxBreiteKm)
 	}
 	zelle := (r[2] - r[0]) / float64(d.e.LeihRaster)
 	schluessel := fmt.Sprintf("leih-karte|%s|%.4f|%.4f|%.4f|%.4f", zeit.Format(time.RFC3339), r[0], r[1], r[2], r[3])

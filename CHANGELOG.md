@@ -5,6 +5,12 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- `/aufzuege` ist eine Seite wie die anderen: Neu laden und geteilte Links öffnen sie, mit eigenem Titel. Die Sitemap
+  nennt sie und die Karte.
+- Karte: „Zu meinem Standort“ darf den Browser nach dem Standort fragen (`Permissions-Policy: geolocation=(self)`).
+- Fehlermeldungen sagen Besuchern, was sie tun können, statt Einstellungen, das Log oder die Kennung des Fahrplans zu
+  nennen. Die Ursache steht im Log der Auskunft.
+
 ## 0.14.22 (24.12.2026)
 
 - Ausgefallene Regionalzüge und S-Bahnen stehen auf der Tafel und in den Auswertungen als ausgefallen. Bisher kannte die

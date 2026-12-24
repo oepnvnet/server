@@ -66,7 +66,7 @@ type WerteFrage struct {
 }
 
 // ErrBelegt meldet, dass editor.warten lang alle editor.gleichzeitig Plätze belegt waren.
-var ErrBelegt = &Fehler{Text: "Gerade laufen zu viele Abfragen. Kurz warten und erneut versuchen.", Art: "belegt"}
+var ErrBelegt = &Fehler{Text: "Gerade fragen viele gleichzeitig. Versuch es gleich noch einmal.", Art: "belegt"}
 
 // Dienst beantwortet Fragen mit Grenzen je Abfrage und einem Zwischenspeicher.
 type Dienst struct {
@@ -140,9 +140,9 @@ func uebersetze(err error) error {
 	}
 	var ex *clickhouse.Exception
 	if errors.As(err, &ex) && (ex.Code == 159 || ex.Code == 241 || ex.Code == 396 || ex.Code == 158) {
-		return &Fehler{Text: "Die Abfrage war zu groß für die Grenzen des Editors. Zeitraum verkleinern oder eine Bedingung setzen.", Art: "grenze"}
+		return &Fehler{Text: "Das sind zu viele Daten auf einmal. Wähl einen kürzeren Zeitraum oder grenze die Auswahl ein.", Art: "grenze"}
 	}
-	return &Fehler{Text: "Die Datenbank hat die Abfrage nicht beantwortet. Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", Art: "datenbank"}
+	return &Fehler{Text: "Das hat gerade nicht geklappt. Versuch es in ein paar Minuten noch einmal.", Art: "datenbank"}
 }
 
 var abfrageEditorFrage = datenbank.Benenne("editor_frage")

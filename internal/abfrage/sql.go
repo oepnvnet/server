@@ -118,7 +118,7 @@ func (v *Verzeichnis) Baue(f Frage, e einstellungen.Editor, heute time.Time) (*G
 		return nil, eingabe("Die Kennzahl %q gibt es nicht. Eine Kennzahl aus der Liste wählen.", f.Kennzahl)
 	}
 	if len(f.Dimensionen) > e.MaxDimensionen {
-		return nil, eingabe("Es lassen sich höchstens %d Dimensionen verbinden (Einstellung editor.max_dimensionen), gewählt waren %d. Eine Dimension entfernen.", e.MaxDimensionen, len(f.Dimensionen))
+		return nil, eingabe("Es lassen sich höchstens %d Dimensionen verbinden, gewählt waren %d. Eine Dimension entfernen.", e.MaxDimensionen, len(f.Dimensionen))
 	}
 	for i, s := range f.Dimensionen {
 		if slices.Contains(f.Dimensionen[:i], s) {

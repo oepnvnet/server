@@ -44,7 +44,7 @@ func TestReiseAuftrag(t *testing.T) {
 	}
 	// Grenze: der laufende Auftrag belegt den einzigen Platz
 	code, s = hole("/reise/zeiten?von=halt:A&nach=halt:D&von_h=7&bis_h=9&fortschritt=1")
-	if code != 503 || !strings.Contains(s, "reise_zeiten_auftraege") {
+	if code != 503 || !strings.Contains(s, "ausgelastet") {
 		t.Fatalf("ausgelastet: %d %s", code, s)
 	}
 	x.beende(&Reisezeiten{RasterMin: 15}, nil, nil, a.jetzt())

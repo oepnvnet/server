@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -20,14 +21,22 @@ import (
 	"github.com/oepnvnet/server/internal/frische"
 )
 
-// Seiten sind die Adressen der Oberfläche; jede bekommt index.html, die Oberfläche liest die Adresse selbst.
-var Seiten = []string{"GET /{$}", "GET /ort/{name}", "GET /zug/{name}", "GET /linie/{name}", "GET /verbindung", "GET /zahlen", "GET /karte",
-	"GET /lage", "GET /erkunden", "GET /abfrage"}
+// OhneNamen sind die Adressen der Seiten, die für sich stehen; auch die Sitemap nennt sie. Eine neue Seite der Oberfläche
+// kommt hierher und in seitenPfad (adresse.go), Titel und Beschreibung in meta.go.
+var OhneNamen = []string{"/", "/verbindung", "/zahlen", "/karte", "/lage", "/aufzuege", "/erkunden", "/abfrage"}
+
+// Seiten sind die Routen der Oberfläche; jede bekommt index.html, die Oberfläche liest die Adresse selbst.
+var Seiten = func() []string {
+	r := []string{"GET /{$}", "GET /ort/{name}", "GET /zug/{name}", "GET /linie/{name}"}
+	for _, p := range OhneNamen[1:] {
+		r = append(r, "GET "+p)
+	}
+	return r
+}()
 
 // IstSeite meldet, ob pfad eine der Seiten ist (für die Zählung der Aufrufe).
 func IstSeite(pfad string) bool {
-	switch {
-	case pfad == "/" || pfad == "/verbindung" || pfad == "/zahlen" || pfad == "/karte" || pfad == "/lage" || pfad == "/erkunden" || pfad == "/abfrage":
+	if slices.Contains(OhneNamen, pfad) {
 		return true
 	}
 	for _, vorn := range []string{"/ort/", "/zug/", "/linie/"} {
