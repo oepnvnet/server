@@ -322,12 +322,12 @@ func (a *Auskunft) setzeFehler(err error) {
 // ihn in die Tagesdateien (auskunft.tag_dateien).
 func (a *Auskunft) schliesseAb(p *Fahrplan, z *Zeitleiste) {
 	start := time.Now()
-	vorher, nachher := z.Abschliessen()
+	z.Abschliessen()
+	aenderungen, _ := z.Umfang()
 	if a.e.SpeicherZurueckgeben {
 		debug.FreeOSMemory()
 	}
-	a.log.Info("Echtzeit eines Tages kompakt abgelegt", "tag", z.Datum.String(), "aenderungen", nachher, "wiederholungen_gestrichen", vorher-nachher,
-		"millisekunden", time.Since(start).Milliseconds())
+	a.log.Info("Echtzeit eines Tages kompakt abgelegt", "tag", z.Datum.String(), "aenderungen", aenderungen, "millisekunden", time.Since(start).Milliseconds())
 	a.speichereTag(p, z)
 }
 

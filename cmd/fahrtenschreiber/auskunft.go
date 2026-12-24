@@ -12,11 +12,14 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/cespare/xxhash/v2"
 
 	"github.com/oepnvnet/server/internal/abfrage"
 	"github.com/oepnvnet/server/internal/datenbank"
@@ -34,8 +37,10 @@ import (
 // befehlAuskunft startet den Dienst für die Rekonstruktion von Reisen.
 func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) error {
 	log := dienstLog("auskunft")
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signale, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, brichAb := context.WithCancelCause(signale)
+	defer brichAb(nil)
 	ch, err := verbindeMitWarten(ctx, e, getenv, log)
 	if err != nil {
 		return err
@@ -124,7 +129,11 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		ak.MitInternenRouten(rekonstruktion.FaktenNeuRoute(&schreiber, ed.NeuSchreibenMaxTage))
 		go func() {
 			// Grenzen im Hintergrund: der Abruf der Gemeinden dauert, die Auskunft antwortet schon
-			g := ladeGebiete(ctx, ed, e.Abruf.Nutzeragent, log)
+			g, fehlt := ladeGebiete(ctx, ed, e.Abruf.Nutzeragent, a.TagDateien, log)
+			if ed.BisTag != "" && len(fehlt) > 0 && ctx.Err() == nil { // ein Neuaufbau schreibt keinen Tag ohne Orte: Er bliebe so
+				brichAb(fmt.Errorf("%s fehlen. Der Neuaufbau (editor.bis_tag) schreibt ohne sie keinen Tag; der nächste Start versucht es erneut.", strings.Join(fehlt, ", ")))
+				return
+			}
 			if g.MitGemeinden() {
 				ak.MitGemeinden(func(lat, lon float64) string { return g.Bestimme(lat, lon).Gemeinde })
 			}
@@ -171,12 +180,16 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		go w.Lauf(ctx)
 	}
 	ak.Lauf(ctx)
+	var abbruch error
+	if signale.Err() == nil { // nicht von außen beendet
+		abbruch = context.Cause(ctx)
+	}
 	abschalt, stop2 := context.WithTimeout(context.Background(), e.Status.Abschaltfrist.D())
 	defer stop2()
 	if oeff != nil {
 		oeff.Shutdown(abschalt)
 	}
-	return srv.Shutdown(abschalt)
+	return errors.Join(abbruch, srv.Shutdown(abschalt))
 }
 
 // baueZaehler baut den Zähler der Nutzung aus [statistik]; die Muster sind beim Laden der Einstellungen geprüft.
@@ -333,21 +346,37 @@ func befehlReise(e einstellungen.Einstellungen, von, nach, ab string, alsJSON bo
 	return err
 }
 
-// ladeGebiete holt Landesgrenzen, Gemeinden und Kreise, je bis zu editor.grenzen_versuche Mal. Was fehlt,
-// bleibt in der Faktentabelle „unbekannt“.
-func ladeGebiete(ctx context.Context, ed einstellungen.Editor, nutzeragent string, log *slog.Logger) *grenzen.Gebiete {
+// ladeGebiete holt Landesgrenzen, Gemeinden und Kreise, je bis zu editor.grenzen_versuche Mal, und legt sie in ordner ab
+// (leer: nirgends). Ist eine Adresse nicht erreichbar, gelten die zuletzt abgelegten. fehlt nennt, was es auch dort nicht
+// gibt; die Faktentabelle trägt dafür „unbekannt“ ein.
+func ladeGebiete(ctx context.Context, ed einstellungen.Editor, nutzeragent, ordner string, log *slog.Logger) (g *grenzen.Gebiete, fehlt []string) {
 	hole := func(was, url string, f grenzen.Felder) *grenzen.Grenzen {
 		if url == "" {
 			return nil
 		}
+		datei := ""
+		if ordner != "" {
+			datei = filepath.Join(ordner, fmt.Sprintf("grenzen-%016x.json.gz", xxhash.Sum64String(url)))
+		}
 		for versuch := 1; ; versuch++ {
 			beginn := time.Now()
-			g, err := grenzen.LadeMit(ctx, url, nutzeragent, ed.GrenzenZeitlimit.D(), f)
+			g, err := grenzen.LadeMit(ctx, url, nutzeragent, ed.GrenzenZeitlimit.D(), f, datei)
+			if errors.Is(err, grenzen.ErrNichtAbgelegt) {
+				log.Warn(was+" geladen, aber nicht abgelegt; ist die Adresse beim nächsten Start nicht erreichbar, fehlen sie", "fehler", err)
+				err = nil
+			}
 			if err == nil {
 				log.Info(was+" geladen", "adresse", url, "flaechen", len(g.Alle()), "sekunden", int(time.Since(beginn).Seconds()))
 				return g
 			}
 			if versuch >= ed.GrenzenVersuche || ctx.Err() != nil {
+				if datei != "" {
+					if g, e := grenzen.LiesDatei(datei, f); e == nil {
+						log.Warn(was+" nicht geladen; es gelten die zuletzt abgelegten", "fehler", err, "versuche", versuch, "datei", datei)
+						return g
+					}
+				}
+				fehlt = append(fehlt, was)
 				log.Warn(was+" nicht geladen; die Faktentabelle trägt dafür „unbekannt“ ein. Adresse in den Einstellungen prüfen, die Auskunft lädt beim nächsten Start neu",
 					"fehler", err, "versuche", versuch)
 				return nil
@@ -355,7 +384,6 @@ func ladeGebiete(ctx context.Context, ed einstellungen.Editor, nutzeragent strin
 			log.Warn(was+" nicht geladen; neuer Versuch nach editor.grenzen_pause", "fehler", err, "versuch", versuch)
 			select {
 			case <-ctx.Done():
-				return nil
 			case <-time.After(ed.GrenzenPause.D()):
 			}
 		}
@@ -366,9 +394,9 @@ func ladeGebiete(ctx context.Context, ed einstellungen.Editor, nutzeragent strin
 	if gemeinden != nil {
 		kreise = hole("Kreise", ed.KreiseURL, grenzen.Felder{Name: []string{"gen", "GEN"}, Schluessel: []string{"ags", "AGS"}, Zusatz: []string{"bez"}})
 	}
-	g := grenzen.NeueGebiete(laender, gemeinden, kreise, "unbekannt")
+	g = grenzen.NeueGebiete(laender, gemeinden, kreise, "unbekannt")
 	g.NenneUm(einstellungen.GemeindeNamen(ed.GemeindeNamen))
-	return g
+	return g, fehlt
 }
 
 // befehlFaktenNeu merkt Tage zum Neuschreiben der Faktentabelle beim Dienst auskunft vor.

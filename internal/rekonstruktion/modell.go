@@ -337,6 +337,17 @@ func (p *Fahrplan) Gueltig(d Datum) error {
 	return nil
 }
 
+// deckt meldet, ob der Fahrplan am Betriebstag Fahrten hat: Der Tag liegt in seinem Zeitraum, und mindestens eine fährt.
+func (p *Fahrplan) deckt(d Datum) error {
+	if err := p.Gueltig(d); err != nil {
+		return err
+	}
+	if len(p.Aktiv(d)) == 0 {
+		return fmt.Errorf("Der Fahrplan %s (Version %s) hat am %s keine Fahrt.", p.Quelle, p.Version, d.Zeit().Format("02.01.2006"))
+	}
+	return nil
+}
+
 // Indexe baut die Nachschlagetabellen nach dem Laden.
 func (p *Fahrplan) Indexe(fahrtHashes []uint64) {
 	p.fahrtHash, p.nachHash = fahrtHashes, sortiereNachHash(fahrtHashes)

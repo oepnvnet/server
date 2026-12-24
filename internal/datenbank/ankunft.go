@@ -67,14 +67,23 @@ func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error
 		return err
 	}
 	c.vergissBasis(tag)
-	// Stand zurück auf 0; geschrieben mindestens eine Sekunde nach dem letzten Stand, sonst entschiede argMax zufällig
+	return c.SetzeAnkunftStand(ctx, tag, "", time.Unix(0, 0), false, 0)
+}
+
+// SetzeAnkunftStand schreibt den Stand eines Tages in ankunft_lauf; geschrieben liegt mindestens eine Sekunde nach dem
+// letzten Stand, sonst entschiede argMax zwischen zwei Ständen derselben Sekunde zufällig.
+func (c *ClickHouse) SetzeAnkunftStand(ctx context.Context, tag time.Time, fahrplan string, bis time.Time, abgeschlossen bool, zeilen uint64) error {
 	var letzter time.Time
 	if err := c.conn.QueryRow(ctx, abfrageAnkunftLaufStand, "SELECT max(geschrieben) FROM ankunft_lauf WHERE tag = ?", tag).Scan(&letzter); err != nil {
-		return fmt.Errorf("Stand des %s lässt sich nicht lesen: %w", d, err)
+		return fmt.Errorf("Stand des %s lässt sich nicht lesen: %w", tag.UTC().Format(time.DateOnly), err)
 	}
 	jetzt := time.Now().UTC().Truncate(time.Second)
 	if !jetzt.After(letzter) {
 		jetzt = letzter.Add(time.Second)
 	}
-	return c.Schreibe(ctx, "ankunft_lauf", [][]any{{tag, "", time.Unix(0, 0).UTC(), uint8(0), uint64(0), jetzt}})
+	fertig := uint8(0)
+	if abgeschlossen {
+		fertig = 1
+	}
+	return c.Schreibe(ctx, "ankunft_lauf", [][]any{{tag, fahrplan, bis.UTC(), fertig, zeilen, jetzt}})
 }

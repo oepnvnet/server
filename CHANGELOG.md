@@ -5,6 +5,24 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zahlen eines Tages ändern sich nicht mehr, wenn er abgeschlossen wird, und ein neuer Fahrplan mitten am Tag lässt keine
+  Fahrt doppelt stehen oder fehlen: Offene Tage entstehen dann ganz neu. Ein Tag ohne Fahrplan bleibt offen und meldet einen
+  Fehler, statt leer als fertig zu gelten. Abgeschlossen heißt er erst mit den verdichteten Tabellen.
+- Die Orte der Halte hängen nicht mehr daran, ob das BKG beim Start erreichbar ist: Die Auskunft legt die Grenzen in
+  `auskunft.tag_dateien` ab. Ein Neuaufbau ohne Grenzen bricht ab. Tagesdateien entstehen einmal neu
+  (`auskunft.tag_dateien_stand` 6).
+
+## 0.15.3 (24.12.2026)
+
+- Zusammenhänge: `GET /muster/zusammenhaenge` sagt, wie viel öfter Busse und Bahnen bei Regen, rund um Heimspiele und in den
+  Ferien zu spät sind, verglichen mit gleichen Orten, Tageszeiten und Tagen, mit Zahl der Tage und Unsicherheit. Was die
+  Regeln nicht erfüllt, fehlt. Rechnet im Verarbeiter, sobald `umwelt.aktiv` an ist.
+
+## 0.15.2 (24.12.2026)
+
+- Umweltdaten: Der zweite Stapel zeichnet Wetter, Pegel, Spielpläne und die übrigen Quellen auf; `umwelt-nachtrag.sh` holt die
+  Geschichte seit dem 06.10.2026. In einer leeren Datenbank wartet der Radarniederschlag auf den ersten Fahrplan. (#73)
+
 ## 0.15.1 (24.12.2026)
 
 - Fällt nur ein Halt aus, gilt nicht mehr der ganze Zug als ausgefallen, und nimmt die Bahn einen Ausfall zurück, fährt der

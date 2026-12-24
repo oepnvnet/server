@@ -75,7 +75,7 @@ func TestAbschliessen(t *testing.T) {
 	}
 }
 
-// Der flache Tag liefert zu jedem Zeitpunkt dieselbe Lage wie vorher; Wiederholungen entfallen, ein Wechsel des
+// Der flache Tag liefert zu jedem Zeitpunkt dieselbe Lage wie vorher; Wiederholungen bleiben, ein Wechsel des
 // Ausfall-Vermerks bleibt erhalten, auch wenn der Halt selbst nur wiederholt wird.
 func TestFlacherTagGleicheLage(t *testing.T) {
 	p := testPlan(t)
@@ -90,11 +90,11 @@ func TestFlacherTagGleicheLage(t *testing.T) {
 		hst, fst uint8
 	}
 	folge := []angabe{
-		{0, 1, 120, 0, 0}, {1, 1, 120, 0, 0}, // Wiederholung: entfällt
-		{2, 2, 60, 0, 0}, {3, 1, 120, 0, 0}, // Halt 1 wiederholt, Halt 2 dazwischen: entfällt trotzdem (Ausfall gleich)
+		{0, 1, 120, 0, 0}, {1, 1, 120, 0, 0}, // Wiederholung
+		{2, 2, 60, 0, 0}, {3, 1, 120, 0, 0}, // Halt 1 wiederholt, Halt 2 dazwischen
 		{4, 2, 60, 0, 3}, {5, 1, 120, 0, 3}, // Fahrt fällt aus (Halt 2 neu), Halt 1 wiederholt mit Ausfall: neu, weil Ausfall gegenüber Halt 1 anders
 		{6, 1, 120, 0, 0},                // Ausfall aufgehoben an Halt 1: bleibt (anders als die Angabe davor)
-		{7, 2, 0, 1, 0}, {8, 2, 0, 1, 0}, // Halt 2 ausgelassen, dann wiederholt: entfällt
+		{7, 2, 0, 1, 0}, {8, 2, 0, 1, 0}, // Halt 2 ausgelassen, dann wiederholt
 		{9, 0, 30, 0, 3}, {10, 1, 120, 0, 0}, // Ausfall über Halt 0, dann Halt 1 wie zuletzt: bleibt, sonst gälte der Ausfall weiter
 	}
 	vorher, nachher := NeueZeitleiste(testTag), NeueZeitleiste(testTag)
@@ -107,9 +107,9 @@ func TestFlacherTagGleicheLage(t *testing.T) {
 			z.FuegePositionen(p, "q", 0, []int32{x.pos}, []uint32{t0 + x.min*60}, []int64{an}, []int64{0}, []uint8{x.hst}, []uint8{x.fst})
 		}
 	}
-	vor, nach := nachher.Abschliessen()
-	if vor != len(folge) || nach != len(folge)-3 {
-		t.Fatalf("Änderungen %d → %d, erwartet %d → %d", vor, nach, len(folge), len(folge)-3)
+	nachher.Abschliessen()
+	if n, _ := nachher.Umfang(); n != len(folge) {
+		t.Fatalf("%d Änderungen, erwartet %d", n, len(folge))
 	}
 	var l1, l2 Lage
 	for m := uint32(0); m <= 12; m++ {

@@ -952,21 +952,19 @@ func (z *Zeitleiste) Straffe() {
 // abgebildete Halte und Fahrten) und den IRIS-Index. Die Zähler der Zuordnung bleiben für /health. Für Tage, die
 // Aktualisiere nicht mehr nachlädt (vor gestern).
 //
-// Dabei kommen alle Änderungen am Stück in einen flachen Tag (flacherTag), und Angaben, die für ihren Halt nur den
-// vorigen Wert wiederholen, entfallen, sofern auch der Ausfall-Vermerk der Fahrt gegenüber der Angabe davor gleich
-// bleibt: Die Lage ist dann zu jedem Zeitpunkt dieselbe (eine Wiederholung setzt dieselben Werte noch einmal), die
-// erste Abweichung bleibt die erste. Liefert die Zahl der Änderungen davor und danach.
-func (z *Zeitleiste) Abschliessen() (vorher, nachher int) {
+// Dabei kommen alle Änderungen am Stück in einen flachen Tag (flacherTag), auch Wiederholungen: Aus ihnen liest Lage, dass
+// ein Zug inzwischen da war (irisGilt) oder ein Halt passiert ist (laufVon). Ohne sie nannten bis Dezember 2026 rund 130
+// Fahrten je Tag nach dem Abschließen andere Zeiten als vorher; sie sind unter einem Prozent der Änderungen.
+func (z *Zeitleiste) Abschliessen() {
 	fest := z.Zuordnung()
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	if z.abgeschlossen {
-		return z.zeilen, z.zeilen
+		return
 	}
 	z.zuordnungFest, z.fremd = fest, map[string]*fremdStand{}
 	z.irisIdx, z.irisPlan, z.nachfolger = nil, nil, nil
 	z.abgeschlossen = true
-	vorher = z.zeilen
 	fl := &flacherTag{fahrten: make([]int32, 0, len(z.jeFahrt))}
 	for f := range z.jeFahrt {
 		fl.fahrten = append(fl.fahrten, f)
@@ -976,21 +974,8 @@ func (z *Zeitleiste) Abschliessen() (vorher, nachher int) {
 	fl.werte = make([]aenderung, 0, z.zeilen)
 	fl.quelle = make([]uint8, len(fl.fahrten))
 	nummer := map[string]uint8{}
-	letzte := map[uint16]aenderung{}
 	for i, f := range fl.fahrten {
-		clear(letzte)
-		var davor aenderung
-		for n, x := range z.jeFahrt[f] {
-			vor, ok := letzte[x.pos()]
-			if ok && n > 0 && vor.ps == x.ps && vor.an == x.an && vor.ab == x.ab && (x.ausIRIS() || davor.ausgefallen() == x.ausgefallen()) {
-				continue
-			}
-			letzte[x.pos()] = x
-			if !x.ausIRIS() { // IRIS sagt nichts über die ganze Fahrt
-				davor = x
-			}
-			fl.werte = append(fl.werte, x)
-		}
+		fl.werte = append(fl.werte, z.jeFahrt[f]...)
 		fl.start = append(fl.start, uint32(len(fl.werte)))
 		q := z.quelleVon[f]
 		k, ok := nummer[q]
@@ -1004,7 +989,6 @@ func (z *Zeitleiste) Abschliessen() (vorher, nachher int) {
 	fl.werte = slices.Clip(fl.werte)
 	z.flach, z.jeFahrt, z.quelleVon = fl, nil, nil
 	z.zeilen = len(fl.werte)
-	return vorher, z.zeilen
 }
 
 // Abgeschlossen meldet, ob Abschliessen schon lief.
