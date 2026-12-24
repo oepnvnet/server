@@ -457,7 +457,7 @@ func Vorgaben() Einstellungen {
 			ReiseZeitenMinTage:      10,
 			ReiseZeitenGleichzeitig: 2, // zwei Tage zugleich: je Tag rund 0,5 GB Verbindungen (Lübeck → München, 10.10.2026)
 			ReiseGleichzeitig:       1,
-			ReiseZeitenStand:        9, // 24.12.2026: 9 = Ausfälle ganzer Fahrten; 8 = Ausfälle aus IRIS je Ankunft und Abfahrt; 7 = mit zug und weitere je Fahrt; 6 = ohne Angaben des vorigen Laufs, doppelte Fahrten einmal; 5 = anderer Lauf erst nach bestätigtem Halt; 4 = ohne Angaben eines anderen Laufs (Zeitleiste.Lage); 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt
+			ReiseZeitenStand:        10, // 24.12.2026: 10 = der erste Zug gilt mit einer Minute Verfrühung nicht als verpasst; 9 = Ausfälle ganzer Fahrten; 8 = Ausfälle aus IRIS je Ankunft und Abfahrt; 7 = mit zug und weitere je Fahrt; 6 = ohne Angaben des vorigen Laufs, doppelte Fahrten einmal; 5 = anderer Lauf erst nach bestätigtem Halt; 4 = ohne Angaben eines anderen Laufs (Zeitleiste.Lage); 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt
 			ReiseZeitenAufbewahrung: Dauer(90 * 24 * time.Hour),
 			ReiseZeitenNachtStunde:  5, // nach dem Abschluss des Vortags und dem nächtlichen Antwort-Abgleich
 			ReiseZeitenSpeicher:     2000,
