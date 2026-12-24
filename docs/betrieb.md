@@ -1536,7 +1536,7 @@ Danach `http://127.0.0.1:18082/` öffnen.
 | `/karte/warnungen` | aktuelle NINA-Warnflächen (mowas, dwd, lhp, police) |
 | `/karte/warnung?id` | Text einer dieser Warnungen: Beschreibung, was zu tun ist, Gebiet, Absender |
 | `/karte/halte/{z}/{x}/{y}` | Halte für die Live-Karte, je Station einer; Stufen in `/karte/konfig` unter `ebenen.halte` |
-| `/karte/ausfaelle/{z}/{x}/{y}?zeit` | Halte, an denen Abfahrten der nächsten Stunde ausfallen (`n`), im Stand der Fahrzeugkarte |
+| `/karte/ausfaelle/{z}/{x}/{y}?zeit` | Halte, an denen Abfahrten der nächsten Stunde ausfallen (`n` von `von` geplanten), im Stand der Fahrzeugkarte |
 | `/karte/linie?name&bei&zoom` | ganze Linie: Weg, Halte, Endhalte, Rahmen. `name` ist `linie_seite`; `mehrfach`: den Namen gibt es an mehreren Orten, dann wählt `bei=Breite,Länge` den nächsten |
 | `/karte/linie/fahrzeuge?name&bei&zoom&zeit` | alles, was gerade auf ihr fährt, in der Form von `/karte/fahrzeuge` |
 | `/karte/baustellen/{z}/{x}/{y}` | Baustellen, Sperrungen und Warnungen auf Autobahnen, die jetzt gelten, nur mit Titel (Zoomstufe 6) |

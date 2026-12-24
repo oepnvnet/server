@@ -13,6 +13,11 @@ in Konfiguration, Datenformat oder API.
   stehen. Eine Fahrt, die DELFI unter neuer Kennung wieder einstellt, wird auch erkannt, wenn ihre Halte nach und nach kommen.
   Tagesdateien und gespeicherte Reisen entstehen einmal neu (`auskunft.tag_dateien_stand` 8, `auskunft.reise_zeiten_stand` 11).
 
+## 0.15.20 (24.12.2026)
+
+- Karte: `/karte/ausfaelle` nennt mit `von`, wie viele Abfahrten an dem Halt in der nächsten Stunde geplant waren. So hebt die
+  Karte hervor, wo es auffällt: An den meisten Halten fällt 1 von 20 Abfahrten aus.
+
 ## 0.15.19 (24.12.2026)
 
 - Neuaufbau: Der Rückweg nach einem gescheiterten Tausch meldet Erfolg erst, wenn Datenbanken und Ordner nachweislich wieder die
