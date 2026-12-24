@@ -24,7 +24,7 @@ func TestVerdichtungInRunden(t *testing.T) {
 	}
 	ctx := context.Background()
 	e := einstellungen.Vorgaben().ClickHouse
-	e.Adresse, e.Datenbank = adresse, "fahrtenschreiber_test"
+	e.Adresse, e.Datenbank = adresse, "fahrtenschreiber_test_datenbank"
 	c, err := Verbinde(ctx, e, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
 	if err != nil {
 		t.Fatal(err)

@@ -48,7 +48,7 @@ func TestKontextZeilenPassenZuClickHouse(t *testing.T) {
 	ctx := context.Background()
 	e := einstellungen.Vorgaben().ClickHouse
 	e.Adresse = adresse
-	e.Datenbank = "fahrtenschreiber_test"
+	e.Datenbank = "fahrtenschreiber_test_verarbeitung"
 	c, err := datenbank.Verbinde(ctx, e, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
 	if err != nil {
 		t.Fatal(err)

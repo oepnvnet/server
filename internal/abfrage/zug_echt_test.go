@@ -26,7 +26,7 @@ func TestZugUndLinieEcht(t *testing.T) {
 	}
 	ctx := context.Background()
 	ce := einstellungen.Vorgaben().ClickHouse
-	ce.Adresse, ce.Datenbank = adresse, "fahrtenschreiber_test"
+	ce.Adresse, ce.Datenbank = adresse, "fahrtenschreiber_test_abfrage"
 	ch, err := datenbank.Verbinde(ctx, ce, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
 	if err != nil {
 		t.Fatal(err)

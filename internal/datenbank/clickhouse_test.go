@@ -20,7 +20,7 @@ func TestClickHouseEcht(t *testing.T) {
 	ctx := context.Background()
 	e := einstellungen.Vorgaben().ClickHouse
 	e.Adresse = adresse
-	e.Datenbank = "fahrtenschreiber_test"
+	e.Datenbank = "fahrtenschreiber_test_datenbank"
 	if b := os.Getenv("FS_TEST_CLICKHOUSE_BENUTZER"); b != "" {
 		e.Benutzer = b
 	}
