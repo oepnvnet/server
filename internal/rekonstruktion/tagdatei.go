@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -286,7 +287,13 @@ func liesTagDatei(r io.Reader, d Datum, soll tagAbdruck, p *Fahrplan, g tagDatei
 		fl.quelle[i] = l.u8()
 	}
 	for i := range fl.werte {
-		fl.werte[i] = aenderung{t: l.u16(), ps: l.u16(), an: int16(l.u16()), ab: int16(l.u16())}
+		x := aenderung{t: l.u16(), ps: l.u16(), an: int16(l.u16()), ab: int16(l.u16())}
+		for _, v := range []*int16{&x.an, &x.ab} { // Dateien bis Version 0.14 hielten unmögliche Zeiten gekappt fest (verspaetung)
+			if *v == math.MaxInt16 || *v == -math.MaxInt16 {
+				*v = keinWert
+			}
+		}
+		fl.werte[i] = x
 	}
 	if l.err != nil {
 		return nil, 0, fmt.Errorf("Tagesdatei unvollständig: %w", l.err)

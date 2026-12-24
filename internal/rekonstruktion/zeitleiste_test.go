@@ -206,3 +206,81 @@ func TestLageVerspaeteterZugBleibt(t *testing.T) {
 		})
 	}
 }
+
+// Der DELFI-Feed meldet für SWU Ulm unter einer trip_id auch den vorigen und den nächsten Lauf (#108), nachgestellt nach
+// der Linie 5 vom 14.12.2026: Takt 20 Minuten, Halte alle 4 Minuten.
+func TestLageAndererLauf(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Berlin")
+	p := &Fahrplan{Quelle: "delfi_gtfs", Version: "test", Zone: zone}
+	const halte = 8
+	idx, seq := make([]int32, halte), make([]uint32, halte)
+	for i := range idx {
+		p.Halte = append(p.Halte, Halt{ID: fmt.Sprint(i), Station: -1})
+		idx[i], seq[i] = int32(i), uint32(i)
+	}
+	p.Linien = []Linie{{ID: "5", Name: "5", Typ: 0}, {ID: "9", Name: "9", Typ: 0}}
+	p.Kalender = []Kalender{{ID: "immer", Tage: 0x7f, Von: testTag, Bis: testTag}, {ID: "morgen", Tage: 0x7f, Von: testTag + 1, Bis: testTag + 1}}
+	fahrt := func(linie, kalender, ab int32) {
+		z := make([]int32, halte)
+		for i := range z {
+			z[i] = ab + int32(i)*240
+		}
+		p.FuegeFahrt(Fahrt{ID: fmt.Sprint(len(p.Fahrten)), Linie: linie, Kalender: kalender}, idx, seq, z, z)
+	}
+	fahrt(0, 0, uhr(7, 0)) // die Fahrt, um die es geht: 7:00 bis 7:28
+	fahrt(0, 0, uhr(7, 20))
+	fahrt(1, 0, uhr(7, 12)) // andere Linie auf demselben Weg
+	fahrt(0, 1, uhr(7, 12)) // dieselbe Linie, fährt erst morgen
+	p.Indexe([]uint64{1, 2, 3, 4})
+	basis := testTag.Basis(zone)
+	type abruf struct {
+		h, m     int // Abrufzeit
+		von, bis int // Halte
+		plus     int // Verspätung in Minuten
+	}
+	for _, f := range []struct {
+		name     string
+		abrufe   []abruf
+		echtzeit bool
+		plus     int // Verspätung am vorletzten Halt
+		zweiter  int // und am zweiten
+	}{
+		{"nur voriger und nächster Lauf", []abruf{{7, 6, 0, 6, -18}, {7, 39, 0, 7, 20}}, false, 0, 0},
+		{"voriger Lauf vor dem eigenen", []abruf{{6, 44, 0, 3, -36}, {6, 50, 0, 7, 20}, {6, 51, 0, 7, 0}}, true, 0, 0},
+		{"nächster Lauf nach dem eigenen", []abruf{{6, 50, 0, 7, 1}, {7, 18, 4, 4, 1}, {7, 23, 5, 5, 1}, {7, 33, 0, 0, 20}}, true, 1, 1},
+		// 12 Minuten später fährt keine Bahn dieser Linie an diesem Tag: eine berichtigte Verspätung
+		{"berichtigte Verspätung", []abruf{{6, 50, 0, 7, 1}, {7, 18, 4, 4, 1}, {7, 34, 0, 3, 12}}, true, 1, 12},
+		{"verspätet von Anfang an", []abruf{{6, 50, 0, 7, 20}, {7, 30, 2, 7, 20}}, true, 20, 20},
+		{"am Ziel zu früh", []abruf{{7, 10, 7, 7, -9}}, true, 0, 0},
+	} {
+		t.Run(f.name, func(t *testing.T) {
+			z := NeueZeitleiste(testTag)
+			for _, x := range f.abrufe {
+				for k := x.von; k <= x.bis; k++ {
+					ist := basis + int64(p.An[k]) + int64(x.plus)*60
+					z.Fuege(p, "rt", 0, []uint32{uint32(k)}, []uint32{uint32(zeit(p, x.h, x.m))}, []int64{ist}, []int64{ist}, []uint8{0}, []uint8{0})
+				}
+			}
+			var l Lage
+			z.Lage(p, 0, basis, Ist, &l)
+			plus := func(k int) int { return int(l.Ab[k]-basis-int64(p.Ab[k])) / 60 }
+			if l.Echtzeit != f.echtzeit || plus(halte-2) != f.plus || plus(1) != f.zweiter {
+				t.Fatalf("Echtzeit %v, vorletzter Halt %+d min, zweiter %+d min; erwartet %v, %+d, %+d", l.Echtzeit, plus(halte-2), plus(1), f.echtzeit, f.plus, f.zweiter)
+			}
+		})
+	}
+}
+
+// Zeiten, die mehr als 9 Stunden neben dem Soll liegen, sind ein Fehler im Feed und keine Verspätung. Bisher standen sie
+// gekappt als −546 Minuten in der Zeitleiste (#108).
+func TestVerspaetungUnmoeglich(t *testing.T) {
+	soll := int64(1_800_000_000)
+	for _, f := range []struct {
+		zeit int64
+		w    int16
+	}{{0, keinWert}, {soll, 0}, {soll - 90, -90}, {soll + 8*3600, 8 * 3600}, {soll - 86400, keinWert}, {soll + 10*3600, keinWert}, {soll - 32768, keinWert}} {
+		if v := verspaetung(f.zeit, soll); v != f.w {
+			t.Errorf("Zeit %+d s neben dem Soll: %d, erwartet %d", f.zeit-soll, v, f.w)
+		}
+	}
+}

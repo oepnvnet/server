@@ -1285,6 +1285,21 @@ in `zeitleiste.go`). Der DELFI-Feed wechselt bei manchen Fahrten zwischen einem 
 die Bestätigung galt der Halt mit der alten Zeit als passiert und die echte Verspätung danach als anderer Lauf (#100).
 Das gilt für Fakten, Tafel, Karte und Reise, auch für Tage aus den Tagesdateien.
 
+Seit Version @@VERSION@@ erkennt `Zeitleiste.laufVon` drei weitere Fälle (#108):
+
+- Voriger Lauf: Liegen alle Halte eines Abrufs vor dem letzten mindestens 8 Minuten vor dem Soll, zählt der Abruf nicht
+  (SWU Ulm, Linie 5 am 14.12.2026: um 06:46 die Zeiten des Laufs von 06:20 unter der Fahrt von 06:40). Meldet der nächste
+  Abruf ebenso einheitlich mindestens 8 Minuten nach dem Soll, ist das der nächste Lauf und zählt auch nicht.
+- Nächster Lauf ohne passierten Halt: Wurde das Fahrzeug an einem Halt gesehen (die Zeit war beim Abruf höchstens 10
+  Minuten alt) und bekommt danach ein früherer Halt eine um mehr als 5 Minuten spätere Zeit, beginnt ein anderer Lauf,
+  wenn die Verspätung auf 3 Minuten genau zu einer späteren Fahrt derselben Linie und Haltefolge an diesem Tag passt. Ohne
+  diese Bedingung verlor die Regel echte Verspätungen von Zügen, deren Zeiten der Feed nachträglich berichtigt.
+- Zeiten mehr als 9 Stunden neben dem Soll sind ein Fehler im Feed und zählen nicht (bisher gekappt als −546 Minuten).
+
+Gemessen auf der Aufnahme vom 14. und 15.12. (gefahrene Halte mit Echtzeit, höchstens 5 Minuten nach Soll): SWU Ulm 78,5 →
+89,4 %, Stadtwerke Bonn 84,9 → 85,1 %, S-Bahn Berlin 92,6 → 92,8 %, ganz Deutschland 91,61 → 91,68 %; 0,6 % der Fahrten
+ändern sich.
+
 Gemessen auf der Aufnahme (alle Fahrten mit Echtzeit, Ankunft höchstens 5 Minuten nach Soll): SWU Ulm am 14.12.
 37,2 → 78,7 %, am 13.12. 34,7 → 88,0 %; ganz Deutschland 91,1 → 91,8 % bzw. 95,6 → 96,1 %; S-Bahn Berlin 89,0 →
 93,9 % (vor allem Ringbahn-Runden und nachgeschickte Abrufe). Ein Fall unter 234 geänderten S-Bahn-Fahrten blieb
