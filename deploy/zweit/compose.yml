@@ -68,20 +68,26 @@ services:
     stop_grace_period: 120s
 
   # ruft nur die Quellen ab, die fahrtenschreiber.toml einschaltet (offene Anbieter ohne Grenzen), in einen eigenen
-  # Rohspeicher; diese Aufzeichnung verarbeitet niemand, vergleich.sh zählt sie gegen die des laufenden Stapels
+  # Rohspeicher; diese Aufzeichnung verarbeitet niemand, vergleich.sh zählt sie gegen die des laufenden Stapels.
+  # Nach sammler-uebernehmen.sh ruft er alle Quellen ab und schreibt im Rohspeicher des bisherigen Stapels weiter
   sammler:
     <<: *dienst
     command: ["sammler", "-konfig", "/konfig/fahrtenschreiber.toml"]
     environment:
       GOMEMLIMIT: ${ZWEIT_SAMMLER_GOMEMLIMIT:-1200MiB}
+    env_file:
+      - ${ZWEIT_QUELLEN:-./quellen-wenige.env}
+      # Zugangsdaten der Quellen mit Schlüssel, gibt es erst nach der Übernahme
+      - path: ${ZWEIT_SCHLUESSEL:-/opt/oepnv-zweit/sammler.env}
+        required: false
     volumes:
-      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/daten:/daten
+      - ${ZWEIT_SAMMLER_DATEN:-${ZWEIT_DATEN:-/daten/oepnv/zweit}/daten}:/daten
       # Wörterbücher des laufenden Stapels: dieselbe Kompression, Größen sind vergleichbar
       - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/woerterbuecher:/daten/woerterbuecher:ro
       - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
     tmpfs:
       - /tmp:size=16m
-      - /arbeit:size=64m,mode=1777
+      - /arbeit:size=${ZWEIT_SAMMLER_ARBEIT:-64m},mode=1777
     ports:
       - "127.0.0.1:${ZWEIT_PORT_SAMMLER:-18190}:8080"
     cpus: ${ZWEIT_SAMMLER_CPUS:-0.5}
@@ -150,6 +156,46 @@ services:
     oom_score_adj: -300
     cpus: ${ZWEIT_AUSKUNFT_CPUS:-2}
     mem_limit: ${ZWEIT_AUSKUNFT_SPEICHER:-5g}
+    stop_grace_period: 30s
+
+  # Verläufe der Karte auf Gleisen und Straßen von OpenStreetMap. Laufen nur mit der Datei /opt/oepnv-zweit/strecken.an
+  # (lib.sh): Eine Runde von strassen belegt bis zu 9,2 GB, neben dem bisherigen Stapel ist dafür kein Platz.
+  gleise:
+    <<: *dienst
+    profiles: [strecken]
+    command: ["gleise", "-konfig", "/konfig/fahrtenschreiber.toml"]
+    env_file: ${ZWEIT_ENV:-/opt/oepnv-zweit/.env}
+    environment:
+      GOMEMLIMIT: ${ZWEIT_GLEISE_GOMEMLIMIT:-2400MiB}
+    depends_on:
+      clickhouse: { condition: service_healthy }
+    volumes: &strecken
+      - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/gleise:/daten/gleise
+    tmpfs:
+      - /tmp:size=16m
+    cpu_shares: 128
+    oom_score_adj: 500
+    cpus: ${ZWEIT_GLEISE_CPUS:-2}
+    mem_limit: ${ZWEIT_GLEISE_SPEICHER:-3g}
+    stop_grace_period: 30s
+
+  strassen:
+    <<: *dienst
+    profiles: [strecken]
+    command: ["gleise", "-netz", "strassen", "-konfig", "/konfig/fahrtenschreiber.toml"]
+    env_file: ${ZWEIT_ENV:-/opt/oepnv-zweit/.env}
+    environment:
+      GOMEMLIMIT: ${ZWEIT_STRASSEN_GOMEMLIMIT:-9GiB}
+    depends_on:
+      clickhouse: { condition: service_healthy }
+    volumes: *strecken
+    tmpfs:
+      - /tmp:size=16m
+    cpu_shares: 128
+    oom_score_adj: 500
+    cpus: ${ZWEIT_STRASSEN_CPUS:-4}
+    mem_limit: ${ZWEIT_STRASSEN_SPEICHER:-12g}
     stop_grace_period: 30s
 
 networks:

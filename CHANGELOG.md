@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zweiter Stapel: `deploy/zweit/sammler-uebernehmen.sh` lässt seinen Sammler alle Quellen im Rohspeicher des bisherigen
+  Stapels weiter aufzeichnen, prüft frische Antworten und kehrt sonst von selbst zurück. `gleise` und `strassen` stehen
+  in `compose.yml` bereit. Reihenfolge der Ablösung in `docs/betrieb.md`. Auf dem Server ist noch nichts umgestellt.
+
 ## 0.14.16 (24.12.2026)
 
 - „Heute“ in Erkunden, Eigene Frage, Zahlen und auf den Ortsseiten liegt nur noch Minuten hinter der Tafel, bisher

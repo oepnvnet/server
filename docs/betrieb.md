@@ -1953,7 +1953,9 @@ Neue Dateien gelten ohne Neustart: Die Auskunft prüft alle `auskunft.karte_glei
 geändert hat, und liest sie im Hintergrund; bis dahin gelten die bisherigen Verläufe weiter, auch wenn die neue Datei
 nicht lesbar ist. Fehlen die Dateien oder sind sie aus einem älteren Format, läuft die
 Karte weiter: ohne Datei auf Luftlinien, mit einer Datei ohne `tempo` mit gleichmäßiger Bewegung. Kommt ein neuer
-Fahrplan, haben neue Paare von Halten keinen Verlauf, bis die Dateien neu gerechnet sind.
+Fahrplan, haben neue Paare von Halten keinen Verlauf, bis die Dateien neu gerechnet sind. Die Dienste `gleise` und
+`strassen` stehen dafür in `compose.yml` bereit und laufen, sobald es `/opt/oepnv-zweit/strecken.an` gibt (siehe „Den
+bisherigen Stapel ablösen“).
 
 Ungetestet bleiben dadurch im neuen Sammler: IRIS-Planer, GBFS-Verzeichnis, GTFS-RT mit nächtlichem
 Antwort-Abgleich, Zugänge mit Schlüssel, ZIP-Ablage (`inhalt-ablegen`), Kontingente und 429-Pausen.
@@ -2155,9 +2157,39 @@ Nach dem Umschalten kommt eine neue Oberfläche nicht mehr von selbst auf die ö
 next.oepnv.net gilt nur dort): `sudo OBERFLAECHE_ZIEL=/daten/oepnv/zweit/oberflaeche bash
 /opt/oepnv-zweit/repo/deploy/oberflaeche.sh` holt das neueste Release, die Auskunft braucht dafür keinen Neustart.
 
-Später, jeder Schritt für sich: der Sammler des zweiten Stapels ruft alle Quellen selbst ab (dann endet der des
-laufenden Stapels), `gleise` und `strassen` für den zweiten Stapel (#92), der Eingang mit Zwischenspeicher,
-`/opt/oepnv-next` abbauen, den laufenden Stapel abbauen.
+### Den bisherigen Stapel ablösen
+
+Der bisherige Stapel (`deploy-*`) läuft, bis der zweite die ganze Geschichte hat und alle Quellen selbst abruft. Reihenfolge;
+jeder Schritt hat seinen eigenen Rückweg:
+
+| Schritt | Wie | Zurück |
+|---|---|---|
+| 1. Eingang mit eigenem Kartengrund | `deploy/proxy/compose.yml` einsetzen und `docker compose up -d` in `/opt/oepnv-proxy` (rund 1 s Unterbrechung) | vorige `compose.yml`, `up -d`, `docker network connect oepnv-zweit oepnv-proxy-proxy-1` |
+| 2. Geschichte seit dem 06.10.2026 | zweite Datenbank neben der laufenden aufbauen, vergleichen, tauschen | Datenbanken wieder umbenennen |
+| 3. Alle Quellen selbst abrufen | `sudo bash deploy/zweit/sammler-uebernehmen.sh uebernehmen` | `… zurueck` |
+| 4. Bisherige Dienste anhalten | `docker stop deploy-auskunft-1 deploy-verarbeiter-1 deploy-gleise-1 deploy-strassen-1 deploy-clickhouse-1`; die Datei `/etc/fahrtenschreiber/wachter.aus` aus Schritt 3 bleibt liegen, sonst startet der Wächter sie wieder. Container und Daten bleiben | `docker start` derselben Container |
+| 5. `gleise` und `strassen` | `sudo touch /opt/oepnv-zweit/strecken.an`, dann `ausrollen.sh` | Datei löschen, `docker rm -f oepnv-zweit-gleise-1 oepnv-zweit-strassen-1` |
+| 6. `next.oepnv.net` | Block `@next` und den Ersatzweg für `/kartengrund/*` aus dem `Caddyfile` nehmen, Eingang neu laden, Timer aus, `docker compose down` in `/opt/oepnv-next` | Caddyfile zurück (`eingang-neu-laden.sh --zurueck`), `up -d` |
+
+**Sammler (Schritt 3).** `sammler-uebernehmen.sh pruefen` zeigt die Voraussetzungen und ändert nichts. `uebernehmen` hält
+`deploy-sammler-1` an und startet den Sammler des zweiten Stapels auf dessen Rohspeicher
+(`/daten/fahrtenschreiber/daten`) mit derselben Zustandsdatei; beide Verarbeiter lesen dort weiter. Die Quellen stehen in
+`deploy/zweit/quellen-alle.env` (verglichen am 24.12.2026: die wirksamen Einstellungen aller Quellen, von `[abruf]` und
+`[rohspeicher]` sind dieselben wie beim bisherigen Sammler). Die Zugangsdaten der DB-Schnittstellen und die Schalter dieser
+Quellen übernimmt das Skript aus der `.env` des bisherigen Stapels nach `/opt/oepnv-zweit/sammler.env` (Rechte 600).
+Legen die wichtigsten Quellen nicht binnen sieben Minuten neue Antworten ab, kehrt es von selbst zurück. Beide Sammler
+dürfen nie zugleich laufen: `ausrollen.sh` und `zurueck.sh` brechen dann ab. Der bisherige Stapel darf danach auch nicht
+mehr mit `docker compose up` angefasst werden. In einer Sandbox geprüft: Übernahme, stille Quelle (von selbst zurück),
+beide zugleich, Rückweg.
+
+Bis zur Übernahme ruft der zweite Stapel seine fünf Quellen in den eigenen Rohspeicher ab. Danach schreibt er nur noch in
+den gemeinsamen. Umweltdaten, deren Geschichte schon im eigenen liegt (`/daten/oepnv/zweit/daten/roh`), müssen vorher
+dorthin umziehen: Der Verarbeiter nimmt je Quelle nur den ersten Ordner, den er findet.
+
+**Streckendienste (Schritt 5).** Erst nach Schritt 4: Eine Runde von `strassen` belegt bis zu 9,2 GB, und neben dem
+bisherigen Stapel sind rund 6 GB frei. Die erste Runde lädt die Auszüge (rund 19 GB, `gleise.auszuege_behalten` löscht sie
+danach) und baut beide Netze. Danach rechnen die Dienste bei jedem neuen Fahrplan selbst, und die Auskunft übernimmt die
+Dateien ohne Neustart.
 
 ### Vergleich
 
