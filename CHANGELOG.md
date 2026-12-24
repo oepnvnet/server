@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.20 (24.12.2026)
+
 - Karte: `/karte/ausfaelle` nennt mit `von`, wie viele Abfahrten an dem Halt in der nächsten Stunde geplant waren. So hebt die
   Karte hervor, wo es auffällt: An den meisten Halten fällt 1 von 20 Abfahrten aus.
 
