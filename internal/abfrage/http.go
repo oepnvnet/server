@@ -66,6 +66,7 @@ func leihRoute[T any](f func(context.Context, Leihfrage) (T, error)) http.Handle
 // Routen hängt die Schnittstelle des Editors an: Verzeichnis, Vorschläge, Abfrage, Muster.
 func (d *Dienst) Routen(mux *frische.Mux) {
 	d.teilenRouten(mux)
+	d.kartenRouten(mux)
 	mux.HandleFunc("POST /muster/ursachen", frische.Minute, musterRoute(d.Ursachen))
 	mux.HandleFunc("POST /muster/entstehung", frische.Minute, musterRoute(d.Entstehung))
 	mux.HandleFunc("POST /muster/puffer", frische.Minute, musterRoute(d.PufferAm))

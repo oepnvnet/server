@@ -986,7 +986,7 @@ func Vorgaben() Einstellungen {
 
 			LeihRueckblick:  Dauer(24 * time.Hour),
 			LeihUmkreis:     300,
-			LeihArten:       []string{"Rad|Räder|bicycle,bike,nextbike,callabike,cab:,fifteen", "Roller|Roller|scooter,voi,bolt,zeus.city,yimi,lime,tier"},
+			LeihArten:       []string{"Rad|Räder|bicycle,bike,nextbike,callabike,cab:,fifteen", "Roller|Roller|scooter,ridedott,voi,bolt,zeus,yimi,lime,tier,rideatom,hopp", "Auto|Autos|carsharing,stadtmobil,teilauto,flinkster,getaround,naturenergie,gruene-flotte,mikar,deer"},
 			LeihSonst:       "Leihfahrzeug|Leihfahrzeuge",
 			LeihRaster:      40,
 			LeihMaxBreiteKm: 80,

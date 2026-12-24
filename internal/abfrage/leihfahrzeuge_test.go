@@ -15,6 +15,8 @@ func TestLeihArt(t *testing.T) {
 		{"https://gbfs.api.ridedott.com/public/v2/munich", "dott_bicycle", "Rad"},
 		{"https://gbfs.api.ridedott.com/public/v2/munich", "dott_scooter", "Roller"},
 		{"https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_kg/de", "196", "Rad"},
+		{"https://gbfs.api.ridedott.com/public/v2/munich", "", "Roller"},
+		{"https://api.mobidata-bw.de/sharing/gbfs/v3/stadtmobil_karlsruhe", "SMK:VehicleType:seatibiza", "Auto"},
 		{"https://example.org/gbfs", "42", "Leihfahrzeug"},
 	} {
 		if a, _ := d.leihArt(f.system, f.typ); a != f.art {

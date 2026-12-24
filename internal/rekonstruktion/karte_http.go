@@ -72,6 +72,10 @@ func (a *Auskunft) kartenFehler(w http.ResponseWriter, err error) {
 
 func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 	a.fahrzeugRouten(mux)
+	a.halteRouten(mux)
+	a.linieRouten(mux)
+	a.baustellenRouten(mux)
+	a.warnungRouten(mux)
 	mux.HandleFunc("GET /karte/konfig", frische.Laufend, func(w http.ResponseWriter, r *http.Request) {
 		schreibeKompakt(w, r, http.StatusOK, map[string]any{
 			"stile": a.kartenStile(), "stil_dunkel": a.e.KarteStilDunkel, "sprache": a.e.KarteSprache, "ortsnamen": a.e.KarteOrtsnamen, "bibliothek": a.e.KarteBibliothek, "bahn_bis_zoom": a.e.KarteBahnBisZoom, "strecken_bis_zoom": a.e.KarteStreckenBisZoom, "gleise_ab_zoom": a.e.KarteGleiseAbZoom, "strecken_odbl": a.e.KarteStreckenDatei != "",
@@ -80,7 +84,7 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 			"baustellen_dienste": a.e.BaustellenDienste, "nina_quellen": a.e.NinaQuellen, "nina_abstand_min": int(a.e.NinaAbstand.D().Minutes()), "baustellen_linien_ab_zoom": a.e.BaustellenLinienAb,
 			"rand": float64(a.e.KarteRandProzent) / 100, "lade_leiste_ab_ms": a.e.KarteLadeLeisteAb.D().Milliseconds(), "lade_hinweis_ab_ms": a.e.KarteLadeHinweisAb.D().Milliseconds(),
 			"zeitzone": a.e.Zeitzone, "anschluss_verkehr": a.e.AnschlussVerkehr, "reise_von_stunde": a.e.ReiseZeitenVonStunde, "reise_bis_stunde": a.e.ReiseZeitenBisStunde,
-			"fahrzeuge": a.fahrzeugKonfig(),
+			"fahrzeuge": a.fahrzeugKonfig(), "ebenen": a.ebenenKonfig(),
 		})
 	})
 	mux.HandleFunc("GET /karte/lage", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {

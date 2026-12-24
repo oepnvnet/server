@@ -30,6 +30,7 @@ type Nina struct {
 type ninaFlaeche struct {
 	version  int
 	geometry []json.RawMessage
+	text     *NinaText // erst nach der ersten Frage danach (Text)
 }
 
 // NinaStand ist das Ergebnis einer Runde: Warnflächen als GeoJSON und Hinweise zu Quellen, die

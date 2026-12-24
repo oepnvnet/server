@@ -76,13 +76,14 @@ type fzStufe struct {
 
 // fahrzeugStand ist der Stand aller Fahrzeuge zu einem Zeitpunkt.
 type fahrzeugStand struct {
-	p      *Fahrplan
-	wege   *fahrzeugWege
-	stand  int64
-	takt   int64
-	fz     []fahrzeug
-	stufen []fzStufe
-	dauer  time.Duration // Rechenzeit
+	p         *Fahrplan
+	wege      *fahrzeugWege
+	stand     int64
+	takt      int64
+	fz        []fahrzeug
+	stufen    []fzStufe
+	ausfaelle ausfallZaehler // ausgefallene Abfahrten der nächsten Stunde je Station
+	dauer     time.Duration  // Rechenzeit
 }
 
 // fahrzeugSpeicher hält die jüngsten Stände, vergangene Zeitpunkte und fertige Kacheln.
@@ -307,18 +308,20 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 	}
 	stehtAb := int64(a.e.KarteStehtAb.D().Seconds())
 	arbeiter := max(1, min(a.e.KarteRechenkerne, len(liste)))
-	teile := make([][]fahrzeug, arbeiter)
+	teile, ausfaelle := make([][]fahrzeug, arbeiter), make([]ausfallZaehler, arbeiter)
 	var wg sync.WaitGroup
 	for w := range arbeiter {
 		wg.Go(func() {
 			var l Lage
 			var bedient []int32
+			ausfaelle[w] = ausfallZaehler{}
 			for i := w; i < len(liste); i += arbeiter {
 				k := liste[i]
 				if p.Fahrten[k.fahrt].OhneSollzeiten {
 					continue
 				}
 				k.z.Lage(p, k.fahrt, k.basis, Ist, &l)
+				ausfaelle[w].zaehle(p, k.fahrt, k.basis, &l, stand)
 				if f, ok := baueFahrzeug(p, wege, k.fahrt, k.basis, &l, stand, takt, klasseJeLinie[p.Fahrten[k.fahrt].Linie], &bedient, stehtAb, meldungen(k.z, k.fahrt)); ok {
 					f.tag = k.tag
 					teile[w] = append(teile[w], f)
@@ -330,7 +333,12 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	x := &fahrzeugStand{p: p, wege: wege, stand: stand, takt: takt}
+	x := &fahrzeugStand{p: p, wege: wege, stand: stand, takt: takt, ausfaelle: ausfallZaehler{}}
+	for _, t := range ausfaelle {
+		for s, n := range t {
+			x.ausfaelle[s] += n
+		}
+	}
 	for _, t := range teile {
 		x.fz = append(x.fz, t...)
 	}

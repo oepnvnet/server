@@ -49,19 +49,24 @@ type Auskunft struct {
 	genutzt map[Datum]time.Time
 	fehler  string
 
-	ladeMu    sync.Mutex           // Laden von Tagen und Fahrplan nacheinander
-	ladungen  map[Datum]*tagLadung // laufendes Laden je Tag; alle Anfragen nach dem Tag warten darauf (mu)
-	karte     kartenSpeicher
-	nina      *Nina
-	zeitraum  zeitraumSpeicher
-	zusatz    []func(*frische.Mux) // weitere Routen, etwa der Abfrage-Editor
-	intern    []func(*frische.Mux) // weitere Routen nur am internen Port
-	start     startSpeicher
-	dateiMu   sync.Mutex     // Lesen der Tagesdateien nacheinander, unabhängig vom Laden aus ClickHouse (ladeMu)
-	reise     reiseSpeicher  // Reisezeiten abgeschlossener Tage
-	plaetze   rechenplaetze  // begrenzt, wie viele Reisen zugleich rechnen
-	auftraege reiseAuftraege // laufende und kürzlich fertige Rechnungen der Reisezeiten
-	prognose  prognoseSpeicher
+	ladeMu       sync.Mutex           // Laden von Tagen und Fahrplan nacheinander
+	ladungen     map[Datum]*tagLadung // laufendes Laden je Tag; alle Anfragen nach dem Tag warten darauf (mu)
+	karte        kartenSpeicher
+	halte        kartenHalteSpeicher                                        // Halte der Karte (/karte/halte)
+	linien       *zwischenspeicher.Speicher[linieSchluessel, []*linienNetz] // Linien der Karte (/karte/linie)
+	baustellen   baustellenSpeicher                                         // Autobahn-Ereignisse der Karte (/karte/baustellen/{z}/{x}/{y})
+	ebenen       map[string]any                                             // Ebenen der Karte aus weiteren Diensten (MitEbenen)
+	linienEinmal sync.Once
+	nina         *Nina
+	zeitraum     zeitraumSpeicher
+	zusatz       []func(*frische.Mux) // weitere Routen, etwa der Abfrage-Editor
+	intern       []func(*frische.Mux) // weitere Routen nur am internen Port
+	start        startSpeicher
+	dateiMu      sync.Mutex     // Lesen der Tagesdateien nacheinander, unabhängig vom Laden aus ClickHouse (ladeMu)
+	reise        reiseSpeicher  // Reisezeiten abgeschlossener Tage
+	plaetze      rechenplaetze  // begrenzt, wie viele Reisen zugleich rechnen
+	auftraege    reiseAuftraege // laufende und kürzlich fertige Rechnungen der Reisezeiten
+	prognose     prognoseSpeicher
 
 	oberflaeche *oberflaeche.Oberflaeche // Seiten und Dateien der Oberfläche (MitOberflaeche)
 	nutzung     *nutzung.Zaehler         // zählt die Nutzung der öffentlichen Seiten (MitNutzung), nil: aus
