@@ -75,6 +75,10 @@ func TestOpenLigaDB(t *testing.T) {
 	if s[6] == (*float32)(nil) || *s[6].(*float32) < 48.2 || *s[6].(*float32) > 48.23 || s[11] != "https://www.wikidata.org/wiki/Q127429" || s[12].(map[string]string)["stadion"] != "Allianz-Arena" {
 		t.Fatalf("Stadion: %v %v %v", s[6], s[11], s[12])
 	}
+	// eine Saison ohne Spielplan ist eine leere Liste, kein Fehler
+	if a = verarbeite(t, p, antwort("openligadb", "https://api.openligadb.de/getmatchdata/bl1/2027", testZeit, []byte("[]"))); len(a.z["umwelt_ereignis"]) != 0 {
+		t.Fatalf("Saison ohne Spielplan: %v", a.z)
+	}
 	// vor umwelt.ab: nichts
 	p = NeuOpenLigaDB()
 	p.setzeUmwelt(umweltAb)

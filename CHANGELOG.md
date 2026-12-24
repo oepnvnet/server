@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Umweltdaten: Die Spielpläne der Saison 2027/28 kommen von selbst dazu, sobald OpenLigaDB sie hat. (#73)
+
 ## 0.14.30 (24.12.2026)
 
 ## 0.14.29 (24.12.2026)
