@@ -473,160 +473,161 @@ func TageszeitStufe(s string) (name string, von, bis int, err error) {
 }
 
 type Auskunft struct {
-	Adresse                 string   `toml:"adresse"`                      // Status und API
-	OeffentlichAdresse      string   `toml:"oeffentlich_adresse"`          // öffentliche Seiten (Oberfläche und ihre Schnittstellen) ohne /reise, /health, /metrics; leer: aus
-	OeffentlichCSP          string   `toml:"oeffentlich_csp"`              // Content-Security-Policy der öffentlichen Seiten; Grundkarten und MapLibre müssen erlaubt sein
-	OberflaecheOrdner       string   `toml:"oberflaeche_ordner"`           // Ordner mit der gebauten Oberfläche (Inhalt von dist/ aus github.com/oepnvnet/frontend)
-	SperrLaender            []string `toml:"sperr_laender"`                // Ländercodes (cn), aus denen die öffentlichen Seiten nicht erreichbar sind; leer: keine Sperre
-	SperrQuelleV4           string   `toml:"sperr_quelle_v4"`              // Adresse der IPv4-Netze eines Landes (ein Netz je Zeile), {land} steht für den Code
-	SperrQuelleV6           string   `toml:"sperr_quelle_v6"`              // dasselbe für IPv6
-	SperrAuffrischen        Dauer    `toml:"sperr_auffrischen"`            // so alt darf eine Liste werden, bevor sie neu geholt wird
-	SperrWiederholen        Dauer    `toml:"sperr_wiederholen"`            // Wartezeit nach einem misslungenen Abruf der Liste
-	SperrZeitlimit          Dauer    `toml:"sperr_zeitlimit"`              // Zeitlimit eines Abrufs der Liste
-	SperrMaxMB              int      `toml:"sperr_max_mb"`                 // größte erlaubte Liste in MB
-	SperrOrdner             string   `toml:"sperr_ordner"`                 // Zwischenspeicher der Listen, damit die Sperre nach einem Neustart sofort gilt; leer: nur Arbeitsspeicher
-	SperrAusnahmen          []string `toml:"sperr_ausnahmen"`              // Netze und Adressen, die nie gesperrt werden
-	SperrIPKopf             string   `toml:"sperr_ip_kopf"`                // Kopfzeile, in der der Proxy die Adresse des Besuchers setzt; leer: Adresse der Verbindung
-	SperrText               string   `toml:"sperr_text"`                   // Antwort an gesperrte Besucher, {land} steht für den Ländercode
-	FahrplanQuelle          string   `toml:"fahrplan_quelle"`              // GTFS-Quelle für das Soll
-	FahrplanStand           string   `toml:"fahrplan_stand"`               // JJJJ-MM-TT: rechnet mit dem Fahrplan, der an diesem Tag galt (Neuaufbau alter Fakten); leer: mit dem neuesten
-	IRISGattungen           []string `toml:"iris_gattungen"`               // IRIS-Gattungen, die Liniennamen aus Ziffern vorangestellt werden (etwa ICE vor „62“)
-	IRISGattungenTage       int      `toml:"iris_gattungen_tage"`          // IRIS-Fahrpläne so vieler Tage zurück lesen
-	SollzeitenErsatz        []string `toml:"sollzeiten_ersatz"`            // GTFS-Quellen, aus denen fehlende Sollzeiten übernommen werden
-	SollzeitenToleranz      Dauer    `toml:"sollzeiten_toleranz"`          // Startzeit der Ersatzfahrt darf so weit abweichen
-	DoppelteFahrtenMeter    int      `toml:"doppelte_fahrten_meter"`       // dieselbe Fahrt unter zwei Unternehmen zählt einmal, wenn ihre Halte höchstens so weit auseinander liegen (0: alle zählen)
-	BahnhofUmkreis          int      `toml:"bahnhof_umkreis"`              // Halte wie „Köln Dom/Hbf“ gehören zum Bahnhof, wenn sie höchstens so viele Meter entfernt sind (0: eigene Halte)
-	SollzeitenAnteil        int      `toml:"sollzeiten_anteil"`            // Prozent der Halte, die in der Ersatzfahrt gefunden werden müssen
-	SollzeitenMindesthalte  int      `toml:"sollzeiten_mindesthalte"`      // Fahrten mit so vielen Halten und überall derselben Soll-Zeit gelten als ohne Sollzeiten (0: aus)
-	EchtzeitVorrang         []string `toml:"echtzeit_vorrang"`             // GTFS-RT-Quellen in Rangfolge; je Fahrt gilt die erste Quelle mit Daten, iris_echtzeit ergänzt sie
-	IRISEchtzeit            string   `toml:"iris_echtzeit"`                // Quelle in echtzeit_vorrang, die als IRIS gilt (Ist-Zeiten der DB über Zugnummer und Soll-Minute); leer: aus
-	IRISEchtzeitKategorien  []string `toml:"iris_echtzeit_kategorien"`     // IRIS-Gattungen, deren Meldungen zählen (leer: alle)
-	IRISEchtzeitKlassen     []string `toml:"iris_echtzeit_klassen"`        // Verkehrsklassen der Fahrten, die Ist-Zeiten aus IRIS bekommen können
-	EchtzeitZuordnung       []string `toml:"echtzeit_zuordnung"`           // "Echtzeitquelle|Halte-Quelle|Fahrt-Quelle|Strom": fremde Echtzeit über Halte und Zeiten zuordnen
-	ZuordnungUmkreis        int      `toml:"zuordnung_umkreis"`            // Meter: fremder Halt und Halt im Fahrplan mit ähnlichem Namen
-	ZuordnungUmkreisNamen   int      `toml:"zuordnung_umkreis_ohne_namen"` // Meter: fremder Halt und Halt im Fahrplan ohne Namensähnlichkeit
-	ZuordnungNamensanteil   int      `toml:"zuordnung_namensanteil"`       // Prozent der Wörter des kürzeren Namens, die im anderen vorkommen müssen
-	ZuordnungToleranz       Dauer    `toml:"zuordnung_toleranz"`           // Soll-Zeiten fremder Fahrten und des Fahrplans dürfen so weit abweichen
-	ZuordnungFrueh          Dauer    `toml:"zuordnung_frueh"`              // Prognose ohne Soll: so weit vor dem Soll noch zulässig
-	ZuordnungSpaet          Dauer    `toml:"zuordnung_spaet"`              // Prognose ohne Soll: so weit nach dem Soll noch zulässig
-	ZuordnungDrift          Dauer    `toml:"zuordnung_drift"`              // Prognose ohne Soll: Verspätung darf sich zwischen zwei Halten so weit ändern
-	ZuordnungAbstand        Dauer    `toml:"zuordnung_abstand"`            // Gleichstand mehrerer Fahrten: die kleinste Abweichung gewinnt, wenn die nächste um so viel größer ist
-	ZuordnungPruefhalte     int      `toml:"zuordnung_pruefhalte"`         // so viele Halte einer fremden Fahrt prüft die Zuordnung
-	ZuordnungMindesthalte   int      `toml:"zuordnung_mindesthalte"`       // so viele geprüfte Halte müssen passen
-	ZuordnungStapel         int      `toml:"zuordnung_stapel"`             // Halte oder Fahrten je Abfrage beim Nachladen fremder Fahrpläne
-	ZuordnungFassung        Dauer    `toml:"zuordnung_fassung"`            // Fahrplanfassung fremder Quellen: es gilt die neueste, die so lange nach Beginn des Betriebstags vorlag (gtfs.de vergibt IDs mit jeder Fassung neu)
-	ZuordnungKerne          int      `toml:"zuordnung_kerne"`              // so viele Kerne ordnen Echtzeit fremder Quellen zu
-	SpeicherZurueckgeben    bool     `toml:"speicher_zurueckgeben"`        // nach dem Laden von Fahrplan oder Tag freien Speicher gleich dem System zurückgeben
-	ZuordnungMaxOffen       int      `toml:"zuordnung_max_offen"`          // Echtzeitzeilen noch nicht zugeordneter Fahrten, die je Quelle und Tag warten
-	Zeitzone                string   `toml:"zeitzone"`                     // Ortszeit des Fahrplans
-	TageImSpeicher          int      `toml:"tage_im_speicher"`             // Betriebstage mit Echtzeit im Speicher
-	EchtzeitAbrufRaster     Dauer    `toml:"echtzeit_abruf_raster"`        // Abrufzeit einer Echtzeitangabe im Speicher auf diese Schritte gerundet (8 statt 12 Byte je Angabe); 65535 Schritte müssen zwei Tage abdecken
-	EchtzeitMaxAenderungen  int64    `toml:"echtzeit_max_aenderungen"`     // Änderungen aller Tage im Speicher zusammen; ältere Tage weichen
-	TagLadenZeitlimit       Dauer    `toml:"tag_laden_zeitlimit"`          // Laden der Echtzeit eines Tages bricht nach so langer Zeit ab; endet die Anfrage früher, lädt der Tag trotzdem fertig
-	Nachladen               Dauer    `toml:"nachladen"`                    // Abstand für neue Echtzeit und neue Fahrplanversionen
-	Suchfenster             Dauer    `toml:"suchfenster"`                  // erstes Fenster der Verbindungssuche
-	MaxReisedauer           Dauer    `toml:"max_reisedauer"`               // längste betrachtete Reise
-	VerspaetungPuffer       Dauer    `toml:"verspaetung_puffer"`           // Fahrten so weit außerhalb des Fensters (Soll) gelten noch als möglich
-	UmstiegHalt             Dauer    `toml:"umstieg_halt"`                 // Mindestumstieg am selben Halt
-	UmstiegStation          Dauer    `toml:"umstieg_station"`              // Mindestumstieg zwischen Halten einer Station
-	FusswegRadius           int      `toml:"fussweg_radius"`               // Meter, Fußwege zwischen Halten
-	Umwegfaktor             int      `toml:"umwegfaktor"`                  // Prozent auf die Luftlinie
-	Gehgeschwindigkeit      int      `toml:"gehgeschwindigkeit"`           // Meter je Minute
-	ReiseZeitenRasterMin    int      `toml:"reise_zeiten_raster_min"`      // „Wann fahre ich am besten los?“: Abstand der Abfahrtszeiten in Minuten
-	ReiseZeitenVonStunde    int      `toml:"reise_zeiten_von_stunde"`      // Vorgabe des Zeitfensters: erste Abfahrt ab dieser Stunde …
-	ReiseZeitenBisStunde    int      `toml:"reise_zeiten_bis_stunde"`      // … letzte vor dieser Stunde
-	ReiseZeitenSpanne       Dauer    `toml:"reise_zeiten_spanne"`          // so lange nach der letzten Abfahrt eines Blocks reichen die Verbindungen; längere Reisen gelten als nicht gefunden
-	ReiseZeitenBlock        Dauer    `toml:"reise_zeiten_block"`           // Abfahrtszeiten in diesem Abstand teilen sich die gebauten Verbindungen (größer: schneller, mehr Speicher)
-	ReiseZeitenMaxTage      int      `toml:"reise_zeiten_max_tage"`        // höchstens so viele abgeschlossene Tage, die jüngsten
-	ReiseZeitenMinTage      int      `toml:"reise_zeiten_min_tage"`        // unter so vielen Tagen weist die Antwort auf die schmale Grundlage hin
-	ReiseZeitenGleichzeitig int      `toml:"reise_zeiten_gleichzeitig"`    // so viele Tage rechnen gleichzeitig, über alle Anfragen
-	ReiseZeitenStand        int      `toml:"reise_zeiten_stand"`           // Stand der Rechenweise; erhöhen, wenn sich Suche oder Reisender ändern: gespeicherte Ergebnisse älterer Stände gelten nicht mehr
-	ReiseZeitenAufbewahrung Dauer    `toml:"reise_zeiten_aufbewahrung"`    // gespeicherte Reisezeiten und gefragte Strecken bleiben so lange; nachts ergänzt werden nur Strecken, die in dieser Zeit gefragt wurden
-	ReiseZeitenNachtStunde  int      `toml:"reise_zeiten_nacht_stunde"`    // zu dieser Stunde (Ortszeit) ergänzt die Auskunft gefragte Strecken um neue Tage und räumt ab; -1 schaltet das ab
-	ReiseZeitenSpeicher     int      `toml:"reise_zeiten_speicher"`        // so viele Ergebnisse (Paar × Tag) hält der Zwischenspeicher
-	CacheLaufend            Dauer    `toml:"cache_laufend"`                // Antworten mit Daten von heute: so lange dürfen Browser und Proxy sie wiederverwenden (max-age)
-	CacheLaufendVeraltet    Dauer    `toml:"cache_laufend_veraltet"`       // … und danach so lange veraltet ausliefern, während sie neu fragen (stale-while-revalidate)
-	CacheAbgeschlossen      Dauer    `toml:"cache_abgeschlossen"`          // Antworten nur über abgeschlossene Tage (max-age)
-	CacheAbgeschlossenAlt   Dauer    `toml:"cache_abgeschlossen_veraltet"` // … veraltet ausliefern, während sie neu fragen
-	AntwortenGepacktMB      int      `toml:"antworten_gepackt_mb"`         // gepackte Antworten mit festem ETag im Speicher (MB); 0: jedes Mal packen
-	ReiseEinzelnSpeicherMB  int      `toml:"reise_einzeln_speicher_mb"`    // Antworten von /reise/einzeln über abgeschlossene Tage, höchstens so viele MB; 0: aus
-	ReiseZeitenAuftraege    int      `toml:"reise_zeiten_auftraege"`       // so viele verschiedene Rechnungen laufen höchstens zugleich; gleiche Anfragen teilen sich eine
-	ReiseZeitenFrist        Dauer    `toml:"reise_zeiten_frist"`           // eine Rechnung endet spätestens nach dieser Zeit, auch ohne Verbindung zur Seite
-	ReiseZeitenNachlauf     Dauer    `toml:"reise_zeiten_nachlauf"`        // so lange bleibt eine fertige Rechnung abrufbar, etwa nach einem Abbruch der Verbindung
-	ReiseZeitenAbschnitt    Dauer    `toml:"reise_zeiten_abschnitt"`       // so lange dauert eine Antwort mit Fortschritt höchstens; danach fragt die Seite weiter
-	PrognoseStufenMin       []int    `toml:"prognose_stufen_min"`          // Güte der Prognosen: so viele Minuten vor der tatsächlichen Ankunft wird die Vorhersage geprüft
-	PrognoseStichprobe      int      `toml:"prognose_stichprobe"`          // so viele Fahrten mit Echtzeit je Tag, gleichmäßig verteilt
-	PrognoseMinHalte        int      `toml:"prognose_min_halte"`           // eine Quelle oder Verkehrsklasse braucht so viele Halte für die Liste
-	AnschlussUmstieg        Dauer    `toml:"anschluss_umstieg"`            // Anschlusssicherheit: so viel Zeit braucht ein Umstieg; geplant und tatsächlich muss mindestens so viel bleiben
-	AnschlussFenster        Dauer    `toml:"anschluss_fenster"`            // höchstens so viel geplante Umstiegszeit gilt als Anschluss
-	AnschlussVerkehr        []string `toml:"anschluss_verkehr"`            // Verkehrsklassen, die zählen (zug, sbahn, stadtbahn, bus, faehre, sonst)
-	AnschlussMindestzahl    int      `toml:"anschluss_mindestzahl"`        // ein Linienpaar braucht so viele Umstiege für die Liste der unsichersten
-	AnschlussPaare          int      `toml:"anschluss_paare"`              // so viele Linienpaare je Liste
-	AnschlussMaxTage        int      `toml:"anschluss_max_tage"`           // höchstens so viele Tage (die jüngsten des Zeitraums)
-	TafelZeilen             int      `toml:"tafel_zeilen"`                 // Bahntafel: so viele Züge je Seite
-	TafelRueckschau         Dauer    `toml:"tafel_rueckschau"`             // Züge mit Soll so lange vor dem Zeitpunkt kommen in Frage (verspätete stehen noch auf der Tafel)
-	TafelFenster            Dauer    `toml:"tafel_fenster"`                // so weit nach dem Zeitpunkt sucht die Tafel
-	TafelNachlauf           Dauer    `toml:"tafel_nachlauf"`               // ein Zug verschwindet so lange nach seiner (Ist-)Zeit; vergangene Zeitpunkte davor zeigen, was geschah
-	TafelUeber              int      `toml:"tafel_ueber"`                  // so viele nächste bzw. vorige Halte nennt eine Zeile („über …“)
-	KorridorFaktor          float64  `toml:"korridor_faktor"`              // Suche nur über Fahrten mit einem Halt h, für den Weg Start→h→Ziel höchstens Faktor × Luftlinie plus korridor_rand_m ist; 0 schaltet ab
-	KorridorRand            int      `toml:"korridor_rand_m"`              // Rand des Korridors in Metern, trägt kurze Reisen und Umwege am Anfang und Ende
-	ZugangRadius            int      `toml:"zugang_radius"`                // Meter um Start und Ziel
-	ZugangMax               int      `toml:"zugang_max"`                   // höchstens so viele Halte um Start und Ziel
-	MaxNeuplanungen         int      `toml:"max_neuplanungen"`             // Neuplanungen des realistischen Reisenden
-	PhotonURL               string   `toml:"photon_url"`                   // Geokodierung
-	StoerungsWoerter        []string `toml:"stoerungs_woerter"`            // Meldungen mit diesen Wörtern im Titel gelten als Störung
-	PhotonParameter         string   `toml:"photon_parameter"`             // feste Zusätze der Anfrage (Sprache, Suchbereich, Trefferzahl)
-	GeoZeitlimit            Dauer    `toml:"geo_zeitlimit"`
-	KarteFenster            Dauer    `toml:"karte_fenster"`              // Zeitfenster um den gewählten Zeitpunkt
-	KarteAbspielenSchritt   Dauer    `toml:"karte_abspielen_schritt"`    // Abspielen rückt die Zeit je Takt so weit vor
-	KarteAbspielenTakt      Dauer    `toml:"karte_abspielen_takt"`       // Abstand zweier Schritte beim Abspielen
-	KarteMaxObjekte         int      `toml:"karte_max_objekte"`          // höchstens so viele Bahnhöfe und Abschnitte je Antwort
-	KarteZwischenspeicherMB int      `toml:"karte_zwischenspeicher_mb"`  // berechnete Kartenlagen (Minute, Wissen, Verkehr) höchstens so viele MB im Speicher; 0: aus
-	KarteRechenkerne        int      `toml:"karte_rechenkerne"`          // so viele Kerne rechnen eine Kartenlage parallel
-	KarteRandProzent        int      `toml:"karte_rand_prozent"`         // die Seite lädt so viel Prozent des Ausschnitts je Seite als Rand mit und fragt beim Verschieben erst danach neu
-	VorladenTage            int      `toml:"vorladen_tage"`              // danach so viele jüngste abgeschlossene Tage laden, solange Platz im Speicher ist (Reise, Bahntafel); 0: keine
-	TagDateien              string   `toml:"tag_dateien"`                // Verzeichnis für die Echtzeit abgeschlossener Tage; nach einem Neustart liest die Auskunft sie von dort statt aus ClickHouse. Leer: aus
-	TagDateienTage          int      `toml:"tag_dateien_tage"`           // Dateien von Tagen, die so viele Tage zurückliegen, werden gelöscht
-	TagDateienStand         int      `toml:"tag_dateien_stand"`          // Stand des Inhalts; erhöhen, wenn sich das Laden der Echtzeit ändert: ältere Dateien gelten dann nicht mehr
-	TagDateienKompression   string   `toml:"tag_dateien_kompression"`    // zstd-Stufe: aus, schnell, standard, besser
-	TagDateienMaxAbweichend int      `toml:"tag_dateien_max_abweichend"` // so viele Fahrten mit geänderten Sollzeiten verliert ein Tag aus der Datei höchstens ihre Echtzeit; darüber kommt er aus ClickHouse
-	Vorladen                bool     `toml:"vorladen"`                   // Echtzeit des laufenden Tags schon beim Start laden
-	StartseiteTakt          Dauer    `toml:"startseite_takt"`            // Zahlen der Startseite höchstens so oft neu berechnen
-	LiveTakt                Dauer    `toml:"live_takt"`                  // Livezahlen („Zahlen“: Datenpunkte je Sekunde) höchstens so oft messen
-	LiveFenster             Dauer    `toml:"live_fenster"`               // die Rate je Sekunde gilt für die Messungen dieses Zeitraums
-	LiveRuhe                Dauer    `toml:"live_ruhe"`                  // nach der letzten Anfrage misst der Takt noch so lange; danach nur einmal je live_fenster
-	DatenstandTakt          Dauer    `toml:"datenstand_takt"`            // so oft den Datenstand je Quelle aus ClickHouse lesen (Metrik fahrtenschreiber_daten_stand_sekunden); 0: aus
-	StartseiteTage          int      `toml:"startseite_tage"`            // so viele Betriebstage zeigt die Startseite
-	StartseiteToleranz      Dauer    `toml:"startseite_toleranz"`        // pünktlich bis zu dieser Verspätung (Startseite)
-	Gattungen               []string `toml:"gattungen"`                  // "Gattung|Bereich|Verkehrsarten|Muster" für Startseite und Editor; die erste passende Regel gilt
-	KarteStile              []string `toml:"karte_stile"`                // Grundkarten zur Auswahl als "Name|Stil-URL", die erste ist die Vorgabe
-	KarteStilDunkel         string   `toml:"karte_stil_dunkel"`          // Name der Grundkarte für den Dunkelmodus, leer: wie hell
-	KarteSprache            string   `toml:"karte_sprache"`              // Sprache der Ortsnamen auf OpenStreetMap-Grundkarten (Kürzel wie de), leer: Landessprache
-	KarteOrtsnamen          []string `toml:"karte_ortsnamen"`            // Quell-Ebenen (source-layer) der Grundkarten mit Ortsnamen: liegen über den Daten und sind kräftiger gesetzt
-	KarteBibliothek         string   `toml:"karte_bibliothek"`           // Adresse von MapLibre GL (ohne .js/.css)
-	KarteBahnBisZoom        int      `toml:"karte_bahn_bis_zoom"`        // bis zu dieser Zoomstufe zeigt die Karte nur Züge
-	KarteStreckeKlassen     []string `toml:"karte_strecke_klassen"`      // Abschnitte dieser Verkehrsklassen folgen den Bahnhöfen auf dem Weg
-	KarteStreckeAb          int      `toml:"karte_strecke_ab"`           // Meter: kürzere Abschnitte bleiben gerade
-	KarteStreckeUmweg       int      `toml:"karte_strecke_umweg"`        // Prozent der Luftlinie, die der Weg über Bahnhöfe höchstens lang sein darf
-	KarteStreckenBisZoom    int      `toml:"karte_strecken_bis_zoom"`    // bis zu dieser Zoomstufe zeigt „automatisch“ Strecken statt einzelner Verbindungen
-	KarteHaltMaxFahrten     int      `toml:"karte_halt_max_fahrten"`     // höchstens so viele Fahrten in der Liste eines Bahnhofs
-	KarteStreckenDatei      string   `toml:"karte_strecken_datei"`       // Streckendatei des Dienstes gleise (ODbL); leer: Abschnitte folgen den Bahnhöfen
-	KarteStrassenDatei      string   `toml:"karte_strassen_datei"`       // Streckendatei des Dienstes strassen (Busse auf Straßen, ODbL); leer: ohne
-	KarteGleiseAbZoom       []int    `toml:"karte_gleise_ab_zoom"`       // je Stufe der Streckendatei die kleinste Zoomstufe, fein zuerst; darunter die gröbste
-	KarteGleisePruefen      Dauer    `toml:"karte_gleise_pruefen"`       // so oft prüfen, ob die Streckendatei neu ist
-	KarteFahrzeugeTakt      Dauer    `toml:"karte_fahrzeuge_takt"`       // Fahrzeugkarte: so oft entsteht ein neuer Stand aller fahrenden Fahrzeuge, an der Uhr ausgerichtet
-	KarteFahrzeugeStufen    []string `toml:"karte_fahrzeuge_stufen"`     // Fahrzeugkarte: "ab_zoom|kachel_zoom|klassen" je Stufe, aufsteigend; andere Klassen kommen als Zahl je Zelle
-	KarteFahrzeugeRuhe      Dauer    `toml:"karte_fahrzeuge_ruhe"`       // Fahrzeugkarte: so lange nach der letzten Anfrage rechnet die Auskunft Stände im Voraus
-	KarteFahrzeugeMB        int      `toml:"karte_fahrzeuge_mb"`         // Fahrzeugkarte: Stände vergangener Zeitpunkte und fertige Kacheln höchstens so viele MB
-	LinienOhneGleis         bool     `toml:"linien_ohne_gleis"`          // Linien aus linien_ohne_gleis der Streckendatei mit neuem Typ führen (etwa Busse statt Straßenbahn)
-	KarteLadeLeisteAb       Dauer    `toml:"karte_lade_leiste_ab"`       // Ladeleiste oben erst nach dieser Wartezeit, kurze Anfragen flackern so nicht
-	KarteLadeHinweisAb      Dauer    `toml:"karte_lade_hinweis_ab"`      // ab dieser Wartezeit erklärt ein Hinweis über der Karte, was gerade lädt
-	NinaURL                 string   `toml:"nina_url"`                   // Warn-App NINA (bund.dev)
-	NinaQuellen             []string `toml:"nina_quellen"`               // mowas, dwd, lhp, police
-	NinaAbstand             Dauer    `toml:"nina_abstand"`               // Warnungen höchstens so oft neu holen
-	NinaMax                 int      `toml:"nina_max"`                   // höchstens so viele Warnflächen
-	BaustellenDienste       []string `toml:"baustellen_dienste"`         // Dienste der Autobahn-API für die Ebene Baustellen
-	BaustellenLinienAb      int      `toml:"baustellen_linien_ab_zoom"`  // ab dieser Zoomstufe Baustellen als Linie, darunter als Punkt
+	Adresse                  string   `toml:"adresse"`                      // Status und API
+	OeffentlichAdresse       string   `toml:"oeffentlich_adresse"`          // öffentliche Seiten (Oberfläche und ihre Schnittstellen) ohne /reise, /health, /metrics; leer: aus
+	OeffentlichCSP           string   `toml:"oeffentlich_csp"`              // Content-Security-Policy der öffentlichen Seiten; Grundkarten und MapLibre müssen erlaubt sein
+	OberflaecheOrdner        string   `toml:"oberflaeche_ordner"`           // Ordner mit der gebauten Oberfläche (Inhalt von dist/ aus github.com/oepnvnet/frontend)
+	SperrLaender             []string `toml:"sperr_laender"`                // Ländercodes (cn), aus denen die öffentlichen Seiten nicht erreichbar sind; leer: keine Sperre
+	SperrQuelleV4            string   `toml:"sperr_quelle_v4"`              // Adresse der IPv4-Netze eines Landes (ein Netz je Zeile), {land} steht für den Code
+	SperrQuelleV6            string   `toml:"sperr_quelle_v6"`              // dasselbe für IPv6
+	SperrAuffrischen         Dauer    `toml:"sperr_auffrischen"`            // so alt darf eine Liste werden, bevor sie neu geholt wird
+	SperrWiederholen         Dauer    `toml:"sperr_wiederholen"`            // Wartezeit nach einem misslungenen Abruf der Liste
+	SperrZeitlimit           Dauer    `toml:"sperr_zeitlimit"`              // Zeitlimit eines Abrufs der Liste
+	SperrMaxMB               int      `toml:"sperr_max_mb"`                 // größte erlaubte Liste in MB
+	SperrOrdner              string   `toml:"sperr_ordner"`                 // Zwischenspeicher der Listen, damit die Sperre nach einem Neustart sofort gilt; leer: nur Arbeitsspeicher
+	SperrAusnahmen           []string `toml:"sperr_ausnahmen"`              // Netze und Adressen, die nie gesperrt werden
+	SperrIPKopf              string   `toml:"sperr_ip_kopf"`                // Kopfzeile, in der der Proxy die Adresse des Besuchers setzt; leer: Adresse der Verbindung
+	SperrText                string   `toml:"sperr_text"`                   // Antwort an gesperrte Besucher, {land} steht für den Ländercode
+	FahrplanQuelle           string   `toml:"fahrplan_quelle"`              // GTFS-Quelle für das Soll
+	FahrplanStand            string   `toml:"fahrplan_stand"`               // JJJJ-MM-TT: rechnet mit dem Fahrplan, der an diesem Tag galt (Neuaufbau alter Fakten); leer: mit dem neuesten
+	IRISGattungen            []string `toml:"iris_gattungen"`               // IRIS-Gattungen, die Liniennamen aus Ziffern vorangestellt werden (etwa ICE vor „62“)
+	IRISGattungenTage        int      `toml:"iris_gattungen_tage"`          // IRIS-Fahrpläne so vieler Tage zurück lesen
+	SollzeitenErsatz         []string `toml:"sollzeiten_ersatz"`            // GTFS-Quellen, aus denen fehlende Sollzeiten übernommen werden
+	SollzeitenToleranz       Dauer    `toml:"sollzeiten_toleranz"`          // Startzeit der Ersatzfahrt darf so weit abweichen
+	DoppelteFahrtenMeter     int      `toml:"doppelte_fahrten_meter"`       // dieselbe Fahrt unter zwei Unternehmen zählt einmal, wenn ihre Halte höchstens so weit auseinander liegen (0: alle zählen)
+	BahnhofUmkreis           int      `toml:"bahnhof_umkreis"`              // Halte wie „Köln Dom/Hbf“ gehören zum Bahnhof, wenn sie höchstens so viele Meter entfernt sind (0: eigene Halte)
+	SollzeitSpaetesterBeginn Dauer    `toml:"sollzeit_spaetester_beginn"`   // Fahrten, die laut Soll erst so lange nach Beginn ihres Betriebstags abfahren, sind ein Fehler und zählen nicht (0: alle zählen)
+	SollzeitenAnteil         int      `toml:"sollzeiten_anteil"`            // Prozent der Halte, die in der Ersatzfahrt gefunden werden müssen
+	SollzeitenMindesthalte   int      `toml:"sollzeiten_mindesthalte"`      // Fahrten mit so vielen Halten und überall derselben Soll-Zeit gelten als ohne Sollzeiten (0: aus)
+	EchtzeitVorrang          []string `toml:"echtzeit_vorrang"`             // GTFS-RT-Quellen in Rangfolge; je Fahrt gilt die erste Quelle mit Daten, iris_echtzeit ergänzt sie
+	IRISEchtzeit             string   `toml:"iris_echtzeit"`                // Quelle in echtzeit_vorrang, die als IRIS gilt (Ist-Zeiten der DB über Zugnummer und Soll-Minute); leer: aus
+	IRISEchtzeitKategorien   []string `toml:"iris_echtzeit_kategorien"`     // IRIS-Gattungen, deren Meldungen zählen (leer: alle)
+	IRISEchtzeitKlassen      []string `toml:"iris_echtzeit_klassen"`        // Verkehrsklassen der Fahrten, die Ist-Zeiten aus IRIS bekommen können
+	EchtzeitZuordnung        []string `toml:"echtzeit_zuordnung"`           // "Echtzeitquelle|Halte-Quelle|Fahrt-Quelle|Strom": fremde Echtzeit über Halte und Zeiten zuordnen
+	ZuordnungUmkreis         int      `toml:"zuordnung_umkreis"`            // Meter: fremder Halt und Halt im Fahrplan mit ähnlichem Namen
+	ZuordnungUmkreisNamen    int      `toml:"zuordnung_umkreis_ohne_namen"` // Meter: fremder Halt und Halt im Fahrplan ohne Namensähnlichkeit
+	ZuordnungNamensanteil    int      `toml:"zuordnung_namensanteil"`       // Prozent der Wörter des kürzeren Namens, die im anderen vorkommen müssen
+	ZuordnungToleranz        Dauer    `toml:"zuordnung_toleranz"`           // Soll-Zeiten fremder Fahrten und des Fahrplans dürfen so weit abweichen
+	ZuordnungFrueh           Dauer    `toml:"zuordnung_frueh"`              // Prognose ohne Soll: so weit vor dem Soll noch zulässig
+	ZuordnungSpaet           Dauer    `toml:"zuordnung_spaet"`              // Prognose ohne Soll: so weit nach dem Soll noch zulässig
+	ZuordnungDrift           Dauer    `toml:"zuordnung_drift"`              // Prognose ohne Soll: Verspätung darf sich zwischen zwei Halten so weit ändern
+	ZuordnungAbstand         Dauer    `toml:"zuordnung_abstand"`            // Gleichstand mehrerer Fahrten: die kleinste Abweichung gewinnt, wenn die nächste um so viel größer ist
+	ZuordnungPruefhalte      int      `toml:"zuordnung_pruefhalte"`         // so viele Halte einer fremden Fahrt prüft die Zuordnung
+	ZuordnungMindesthalte    int      `toml:"zuordnung_mindesthalte"`       // so viele geprüfte Halte müssen passen
+	ZuordnungStapel          int      `toml:"zuordnung_stapel"`             // Halte oder Fahrten je Abfrage beim Nachladen fremder Fahrpläne
+	ZuordnungFassung         Dauer    `toml:"zuordnung_fassung"`            // Fahrplanfassung fremder Quellen: es gilt die neueste, die so lange nach Beginn des Betriebstags vorlag (gtfs.de vergibt IDs mit jeder Fassung neu)
+	ZuordnungKerne           int      `toml:"zuordnung_kerne"`              // so viele Kerne ordnen Echtzeit fremder Quellen zu
+	SpeicherZurueckgeben     bool     `toml:"speicher_zurueckgeben"`        // nach dem Laden von Fahrplan oder Tag freien Speicher gleich dem System zurückgeben
+	ZuordnungMaxOffen        int      `toml:"zuordnung_max_offen"`          // Echtzeitzeilen noch nicht zugeordneter Fahrten, die je Quelle und Tag warten
+	Zeitzone                 string   `toml:"zeitzone"`                     // Ortszeit des Fahrplans
+	TageImSpeicher           int      `toml:"tage_im_speicher"`             // Betriebstage mit Echtzeit im Speicher
+	EchtzeitAbrufRaster      Dauer    `toml:"echtzeit_abruf_raster"`        // Abrufzeit einer Echtzeitangabe im Speicher auf diese Schritte gerundet (8 statt 12 Byte je Angabe); 65535 Schritte müssen zwei Tage abdecken
+	EchtzeitMaxAenderungen   int64    `toml:"echtzeit_max_aenderungen"`     // Änderungen aller Tage im Speicher zusammen; ältere Tage weichen
+	TagLadenZeitlimit        Dauer    `toml:"tag_laden_zeitlimit"`          // Laden der Echtzeit eines Tages bricht nach so langer Zeit ab; endet die Anfrage früher, lädt der Tag trotzdem fertig
+	Nachladen                Dauer    `toml:"nachladen"`                    // Abstand für neue Echtzeit und neue Fahrplanversionen
+	Suchfenster              Dauer    `toml:"suchfenster"`                  // erstes Fenster der Verbindungssuche
+	MaxReisedauer            Dauer    `toml:"max_reisedauer"`               // längste betrachtete Reise
+	VerspaetungPuffer        Dauer    `toml:"verspaetung_puffer"`           // Fahrten so weit außerhalb des Fensters (Soll) gelten noch als möglich
+	UmstiegHalt              Dauer    `toml:"umstieg_halt"`                 // Mindestumstieg am selben Halt
+	UmstiegStation           Dauer    `toml:"umstieg_station"`              // Mindestumstieg zwischen Halten einer Station
+	FusswegRadius            int      `toml:"fussweg_radius"`               // Meter, Fußwege zwischen Halten
+	Umwegfaktor              int      `toml:"umwegfaktor"`                  // Prozent auf die Luftlinie
+	Gehgeschwindigkeit       int      `toml:"gehgeschwindigkeit"`           // Meter je Minute
+	ReiseZeitenRasterMin     int      `toml:"reise_zeiten_raster_min"`      // „Wann fahre ich am besten los?“: Abstand der Abfahrtszeiten in Minuten
+	ReiseZeitenVonStunde     int      `toml:"reise_zeiten_von_stunde"`      // Vorgabe des Zeitfensters: erste Abfahrt ab dieser Stunde …
+	ReiseZeitenBisStunde     int      `toml:"reise_zeiten_bis_stunde"`      // … letzte vor dieser Stunde
+	ReiseZeitenSpanne        Dauer    `toml:"reise_zeiten_spanne"`          // so lange nach der letzten Abfahrt eines Blocks reichen die Verbindungen; längere Reisen gelten als nicht gefunden
+	ReiseZeitenBlock         Dauer    `toml:"reise_zeiten_block"`           // Abfahrtszeiten in diesem Abstand teilen sich die gebauten Verbindungen (größer: schneller, mehr Speicher)
+	ReiseZeitenMaxTage       int      `toml:"reise_zeiten_max_tage"`        // höchstens so viele abgeschlossene Tage, die jüngsten
+	ReiseZeitenMinTage       int      `toml:"reise_zeiten_min_tage"`        // unter so vielen Tagen weist die Antwort auf die schmale Grundlage hin
+	ReiseZeitenGleichzeitig  int      `toml:"reise_zeiten_gleichzeitig"`    // so viele Tage rechnen gleichzeitig, über alle Anfragen
+	ReiseZeitenStand         int      `toml:"reise_zeiten_stand"`           // Stand der Rechenweise; erhöhen, wenn sich Suche oder Reisender ändern: gespeicherte Ergebnisse älterer Stände gelten nicht mehr
+	ReiseZeitenAufbewahrung  Dauer    `toml:"reise_zeiten_aufbewahrung"`    // gespeicherte Reisezeiten und gefragte Strecken bleiben so lange; nachts ergänzt werden nur Strecken, die in dieser Zeit gefragt wurden
+	ReiseZeitenNachtStunde   int      `toml:"reise_zeiten_nacht_stunde"`    // zu dieser Stunde (Ortszeit) ergänzt die Auskunft gefragte Strecken um neue Tage und räumt ab; -1 schaltet das ab
+	ReiseZeitenSpeicher      int      `toml:"reise_zeiten_speicher"`        // so viele Ergebnisse (Paar × Tag) hält der Zwischenspeicher
+	CacheLaufend             Dauer    `toml:"cache_laufend"`                // Antworten mit Daten von heute: so lange dürfen Browser und Proxy sie wiederverwenden (max-age)
+	CacheLaufendVeraltet     Dauer    `toml:"cache_laufend_veraltet"`       // … und danach so lange veraltet ausliefern, während sie neu fragen (stale-while-revalidate)
+	CacheAbgeschlossen       Dauer    `toml:"cache_abgeschlossen"`          // Antworten nur über abgeschlossene Tage (max-age)
+	CacheAbgeschlossenAlt    Dauer    `toml:"cache_abgeschlossen_veraltet"` // … veraltet ausliefern, während sie neu fragen
+	AntwortenGepacktMB       int      `toml:"antworten_gepackt_mb"`         // gepackte Antworten mit festem ETag im Speicher (MB); 0: jedes Mal packen
+	ReiseEinzelnSpeicherMB   int      `toml:"reise_einzeln_speicher_mb"`    // Antworten von /reise/einzeln über abgeschlossene Tage, höchstens so viele MB; 0: aus
+	ReiseZeitenAuftraege     int      `toml:"reise_zeiten_auftraege"`       // so viele verschiedene Rechnungen laufen höchstens zugleich; gleiche Anfragen teilen sich eine
+	ReiseZeitenFrist         Dauer    `toml:"reise_zeiten_frist"`           // eine Rechnung endet spätestens nach dieser Zeit, auch ohne Verbindung zur Seite
+	ReiseZeitenNachlauf      Dauer    `toml:"reise_zeiten_nachlauf"`        // so lange bleibt eine fertige Rechnung abrufbar, etwa nach einem Abbruch der Verbindung
+	ReiseZeitenAbschnitt     Dauer    `toml:"reise_zeiten_abschnitt"`       // so lange dauert eine Antwort mit Fortschritt höchstens; danach fragt die Seite weiter
+	PrognoseStufenMin        []int    `toml:"prognose_stufen_min"`          // Güte der Prognosen: so viele Minuten vor der tatsächlichen Ankunft wird die Vorhersage geprüft
+	PrognoseStichprobe       int      `toml:"prognose_stichprobe"`          // so viele Fahrten mit Echtzeit je Tag, gleichmäßig verteilt
+	PrognoseMinHalte         int      `toml:"prognose_min_halte"`           // eine Quelle oder Verkehrsklasse braucht so viele Halte für die Liste
+	AnschlussUmstieg         Dauer    `toml:"anschluss_umstieg"`            // Anschlusssicherheit: so viel Zeit braucht ein Umstieg; geplant und tatsächlich muss mindestens so viel bleiben
+	AnschlussFenster         Dauer    `toml:"anschluss_fenster"`            // höchstens so viel geplante Umstiegszeit gilt als Anschluss
+	AnschlussVerkehr         []string `toml:"anschluss_verkehr"`            // Verkehrsklassen, die zählen (zug, sbahn, stadtbahn, bus, faehre, sonst)
+	AnschlussMindestzahl     int      `toml:"anschluss_mindestzahl"`        // ein Linienpaar braucht so viele Umstiege für die Liste der unsichersten
+	AnschlussPaare           int      `toml:"anschluss_paare"`              // so viele Linienpaare je Liste
+	AnschlussMaxTage         int      `toml:"anschluss_max_tage"`           // höchstens so viele Tage (die jüngsten des Zeitraums)
+	TafelZeilen              int      `toml:"tafel_zeilen"`                 // Bahntafel: so viele Züge je Seite
+	TafelRueckschau          Dauer    `toml:"tafel_rueckschau"`             // Züge mit Soll so lange vor dem Zeitpunkt kommen in Frage (verspätete stehen noch auf der Tafel)
+	TafelFenster             Dauer    `toml:"tafel_fenster"`                // so weit nach dem Zeitpunkt sucht die Tafel
+	TafelNachlauf            Dauer    `toml:"tafel_nachlauf"`               // ein Zug verschwindet so lange nach seiner (Ist-)Zeit; vergangene Zeitpunkte davor zeigen, was geschah
+	TafelUeber               int      `toml:"tafel_ueber"`                  // so viele nächste bzw. vorige Halte nennt eine Zeile („über …“)
+	KorridorFaktor           float64  `toml:"korridor_faktor"`              // Suche nur über Fahrten mit einem Halt h, für den Weg Start→h→Ziel höchstens Faktor × Luftlinie plus korridor_rand_m ist; 0 schaltet ab
+	KorridorRand             int      `toml:"korridor_rand_m"`              // Rand des Korridors in Metern, trägt kurze Reisen und Umwege am Anfang und Ende
+	ZugangRadius             int      `toml:"zugang_radius"`                // Meter um Start und Ziel
+	ZugangMax                int      `toml:"zugang_max"`                   // höchstens so viele Halte um Start und Ziel
+	MaxNeuplanungen          int      `toml:"max_neuplanungen"`             // Neuplanungen des realistischen Reisenden
+	PhotonURL                string   `toml:"photon_url"`                   // Geokodierung
+	StoerungsWoerter         []string `toml:"stoerungs_woerter"`            // Meldungen mit diesen Wörtern im Titel gelten als Störung
+	PhotonParameter          string   `toml:"photon_parameter"`             // feste Zusätze der Anfrage (Sprache, Suchbereich, Trefferzahl)
+	GeoZeitlimit             Dauer    `toml:"geo_zeitlimit"`
+	KarteFenster             Dauer    `toml:"karte_fenster"`              // Zeitfenster um den gewählten Zeitpunkt
+	KarteAbspielenSchritt    Dauer    `toml:"karte_abspielen_schritt"`    // Abspielen rückt die Zeit je Takt so weit vor
+	KarteAbspielenTakt       Dauer    `toml:"karte_abspielen_takt"`       // Abstand zweier Schritte beim Abspielen
+	KarteMaxObjekte          int      `toml:"karte_max_objekte"`          // höchstens so viele Bahnhöfe und Abschnitte je Antwort
+	KarteZwischenspeicherMB  int      `toml:"karte_zwischenspeicher_mb"`  // berechnete Kartenlagen (Minute, Wissen, Verkehr) höchstens so viele MB im Speicher; 0: aus
+	KarteRechenkerne         int      `toml:"karte_rechenkerne"`          // so viele Kerne rechnen eine Kartenlage parallel
+	KarteRandProzent         int      `toml:"karte_rand_prozent"`         // die Seite lädt so viel Prozent des Ausschnitts je Seite als Rand mit und fragt beim Verschieben erst danach neu
+	VorladenTage             int      `toml:"vorladen_tage"`              // danach so viele jüngste abgeschlossene Tage laden, solange Platz im Speicher ist (Reise, Bahntafel); 0: keine
+	TagDateien               string   `toml:"tag_dateien"`                // Verzeichnis für die Echtzeit abgeschlossener Tage; nach einem Neustart liest die Auskunft sie von dort statt aus ClickHouse. Leer: aus
+	TagDateienTage           int      `toml:"tag_dateien_tage"`           // Dateien von Tagen, die so viele Tage zurückliegen, werden gelöscht
+	TagDateienStand          int      `toml:"tag_dateien_stand"`          // Stand des Inhalts; erhöhen, wenn sich das Laden der Echtzeit ändert: ältere Dateien gelten dann nicht mehr
+	TagDateienKompression    string   `toml:"tag_dateien_kompression"`    // zstd-Stufe: aus, schnell, standard, besser
+	TagDateienMaxAbweichend  int      `toml:"tag_dateien_max_abweichend"` // so viele Fahrten mit geänderten Sollzeiten verliert ein Tag aus der Datei höchstens ihre Echtzeit; darüber kommt er aus ClickHouse
+	Vorladen                 bool     `toml:"vorladen"`                   // Echtzeit des laufenden Tags schon beim Start laden
+	StartseiteTakt           Dauer    `toml:"startseite_takt"`            // Zahlen der Startseite höchstens so oft neu berechnen
+	LiveTakt                 Dauer    `toml:"live_takt"`                  // Livezahlen („Zahlen“: Datenpunkte je Sekunde) höchstens so oft messen
+	LiveFenster              Dauer    `toml:"live_fenster"`               // die Rate je Sekunde gilt für die Messungen dieses Zeitraums
+	LiveRuhe                 Dauer    `toml:"live_ruhe"`                  // nach der letzten Anfrage misst der Takt noch so lange; danach nur einmal je live_fenster
+	DatenstandTakt           Dauer    `toml:"datenstand_takt"`            // so oft den Datenstand je Quelle aus ClickHouse lesen (Metrik fahrtenschreiber_daten_stand_sekunden); 0: aus
+	StartseiteTage           int      `toml:"startseite_tage"`            // so viele Betriebstage zeigt die Startseite
+	StartseiteToleranz       Dauer    `toml:"startseite_toleranz"`        // pünktlich bis zu dieser Verspätung (Startseite)
+	Gattungen                []string `toml:"gattungen"`                  // "Gattung|Bereich|Verkehrsarten|Muster" für Startseite und Editor; die erste passende Regel gilt
+	KarteStile               []string `toml:"karte_stile"`                // Grundkarten zur Auswahl als "Name|Stil-URL", die erste ist die Vorgabe
+	KarteStilDunkel          string   `toml:"karte_stil_dunkel"`          // Name der Grundkarte für den Dunkelmodus, leer: wie hell
+	KarteSprache             string   `toml:"karte_sprache"`              // Sprache der Ortsnamen auf OpenStreetMap-Grundkarten (Kürzel wie de), leer: Landessprache
+	KarteOrtsnamen           []string `toml:"karte_ortsnamen"`            // Quell-Ebenen (source-layer) der Grundkarten mit Ortsnamen: liegen über den Daten und sind kräftiger gesetzt
+	KarteBibliothek          string   `toml:"karte_bibliothek"`           // Adresse von MapLibre GL (ohne .js/.css)
+	KarteBahnBisZoom         int      `toml:"karte_bahn_bis_zoom"`        // bis zu dieser Zoomstufe zeigt die Karte nur Züge
+	KarteStreckeKlassen      []string `toml:"karte_strecke_klassen"`      // Abschnitte dieser Verkehrsklassen folgen den Bahnhöfen auf dem Weg
+	KarteStreckeAb           int      `toml:"karte_strecke_ab"`           // Meter: kürzere Abschnitte bleiben gerade
+	KarteStreckeUmweg        int      `toml:"karte_strecke_umweg"`        // Prozent der Luftlinie, die der Weg über Bahnhöfe höchstens lang sein darf
+	KarteStreckenBisZoom     int      `toml:"karte_strecken_bis_zoom"`    // bis zu dieser Zoomstufe zeigt „automatisch“ Strecken statt einzelner Verbindungen
+	KarteHaltMaxFahrten      int      `toml:"karte_halt_max_fahrten"`     // höchstens so viele Fahrten in der Liste eines Bahnhofs
+	KarteStreckenDatei       string   `toml:"karte_strecken_datei"`       // Streckendatei des Dienstes gleise (ODbL); leer: Abschnitte folgen den Bahnhöfen
+	KarteStrassenDatei       string   `toml:"karte_strassen_datei"`       // Streckendatei des Dienstes strassen (Busse auf Straßen, ODbL); leer: ohne
+	KarteGleiseAbZoom        []int    `toml:"karte_gleise_ab_zoom"`       // je Stufe der Streckendatei die kleinste Zoomstufe, fein zuerst; darunter die gröbste
+	KarteGleisePruefen       Dauer    `toml:"karte_gleise_pruefen"`       // so oft prüfen, ob die Streckendatei neu ist
+	KarteFahrzeugeTakt       Dauer    `toml:"karte_fahrzeuge_takt"`       // Fahrzeugkarte: so oft entsteht ein neuer Stand aller fahrenden Fahrzeuge, an der Uhr ausgerichtet
+	KarteFahrzeugeStufen     []string `toml:"karte_fahrzeuge_stufen"`     // Fahrzeugkarte: "ab_zoom|kachel_zoom|klassen" je Stufe, aufsteigend; andere Klassen kommen als Zahl je Zelle
+	KarteFahrzeugeRuhe       Dauer    `toml:"karte_fahrzeuge_ruhe"`       // Fahrzeugkarte: so lange nach der letzten Anfrage rechnet die Auskunft Stände im Voraus
+	KarteFahrzeugeMB         int      `toml:"karte_fahrzeuge_mb"`         // Fahrzeugkarte: Stände vergangener Zeitpunkte und fertige Kacheln höchstens so viele MB
+	LinienOhneGleis          bool     `toml:"linien_ohne_gleis"`          // Linien aus linien_ohne_gleis der Streckendatei mit neuem Typ führen (etwa Busse statt Straßenbahn)
+	KarteLadeLeisteAb        Dauer    `toml:"karte_lade_leiste_ab"`       // Ladeleiste oben erst nach dieser Wartezeit, kurze Anfragen flackern so nicht
+	KarteLadeHinweisAb       Dauer    `toml:"karte_lade_hinweis_ab"`      // ab dieser Wartezeit erklärt ein Hinweis über der Karte, was gerade lädt
+	NinaURL                  string   `toml:"nina_url"`                   // Warn-App NINA (bund.dev)
+	NinaQuellen              []string `toml:"nina_quellen"`               // mowas, dwd, lhp, police
+	NinaAbstand              Dauer    `toml:"nina_abstand"`               // Warnungen höchstens so oft neu holen
+	NinaMax                  int      `toml:"nina_max"`                   // höchstens so viele Warnflächen
+	BaustellenDienste        []string `toml:"baustellen_dienste"`         // Dienste der Autobahn-API für die Ebene Baustellen
+	BaustellenLinienAb       int      `toml:"baustellen_linien_ab_zoom"`  // ab dieser Zoomstufe Baustellen als Linie, darunter als Punkt
 }
 
 type ClickHouse struct {

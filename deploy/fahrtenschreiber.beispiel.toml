@@ -93,6 +93,7 @@ fahrplan_stand = ""                         # JJJJ-MM-TT: mit dem Fahrplan rechn
 sollzeiten_mindesthalte = 3                 # Fahrten mit so vielen Halten und überall derselben Soll-Zeit: ohne Sollzeiten, nicht in Pünktlichkeit, Karte, Reisen (0: aus)
 sollzeiten_ersatz = ["vbn_gtfs", "nahsh_gtfs"] # GTFS-Quellen, aus denen die Zeiten solcher Fahrten übernommen werden (gleiche Linie, Startzeit, erster Halt)
 sollzeiten_toleranz = "1m"                  # Startzeit der Ersatzfahrt darf so weit abweichen (0 bis 1h)
+sollzeit_spaetester_beginn = "48h"          # Fahrten, die laut Soll erst so lange nach Beginn ihres Betriebstags abfahren, sind ein Fehler und zählen nicht (24h bis 168h, "0s": alle zählen)
 bahnhof_umkreis = 400                       # Halte wie „Köln Dom/Hbf“ gehören zum Bahnhof, wenn sie höchstens so viele Meter entfernt sind (0 bis 1000, 0: eigene Halte)
 doppelte_fahrten_meter = 500                # dieselbe Fahrt unter zwei Unternehmen zählt einmal, wenn ihre Halte höchstens so weit auseinander liegen (0 bis 5000, 0: alle zählen)
 sollzeiten_anteil = 80                      # Prozent der Halte, die in der Ersatzfahrt gefunden werden müssen; Lücken werden aufgefüllt (1 bis 100)

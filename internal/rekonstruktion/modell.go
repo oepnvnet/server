@@ -138,6 +138,9 @@ type Fahrplan struct {
 	doppelt        map[Datum]map[int32][]int32 // je Tag zu jeder behaltenen Fahrt die weggelassenen
 	ende           map[Datum]int32             // späteste Ankunft der an einem Tag aktiven Fahrten
 	ohneSollzeiten int
+	// spaetesterBeginn: Fahrten, die laut Soll erst so viele Sekunden nach Beginn des Betriebstags abfahren, sind ein
+	// Fehler im Fahrplan und verkehren nie (begrenzeBeginn); 0: keine Grenze
+	spaetesterBeginn int32
 	// eigenePositionen: Fahrten, die beim Ersetzen der Sollzeiten eigene Positionen bekamen (geteilter Inhalt,
 	// verschiedener Ersatz)
 	eigenePositionen int
@@ -236,7 +239,7 @@ func (p *Fahrplan) Aktiv(d Datum) []int32 {
 	var a []int32
 	for f := range p.Fahrten {
 		k := p.Fahrten[f].Kalender
-		if k < 0 {
+		if k < 0 || p.beginntNie(int32(f)) {
 			continue
 		}
 		if jeKalender[k] == 0 {
@@ -259,6 +262,23 @@ func (p *Fahrplan) Aktiv(d Datum) []int32 {
 	p.aktiv[d], p.doppelt[d] = a, doppelt
 	p.merkeTag(d)
 	return a
+}
+
+// begrenzeBeginn setzt den spätesten Beginn einer Fahrt und liefert die Zahl der Fahrten dahinter. Im DELFI-Fahrplan steht
+// eine Buslinie mit Zeiten von 90:09 bis 90:55 Uhr; sie hielt jeden ihrer Tage fast vier Tage offen (#102). Fahrten, die
+// am Betriebstag beginnen und Tage dauern (Fernbusse bis 68:55), bleiben.
+func (p *Fahrplan) begrenzeBeginn(sekunden int32) (n int) {
+	p.spaetesterBeginn = sekunden
+	for f := range p.Fahrten {
+		if p.beginntNie(int32(f)) {
+			n++
+		}
+	}
+	return n
+}
+
+func (p *Fahrplan) beginntNie(f int32) bool {
+	return p.spaetesterBeginn > 0 && p.Ab[p.Start[f]] >= p.spaetesterBeginn
 }
 
 // aktivTageMax: so viele Tage behalten Aktiv und aktivBits zwischengespeichert (je Tag rund 3,7 MB mit dem DELFI-Fahrplan);

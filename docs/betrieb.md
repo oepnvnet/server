@@ -1814,6 +1814,12 @@ sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer
   eine abgebrochene Runde kann Fahrten geschrieben haben, die die nächste noch einmal schreibt.
 - Die CSP der öffentlichen Seiten erlaubt `cdn.jsdelivr.net`, `blob:` und `'wasm-unsafe-eval'` für Perspective.
 
+### Fahrten mit unmöglichen Sollzeiten
+
+Fahrten, die laut Soll erst `auskunft.sollzeit_spaetester_beginn` (48 h) nach Beginn ihres Betriebstags abfahren, zählen
+seit Version @@VERSION@@ nirgends. Im DELFI-Fahrplan steht eine Buslinie mit Zeiten von 90:09 bis 90:55 Uhr; an jedem ihrer
+Tage blieb die Faktentabelle fast vier Tage offen. Log: „Fahrten mit unmöglichen Sollzeiten ausgelassen“.
+
 ### Gleichnamige Halte
 
 Verbünde nennen Halte oft ohne die Stadt; am 15.12.2026 trugen 1.135 Namen Halte in mehreren Städten. Seit Version
