@@ -75,6 +75,8 @@ type Auskunft struct {
 
 	// gemeinden nennt die Gemeinde einer Stelle für die Namenssuche (MitGemeinden), nil bis die Grenzen geladen sind
 	gemeinden atomic.Pointer[func(lat, lon float64) string]
+	// stationen: Namen der Halte in den Fakten (benenneStationen), nil bis zur ersten Runde des Faktenschreibers
+	stationen atomic.Pointer[stationsnamen]
 	// strecken: Länge jeder Fahrt des Fahrplans (FahrtStrecke), bei der ersten Frage im Hintergrund gerechnet;
 	// streckenFuer: Fahrplan, für den das Rechnen läuft oder lief
 	strecken     atomic.Pointer[fahrtStrecken]

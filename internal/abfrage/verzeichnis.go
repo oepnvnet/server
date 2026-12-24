@@ -64,6 +64,8 @@ type Vorlage struct {
 
 // Verzeichnis hält Kennzahlen, Dimensionen und Vorlagen.
 type Verzeichnis struct {
+	stationen Stationen // MitStationen, nil: Namen gelten, wie sie sind
+
 	Kennzahlen  []Kennzahl  `toml:"kennzahl" json:"kennzahlen"`
 	Dimensionen []Dimension `toml:"dimension" json:"dimensionen"`
 	Vorlagen    []Vorlage   `toml:"vorlage" json:"vorlagen"`

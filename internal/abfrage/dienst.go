@@ -94,6 +94,34 @@ func NeuerDienst(v *Verzeichnis, l Leser, e einstellungen.Editor) *Dienst {
 	return &Dienst{v: v, l: l, e: e, statistik: einstellungen.Vorgaben().Statistik, jetzt: time.Now, platz: make(chan struct{}, e.Gleichzeitig), allgemein: map[string]gemerkt{}, u: ursachenKatalog}
 }
 
+// Stationen übersetzt zwischen den Namen der Halte in den Fakten und im Fahrplan (rekonstruktion.Auskunft): Gleichnamige
+// Halte verschiedener Städte tragen in den Fakten ihre Stadt („Marienplatz (München)“), im Fahrplan nicht.
+type Stationen interface {
+	// NamenZu liefert die Namen in den Fakten; „Marienplatz“ meint alle Städte.
+	NamenZu(name string) []string
+	// StationenZu liefert die Namen im Fahrplan und die IDs der Stationen (leer: alle mit diesem Namen).
+	StationenZu(name string) (namen, ids []string)
+}
+
+// MitStationen gibt dem Dienst die Namen der Halte. Aufruf vor der ersten Anfrage.
+func (d *Dienst) MitStationen(s Stationen) { d.v.stationen = s }
+
+// stationsnamen liefert zu Namen von Halten ihre Namen in den Fakten.
+func (v *Verzeichnis) stationsnamen(namen ...string) []string {
+	if v.stationen == nil {
+		return namen
+	}
+	var aus []string
+	for _, n := range namen {
+		for _, x := range v.stationen.NamenZu(n) {
+			if !slices.Contains(aus, x) {
+				aus = append(aus, x)
+			}
+		}
+	}
+	return aus
+}
+
 func (d *Dienst) frei() { <-d.platz }
 
 // grenzen setzt Zeit- und Speichergrenze je Abfrage (der Benutzer editor erlaubt höchstens diese Werte).

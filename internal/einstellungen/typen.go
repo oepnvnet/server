@@ -495,6 +495,7 @@ type Auskunft struct {
 	SollzeitenErsatz        []string `toml:"sollzeiten_ersatz"`            // GTFS-Quellen, aus denen fehlende Sollzeiten übernommen werden
 	SollzeitenToleranz      Dauer    `toml:"sollzeiten_toleranz"`          // Startzeit der Ersatzfahrt darf so weit abweichen
 	DoppelteFahrtenMeter    int      `toml:"doppelte_fahrten_meter"`       // dieselbe Fahrt unter zwei Unternehmen zählt einmal, wenn ihre Halte höchstens so weit auseinander liegen (0: alle zählen)
+	BahnhofUmkreis          int      `toml:"bahnhof_umkreis"`              // Halte wie „Köln Dom/Hbf“ gehören zum Bahnhof, wenn sie höchstens so viele Meter entfernt sind (0: eigene Halte)
 	SollzeitenAnteil        int      `toml:"sollzeiten_anteil"`            // Prozent der Halte, die in der Ersatzfahrt gefunden werden müssen
 	SollzeitenMindesthalte  int      `toml:"sollzeiten_mindesthalte"`      // Fahrten mit so vielen Halten und überall derselben Soll-Zeit gelten als ohne Sollzeiten (0: aus)
 	EchtzeitVorrang         []string `toml:"echtzeit_vorrang"`             // GTFS-RT-Quellen (und iris_echtzeit) in Rangfolge; je Fahrt gilt die erste Quelle mit Daten

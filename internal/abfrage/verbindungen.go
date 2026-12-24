@@ -94,6 +94,20 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 	if err != nil {
 		return nil, err
 	}
+	// Namen und Stationen im Fahrplan; IDs nur, wenn jeder gewählte Halt welche nennt
+	imPlan, ids := []string{}, []string{}
+	for i, n := range namen {
+		plan, je := []string{n}, []string(nil)
+		if d.v.stationen != nil {
+			plan, je = d.v.stationen.StationenZu(n)
+		}
+		imPlan = append(imPlan, plan...)
+		if len(je) == 0 || i > 0 && len(ids) == 0 {
+			ids = ids[:0]
+			continue
+		}
+		ids = append(ids, je...)
+	}
 	pv, err := d.planVersion(ctx)
 	if err != nil {
 		return nil, err
@@ -105,11 +119,11 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 		vm = dim.Ausdruck
 	}
 	par = append(par, clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("plan", d.e.NetzFahrplan), clickhouse.Named("pv", pv),
-		clickhouse.Named("halt_namen", namen), clickhouse.Named("fern", bereich.Stufen[0]), clickhouse.Named("anzahl_mehr", d.e.AnsichtVerbindungenAnzahl+1),
+		clickhouse.Named("halt_namen", imPlan), clickhouse.Named("halt_ids", ids), clickhouse.Named("fern", bereich.Stufen[0]), clickhouse.Named("anzahl_mehr", d.e.AnsichtVerbindungenAnzahl+1),
 		clickhouse.Named("namen_von", d.namenVon(a.bis)))
 	// Fahrten des Fahrplans mit Halt am Bahnhof (Name wie station_name in ankunft)
 	amHalt := "t.inhalt IN (SELECT inhalt FROM gtfs_fahrtinhalt WHERE quelle = @plan AND stop_id IN" +
-		" (SELECT stop_id FROM gtfs_haltestelle WHERE quelle = @plan AND version = @pv AND name IN (@halt_namen)))"
+		" (SELECT stop_id FROM gtfs_haltestelle WHERE quelle = @plan AND version = @pv AND name IN (@halt_namen) AND (empty(@halt_ids) OR stop_id IN (@halt_ids) OR parent_station IN (@halt_ids))))"
 
 	// 1. Linien laut Fahrplan, benannt wie in den Ankünften; Gattung und Bereich mit den Ausdrücken der Dimensionen auf
 	// Name und route_type

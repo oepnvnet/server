@@ -401,6 +401,7 @@ func Vorgaben() Einstellungen {
 			SollzeitenToleranz:   Dauer(time.Minute),
 			SollzeitenAnteil:     80,
 			DoppelteFahrtenMeter: 500,
+			BahnhofUmkreis:       400,
 			// Rangfolge nach Entscheidung D1 (07.10.2026)
 			EchtzeitVorrang: []string{"delfi_original_rt", "vbb_rt", "vbn_rt", "gtfsde_rt", "iris"},
 			// IRIS zuletzt: füllt Fahrten ohne GTFS-RT, vor allem den Fernverkehr der DB (09.10.2026: 89 % der

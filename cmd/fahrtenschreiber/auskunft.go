@@ -108,6 +108,7 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		}
 		dienst := abfrage.NeuerDienst(v, leser, ed)
 		dienst.MitStatistik(e.Statistik)
+		dienst.MitStationen(ak)
 		dienst.MitGleisen(a.KarteStreckenDatei, a.KarteGleisePruefen.D())
 		dienst.MitStrassen(a.KarteStrassenDatei, a.KarteGleisePruefen.D())
 		dienst.MitStrecken(ak.StreckenBereit, func(h uint64) (float64, float64, int32, bool) {

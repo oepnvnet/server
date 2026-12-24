@@ -100,6 +100,9 @@ func (v *Verzeichnis) bedingungen(f Frage, e einstellungen.Editor, heute time.Ti
 		if len(fl.Werte) == 0 {
 			continue
 		}
+		if fl.Dimension == "bahnhof" {
+			fl.Werte = v.stationsnamen(fl.Werte...)
+		}
 		name := fmt.Sprintf("f%d", i)
 		wo = append(wo, fmt.Sprintf("toString(%s) %s (@%s)", d.Ausdruck, op, name))
 		par = append(par, clickhouse.Named(name, fl.Werte))

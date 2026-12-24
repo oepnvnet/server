@@ -238,7 +238,7 @@ zusatz = "concat(arrayStringConcat(topK(1)(toString(gemeinde)), ''), ' · ', arr
 zusatz_spalten = ["gemeinde", "bundesland"]
 suche_auch = ["gemeinde"]
 sortierung = "anzahl"
-erklaerung = "Station; Bahnsteige sind zusammengefasst."
+erklaerung = "Station; Bahnsteige sind zusammengefasst. Gibt es den Namen in mehreren Städten, steht die Stadt dahinter, etwa „Marienplatz (München)“."
 
 [[dimension]]
 schluessel = "richtung"
