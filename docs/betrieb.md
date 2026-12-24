@@ -1164,7 +1164,9 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
 - `GET /karte/tafel?bahnhof=<Name der Station>&art=ab|an&zeit=JJJJ-MM-TT HH:MM&wissen=ist|stand&verkehr=zug,sbahn,…`:
   alle Halte und Steige mit dem Namen der Station, Soll ab `zeit − auskunft.tafel_rueckschau` bis
   `zeit + auskunft.tafel_fenster`; Züge, deren Ist-Zeit länger als `auskunft.tafel_nachlauf` vor `zeit` liegt,
-  fallen weg; höchstens `auskunft.tafel_zeilen`. Ohne `zeit`: jetzt mit Prognose; vergangene Zeiten zeigen Ist
+  fallen weg; `auskunft.tafel_zeilen` mit Soll ab `zeit` (Verspätete von davor stehen zusätzlich da, die letzte Minute ist
+  vollständig, `gekuerzt` sagt, ob noch welche folgen). Mit `bis=JJJJ-MM-TT HH:MM` stattdessen alle Fahrten mit Soll ab
+  `zeit` und vor `bis`, höchstens `auskunft.tafel_fenster` lang. Ohne `zeit`: jetzt mit Prognose; vergangene Zeiten zeigen Ist
   (`wissen=stand`: den Stand zur gewählten Zeit).
 - Gleise aus `iris_plan` und `iris_aenderung` über Zugnummer und Soll-Minute (Ankunft und Abfahrt getrennt);
   an Halten ohne IRIS bleibt die Spalte leer. Doppelte Züge (gleiche Minute, Linie, Richtung) erscheinen einmal.

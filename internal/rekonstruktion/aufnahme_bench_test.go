@@ -116,7 +116,7 @@ func BenchmarkAufnahmeBahntafel(b *testing.B) {
 	a := aufnahmeAuskunft(b)
 	t := aufnahmeZeit(b, a, "2026-12-15 17:00")
 	for _, name := range []string{"Hamburg Hbf", "Köln Hbf", "Göttingen"} {
-		if _, err := a.Bahntafel(context.Background(), name, t, "ab", "", nil); err != nil { // lädt die Tage
+		if _, err := a.Bahntafel(context.Background(), name, t, time.Time{}, "ab", "", nil); err != nil { // lädt die Tage
 			b.Fatal(err)
 		}
 		for _, aus := range []bool{true, false} {
@@ -124,7 +124,7 @@ func BenchmarkAufnahmeBahntafel(b *testing.B) {
 				musterIndexAus = aus
 				defer func() { musterIndexAus = false }()
 				for b.Loop() {
-					if _, err := a.Bahntafel(context.Background(), name, t, "ab", "", nil); err != nil {
+					if _, err := a.Bahntafel(context.Background(), name, t, time.Time{}, "ab", "", nil); err != nil {
 						b.Fatal(err)
 					}
 				}
@@ -196,7 +196,7 @@ func aufnahmeAntworten(tb testing.TB, a *Auskunft, w io.Writer) {
 			for _, art := range []string{"ab", "an"} {
 				for _, wissen := range []string{"", "stand"} {
 					for _, verkehr := range []map[string]bool{nil, verkehrAus("zug,sbahn")} {
-						tafel, err := a.Bahntafel(ctx, name, t, art, wissen, verkehr)
+						tafel, err := a.Bahntafel(ctx, name, t, time.Time{}, art, wissen, verkehr)
 						if err != nil {
 							enc.Encode(map[string]any{"tafel": name, "zeit": z, "fehler": err.Error()})
 							continue

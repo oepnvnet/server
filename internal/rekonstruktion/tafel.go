@@ -3,9 +3,11 @@ package rekonstruktion
 import (
 	"context"
 	"fmt"
-	"github.com/oepnvnet/server/internal/datenbank"
+	"math"
 	"sort"
 	"time"
+
+	"github.com/oepnvnet/server/internal/datenbank"
 )
 
 // Bahntafel: Abfahrten oder Ankünfte eines Bahnhofs (alle Halte und Steige mit dem Namen der Station) ab einem
@@ -44,9 +46,11 @@ type Tafel struct {
 	Bahnhof  string       `json:"bahnhof"`
 	Art      string       `json:"art"` // ab oder an
 	Zeit     time.Time    `json:"zeit"`
-	Wissen   string       `json:"wissen"` // ist, stand oder jetzt
+	Bis      *time.Time   `json:"bis,omitempty"` // mit bis gefragt: alle Fahrten mit Soll ab zeit und vor bis
+	Wissen   string       `json:"wissen"`        // ist, stand oder jetzt
 	Zeilen   []TafelZeile `json:"zeilen"`
-	Gleise   bool         `json:"gleise"` // IRIS kennt den Bahnhof (mindestens ein Gleis gefunden)
+	Gekuerzt bool         `json:"gekuerzt"` // nach der letzten Zeile gibt es im Fenster weitere; weiter mit zeit = deren Soll oder mit bis
+	Gleise   bool         `json:"gleise"`   // IRIS kennt den Bahnhof (mindestens ein Gleis gefunden)
 	Fahrplan string       `json:"fahrplan"`
 	Hinweise []string     `json:"hinweise"`
 }
@@ -96,9 +100,16 @@ SELECT p.zug, p.sab, p.san, p.gab, p.gan, ifNull(c.gl, '') FROM p LEFT JOIN c US
 
 // Bahntafel liefert die Tafel des Bahnhofs name (Name der Station) ab t; art ab oder an; wissen leer (Vorgabe),
 // ist oder stand; verkehr die Verkehrsklassen (zug, sbahn, stadtbahn, bus, faehre, sonst), nil für alle.
-func (a *Auskunft) Bahntafel(ctx context.Context, name string, t time.Time, art, wissen string, verkehr map[string]bool) (*Tafel, error) {
+//
+// Ohne ende stehen vorn verspätete Fahrten von vor t, die noch nicht weg sind, dann auskunft.tafel_zeilen Fahrten mit Soll
+// ab t; die letzte Minute ist vollständig. Mit ende stehen alle Fahrten mit Soll ab t und vor ende da, ohne Rücksicht
+// darauf, wann sie fuhren.
+func (a *Auskunft) Bahntafel(ctx context.Context, name string, t, ende time.Time, art, wissen string, verkehr map[string]bool) (*Tafel, error) {
 	if art != "ab" && art != "an" {
 		return nil, EingabeFehler{fmt.Errorf("Die Art %q gibt es nicht. ab (Abfahrten) oder an (Ankünfte) wählen.", art)}
+	}
+	if !ende.IsZero() && (!ende.After(t) || ende.Sub(t) > a.e.TafelFenster.D()) {
+		return nil, EingabeFehler{fmt.Errorf("bis muss nach zeit liegen, höchstens %.0f Minuten danach (auskunft.tafel_fenster).", a.e.TafelFenster.D().Minutes())}
 	}
 	a.mu.RLock()
 	p := a.p
@@ -130,8 +141,15 @@ func (a *Auskunft) Bahntafel(ctx context.Context, name string, t time.Time, art,
 	}
 	von, bis := t.Unix()-int64(a.e.TafelRueckschau.D().Seconds()), t.Unix()+int64(a.e.TafelFenster.D().Seconds())
 	grenze := t.Unix() - int64(a.e.TafelNachlauf.D().Seconds()) // was davor (Ist) fuhr, ist weg
+	if !ende.IsZero() {
+		von, bis, grenze = t.Unix(), ende.Unix()-1, math.MinInt64
+	}
 	puffer := int64(a.e.VerspaetungPuffer.D().Seconds())
 	tafel := &Tafel{Bahnhof: name, Art: art, Zeit: t.In(a.zone), Wissen: wissen, Zeilen: []TafelZeile{}, Fahrplan: p.Quelle + " " + p.Version, Hinweise: []string{}}
+	if !ende.IsZero() {
+		e := ende.In(a.zone)
+		tafel.Bis = &e
+	}
 	erster, letzter := DatumAus(unixZeit(von).In(a.zone))-1, DatumAus(unixZeit(bis).In(a.zone))
 	var l Lage
 	var kandidaten []tagFahrt
@@ -195,14 +213,29 @@ func (a *Auskunft) Bahntafel(ctx context.Context, name string, t time.Time, art,
 	}
 	sort.SliceStable(tafel.Zeilen, func(i, j int) bool { return tafel.Zeilen[i].Soll.Before(tafel.Zeilen[j].Soll) })
 	tafel.Zeilen = ohneDoppelte(tafel.Zeilen)
-	if len(tafel.Zeilen) > a.e.TafelZeilen {
-		tafel.Zeilen = tafel.Zeilen[:a.e.TafelZeilen]
+	if ende.IsZero() {
+		tafel.Zeilen, tafel.Gekuerzt = ersteZeilen(tafel.Zeilen, t, a.e.TafelZeilen)
 	}
 	a.tafelGleise(ctx, tafel, erster, letzter)
 	if len(tafel.Zeilen) == 0 {
 		tafel.Hinweise = append(tafel.Hinweise, fmt.Sprintf("Zwischen %s und %s fährt hier laut Fahrplan nichts.", unixZeit(von).In(a.zone).Format("15:04"), unixZeit(bis).In(a.zone).Format("15:04")))
 	}
 	return tafel, nil
+}
+
+// ersteZeilen kürzt die nach Soll geordneten Zeilen auf n mit Soll ab t und die übrigen in deren letzter Minute. Zeilen
+// mit Soll vor t (Verspätete) zählen nicht mit: An großen Bahnhöfen verdrängten sie sonst die pünktlichen.
+func ersteZeilen(z []TafelZeile, t time.Time, n int) ([]TafelZeile, bool) {
+	ab := sort.Search(len(z), func(i int) bool { return !z[i].Soll.Before(t) })
+	if len(z)-ab <= n {
+		return z, false
+	}
+	letzte := z[ab+n-1].Soll.Unix() / 60
+	i := ab + n
+	for i < len(z) && z[i].Soll.Unix()/60 == letzte {
+		i++
+	}
+	return z[:i], i < len(z)
 }
 
 // ohneDoppelte fasst Zeilen mit gleicher Soll-Minute, Linie und Richtung zusammen: DELFI führt manche Züge
