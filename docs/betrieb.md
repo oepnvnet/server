@@ -956,6 +956,10 @@ Die Seite `/api` der Oberfläche erklärt sie Besuchern.
 - **Beispiele** in der Beschreibung sind echte Antworten aus `internal/api/vertrag/beispiele`. Hat eine Antwort ein neues Feld,
   schlägt `TestBeispieleGelten` fehl, bis sie neu aufgenommen sind:
   `OEPNV_AUFNEHMEN=https://oepnv.net go test ./internal/api/vertrag -run Aufnehmen`.
+- **`oepnv`** (`cmd/oepnv`) fragt die API auf der Kommandozeile. Veröffentlichen: Actions, „oepnv bauen“, „Run workflow“, ein Tag
+  angeben (leer: das neueste). Der Lauf hängt sechs Dateien und ihre Prüfsummen an ein GitHub-Release, zunächst als Entwurf.
+  Danach laden Verweise wie `https://github.com/oepnvnet/server/releases/latest/download/oepnv-linux-amd64` immer die neueste.
+  `OEPNV_ADRESSE` nennt eine andere Instanz.
 - **Abschalten:** `api.aktiv = false`, ohne Neubau auch `FS__API__AKTIV=false`.
 - **Beobachten:** `fahrtenschreiber_api_abgewiesen_gesamt` und `fahrtenschreiber_http_anfrage_sekunden{route=~"GET /api/.*"}`.
 
