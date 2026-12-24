@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.15 (24.12.2026)
+
 - VM: `deploy/vm/ssh-anwenden.sh` übernimmt Einstellungen von SSH mit einem Rückweg, der von selbst greift: Gelingt danach
   keine neue Anmeldung mit sudo, gilt nach drei Minuten wieder die bisherige Datei. `sshd-oepnv.conf` verbietet die
   Anmeldung als root (#58), `docker-daemon.json` hält Container am Leben, wenn der Docker-Daemon neu startet (#60).
