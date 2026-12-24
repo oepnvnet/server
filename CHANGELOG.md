@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.0 (24.12.2026)
+
 - MCP-Server für KI-Programme unter `/mcp` und mit `oepnv mcp`: sieben Werkzeuge für dieselben Fragen wie die API, nur lesend
   und mit denselben Grenzen. `/llms.txt` zeigt KI-Programmen den Weg dorthin.
 
