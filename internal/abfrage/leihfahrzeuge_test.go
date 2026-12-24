@@ -51,7 +51,7 @@ func TestLeihPunkt(t *testing.T) {
 	if strings.Join(b.Anbieter, ",") != "mobidata-bw,nextbike,ridedott" {
 		t.Fatalf("Anbieter: %v", b.Anbieter)
 	}
-	if !strings.Contains(l.sqls[0], "geoDistance") || !strings.Contains(l.sqls[0], "argMax(vorhanden, abgerufen)") {
+	if !strings.Contains(l.sqls[0], "geoDistance") || !strings.Contains(l.sqls[0], "LIMIT 1 BY quelle, system, fahrzeug_id") {
 		t.Fatalf("SQL: %s", l.sqls[0])
 	}
 	if _, err := d.LeihPunkt(context.Background(), Leihfrage{Zeit: "2026-10-08T06:00:00Z"}); err == nil || !strings.Contains(err.Error(), "Punkt") {

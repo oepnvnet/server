@@ -986,7 +986,7 @@ func Vorgaben() Einstellungen {
 			GleiswechselAnzahl:   10,
 			GleiswechselUmkreis:  400,
 
-			LeihRueckblick:  Dauer(24 * time.Hour),
+			LeihRueckblick:  Dauer(14 * 24 * time.Hour),
 			LeihUmkreis:     300,
 			LeihArten:       []string{"Rad|Räder|bicycle,bike,nextbike,callabike,cab:,fifteen", "Roller|Roller|scooter,ridedott,voi,bolt,zeus,yimi,lime,tier,rideatom,hopp", "Auto|Autos|carsharing,stadtmobil,teilauto,flinkster,getaround,naturenergie,gruene-flotte,mikar,deer"},
 			LeihSonst:       "Leihfahrzeug|Leihfahrzeuge",

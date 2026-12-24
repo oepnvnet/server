@@ -73,10 +73,10 @@ type leihStand struct {
 	mu      sync.Mutex
 	zeit    time.Time
 	kacheln map[[2]int32][]LeihFahrzeug
+	leihFreie
 }
 
 var (
-	abfrageLeihFrei      = datenbank.Benenne("karte_leih_frei")
 	abfrageLeihStationen = datenbank.Benenne("karte_leih_stationen")
 )
 
@@ -157,32 +157,16 @@ WHERE s.da = 1 AND f.da = 1 AND f.auf = 1 AND f.n > 0 AND s.lat != 0`, clickhous
 	if err := rows.Err(); err != nil {
 		return nil, uebersetze(err)
 	}
-	// Freie Fahrzeuge der letzten editor.leih_rueckblick. Nach dem Hash zusammengefasst statt nach dem Text: Ein Anbieter
-	// vergibt für jedes Fahrzeug ständig neue Kennungen (360.000 am Tag), als Text kostete das über 600 MB.
-	freie, err := d.l.Zeilen(d.grenzen(ctx), abfrageLeihFrei, `SELECT toString(sy), toString(s.3), toFloat64(s.1), toFloat64(s.2), s.4 FROM (
-  SELECT any(system) AS sy, argMax((ifNull(lat, 0), ifNull(lon, 0), typ, if(station_id = '', 0, cityHash64(system, station_id)), vorhanden = 1 AND reserviert = 0 AND defekt = 0), abgerufen) AS s
-  FROM gbfs_fahrzeug WHERE abgerufen > toDateTime64(@ab, 3, 'UTC') GROUP BY cityHash64(system, fahrzeug_id))
-WHERE s.5 = 1 AND s.1 != 0`, clickhouse.Named("ab", d.jetzt().Add(-d.e.LeihRueckblick.D()).UTC().Format(zeitFormat)))
-	if err != nil {
-		return nil, uebersetze(err)
+	if err := d.leseFreie(ctx); err != nil {
+		return nil, err
 	}
-	defer freie.Close()
-	for freie.Next() {
-		var system, typ string
-		f := LeihFahrzeug{N: 1}
-		var station uint64
-		if err := freie.Scan(&system, &typ, &f.Lat, &f.Lon, &station); err != nil {
-			return nil, uebersetze(err)
-		}
-		if station != 0 && stationen[station] {
+	for _, x := range d.leih.freie {
+		if x.station != 0 && stationen[x.station] {
 			continue // die Station zählt es schon
 		}
-		f.Art, _ = d.leihArt(system, typ)
-		f.Anbieter = anbieterMarke(system)
+		f := LeihFahrzeug{N: 1, Lat: x.lat, Lon: x.lon, Anbieter: anbieterMarke(x.system)}
+		f.Art, _ = d.leihArt(x.system, x.typ)
 		lege(f)
-	}
-	if err := freie.Err(); err != nil {
-		return nil, uebersetze(err)
 	}
 	for _, l := range aus { // feste Reihenfolge: gleicher Bestand gibt dieselbe Antwort (ETag)
 		slices.SortFunc(l, func(a, b LeihFahrzeug) int {
