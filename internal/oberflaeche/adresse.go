@@ -38,7 +38,7 @@ func rang(k string) (int, int) {
 
 // pfade der Seiten
 var seitenPfad = map[string]string{"ueberblick": "/", "ort": "/ort/", "zug": "/zug/", "linie": "/linie/", "verbindung": "/verbindung",
-	"zahlen": "/zahlen", "zusammenhaenge": "/zusammenhaenge", "karte": "/karte", "lage": "/lage", "aufzuege": "/aufzuege", "erkunden": "/erkunden", "abfrage": "/abfrage"}
+	"zahlen": "/zahlen", "zusammenhaenge": "/zusammenhaenge", "karte": "/karte", "lage": "/lage", "aufzuege": "/aufzuege", "erkunden": "/erkunden", "abfrage": "/abfrage", "api": "/api"}
 
 // mitNamen: Seiten, deren Pfad einen Namen trägt
 var mitNamen = map[string]bool{"ort": true, "zug": true, "linie": true}

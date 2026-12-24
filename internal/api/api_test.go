@@ -1,0 +1,423 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oepnvnet/server/internal/abfrage"
+	"github.com/oepnvnet/server/internal/api/vertrag"
+	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
+	"github.com/oepnvnet/server/internal/rekonstruktion"
+)
+
+var berlin, _ = time.LoadLocation("Europe/Berlin")
+
+func z[T any](v T) *T { return &v }
+
+// testFahrplan und testZahlen antworten mit festen Werten; belegt hält eine Auswertung an, bis der Test sie freigibt.
+type testFahrplan struct {
+	imSpeicher bool
+	laeuft     bool          // die Reise rechnet noch
+	wartet     chan struct{} // hält eine Reise an, die auf ihre Rechnung wartet
+	fehler     error
+}
+
+func (f *testFahrplan) Jetzt() time.Time { return time.Date(2026, 12, 16, 12, 0, 0, 0, berlin) }
+func (f *testFahrplan) Datenstand(context.Context) (map[string]time.Time, error) {
+	return map[string]time.Time{"iris": f.Jetzt()}, nil
+}
+func (f *testFahrplan) TageImSpeicher(_, _ time.Time) bool { return f.imSpeicher }
+func (f *testFahrplan) TagAbgeschlossen(tag string) bool   { return tag < "2026-12-15" }
+func (f *testFahrplan) SucheHalte(text string, n int) ([]vertrag.Treffer, error) {
+	var aus []vertrag.Treffer
+	for i := range min(n, 7) {
+		aus = append(aus, vertrag.Treffer{Art: "halt", Name: fmt.Sprint("Köln Halt ", i), Ort: "Köln", Lat: z(50.9), Lon: z(6.9)})
+	}
+	return aus, nil
+}
+func (f *testFahrplan) SucheLinien(text string, n int) ([]vertrag.Treffer, error) {
+	return []vertrag.Treffer{{Art: "linie", Name: "RE5 · National Express", Betreiber: "National Express", Verkehrsmittel: "zug"}, {Art: "linie", Name: "RE5 · Bayerische Regiobahn", Verkehrsmittel: "zug"}}, nil
+}
+func (f *testFahrplan) SucheZuege(text string, n int) ([]rekonstruktion.Zugname, error) {
+	if text != "ICE 618" {
+		return nil, nil
+	}
+	return []rekonstruktion.Zugname{{Fakten: "ICE 42 618", Treffer: vertrag.Treffer{Art: "zug", Name: "ICE 618", Von: "München Hbf", Nach: "Hamburg-Altona", Verkehrsmittel: "zug"}}}, nil
+}
+func (f *testFahrplan) LoeseHalt(name string) (*vertrag.Halt, []string, error) {
+	if strings.Contains(name, "Hpf") {
+		return nil, nil, f.fehler
+	}
+	return &vertrag.Halt{Name: name, Ort: "Köln", Lat: z(50.9), Lon: z(6.9)}, []string{"Köln (Bayern)"}, f.fehler
+}
+func (f *testFahrplan) APIAbfahrten(_ context.Context, _ string, t time.Time, _ time.Duration, _ bool, _ string) ([]vertrag.Abfahrt, []string, error) {
+	var aus []vertrag.Abfahrt
+	for i := range 30 {
+		x := vertrag.Abfahrt{Geplant: t.Add(time.Duration(i) * time.Minute), Status: "unbekannt", Zug: "RE5", Linie: "RE5 · National Express", Verkehrsmittel: "zug", Ziel: "Koblenz Hbf", Ueber: []string{}, Fahrt: fmt.Sprint("20261216-", i)}
+		if i%2 == 0 {
+			x.Tatsaechlich, x.VerspaetungMin, x.Status, x.Gleis = z(x.Geplant.Add(3*time.Minute)), z(3), "faehrt", z("5")
+		}
+		aus = append(aus, x)
+	}
+	return aus, nil, nil
+}
+func (f *testFahrplan) APIFahrt(_ context.Context, kennung, zug, tag string) (*vertrag.Fahrt, error) {
+	if zug == "ICE 9" {
+		return nil, nil
+	}
+	t := f.Jetzt()
+	return &vertrag.Fahrt{Fahrt: "20261216-x", Tag: tag, Zug: zug, Linie: "ICE 42 · DB", Verkehrsmittel: "zug", Von: "A", Nach: "B", Echtzeit: true, Weitere: []string{},
+		Halte: []vertrag.Fahrhalt{{Name: "A", Abfahrt: &vertrag.Zeiten{Geplant: t, Tatsaechlich: &t, VerspaetungMin: z(0)}}, {Name: "B", Ankunft: &vertrag.Zeiten{Geplant: t}, HaeltNicht: true}}}, nil
+}
+func (f *testFahrplan) APIReise(_ context.Context, von, nach string, _, _ int, _ string, g rekonstruktion.APIReisegrenzen) (*vertrag.Reise, error) {
+	if nach == "Nirgendwo" {
+		return nil, rekonstruktion.UnbekannterHalt{Rolle: "Ziel", Name: nach}
+	}
+	if err := g.Darf(); err != nil {
+		return nil, err
+	}
+	g.Wartet()
+	if f.wartet != nil {
+		f.wartet <- struct{}{} // meldet: wartet jetzt
+		<-f.wartet
+	}
+	r := &vertrag.Reise{Von: von, Nach: nach, Fertig: !f.laeuft, Anteil: 0.4, Tage: []string{}, Verbindungen: []vertrag.Verbindung{}, Hinweise: []string{}}
+	if r.Fertig {
+		r.Verbindungen = append(r.Verbindungen, vertrag.Verbindung{Ab: "07:01", Zuege: []string{"RE5"}, UmstiegIn: []string{}, DauerGeplantMin: 20, DauerMeistMin: z(22), Tage: 5, PuenktlichTage: 5, Rang: 1})
+	}
+	return r, nil
+}
+
+type testZahlen struct {
+	fragen  []abfrage.Pfrage
+	belegt  chan struct{}
+	beginnt chan struct{}
+	fehler  error
+}
+
+func (t *testZahlen) Datenstand(context.Context) (string, string, error) {
+	return "2026-12-14", "2026-12-20", nil
+}
+func (t *testZahlen) Gemeinden(context.Context) ([]abfrage.Gemeinde, error) {
+	return []abfrage.Gemeinde{{Name: "Köln", Kreis: "Kreisfreie Stadt Köln", Land: "Nordrhein-Westfalen", Halte: 9}, {Name: "Frankfurt am Main", Halte: 8}, {Name: "Frankfurt (Oder)", Halte: 3}}, nil
+}
+func (t *testZahlen) Puenktlichkeit(_ context.Context, f abfrage.Pfrage) (abfrage.Pkennzahlen, []abfrage.Pkennzahlen, error) {
+	t.fragen = append(t.fragen, f)
+	if t.belegt != nil {
+		t.beginnt <- struct{}{}
+		<-t.belegt
+	}
+	g := abfrage.Pkennzahlen{Puenktlich: z(80.5), Mittel: z(2.5), Ausgefallen: z(1.0), Halte: 1000, MitEchtzeit: 700}
+	var teile []abfrage.Pkennzahlen
+	for _, w := range map[string][]string{"stunde": {"07 Uhr"}, "wochentag": {"Dienstag", "Montag"}, "bundesland": {"Berlin"}, "verkehrsmittel": {"Zug"}}[f.Aufteilung] {
+		x := g
+		x.Wert = w
+		teile = append(teile, x)
+	}
+	return g, teile, t.fehler
+}
+func (t *testZahlen) TagFest(tag string) bool { return tag < "2026-12-15" }
+func (t *testZahlen) AufzuegeAm(context.Context, string) ([]abfrage.Aufzug, error) {
+	return []abfrage.Aufzug{{ID: "1", Typ: "Aufzug", Bahnhof: "Köln Hbf", Laeuft: z(false), AusSeit: z(time.Unix(1_797_000_000, 0))}, {ID: "2", Typ: "Rolltreppe", Bahnhof: "Köln Hbf"}}, nil
+}
+func (t *testZahlen) AufzuegeStill(context.Context) ([]abfrage.Aufzug, map[string]int, error) {
+	return []abfrage.Aufzug{{ID: "1", Typ: "Aufzug", Bahnhof: "Köln Hbf", Laeuft: z(false)}}, map[string]int{"Aufzug": 10, "Rolltreppe": 5}, nil
+}
+
+func testAPI(e einstellungen.API) (*testFahrplan, *testZahlen, http.Handler) {
+	f, t := &testFahrplan{imSpeicher: true}, &testZahlen{}
+	mux := frische.NeuerMux(frische.Lebensdauern{Laufend: 5 * time.Second, Abgeschlossen: 24 * time.Hour})
+	Neu(e, "https://oepnv.example", f, t, slog.New(slog.NewTextHandler(io.Discard, nil))).Routen(mux)
+	return f, t, mux
+}
+
+func frage(h http.Handler, pfad string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", pfad, nil))
+	return w
+}
+
+// gegenSchema prüft einen JSON-Wert gegen ein Schema der OpenAPI-Datei, so weit sie JSON Schema nutzt.
+func gegenSchema(t *testing.T, wo string, wert any, schema, alle map[string]any) {
+	t.Helper()
+	if r, ok := schema["$ref"].(string); ok {
+		schema = alle[strings.TrimPrefix(r, "#/components/schemas/")].(map[string]any)
+	}
+	if viele, ok := schema["anyOf"].([]any); ok { // Verweis oder null
+		if wert != nil {
+			gegenSchema(t, wo, wert, viele[0].(map[string]any), alle)
+		}
+		return
+	}
+	typen := []any{schema["type"]}
+	if l, ok := schema["type"].([]any); ok {
+		typen = l
+	}
+	hat := map[bool]string{}
+	switch w := wert.(type) {
+	case nil:
+		hat[true] = "null"
+	case string:
+		hat[true] = "string"
+		if en, ok := schema["enum"].([]any); ok && !enthaelt(en, w) {
+			t.Errorf("%s: %q steht nicht in %v", wo, w, en)
+		}
+		if schema["format"] == "date-time" {
+			if _, err := time.Parse(time.RFC3339, w); err != nil || strings.Contains(w, ".") || strings.HasSuffix(w, "Z") {
+				t.Errorf("%s: %q ist keine Zeit mit Abstand zu UTC und ganzen Sekunden", wo, w)
+			}
+		}
+	case bool:
+		hat[true] = "boolean"
+	case float64:
+		if hat[true] = "number"; w == float64(int64(w)) && enthaelt(typen, "integer") {
+			hat[true] = "integer"
+		}
+	case []any:
+		hat[true] = "array"
+		for i, x := range w {
+			gegenSchema(t, fmt.Sprintf("%s[%d]", wo, i), x, schema["items"].(map[string]any), alle)
+		}
+	case map[string]any:
+		hat[true] = "object"
+		felder, _ := schema["properties"].(map[string]any)
+		for k, x := range w {
+			if felder[k] == nil {
+				t.Errorf("%s: Feld %q steht nicht in der Beschreibung", wo, k)
+				continue
+			}
+			gegenSchema(t, wo+"."+k, x, felder[k].(map[string]any), alle)
+		}
+		for _, k := range schema["required"].([]any) {
+			if _, da := w[k.(string)]; !da {
+				t.Errorf("%s: Feld %q fehlt", wo, k)
+			}
+		}
+	}
+	if !enthaelt(typen, hat[true]) {
+		t.Errorf("%s: %s statt %v", wo, hat[true], typen)
+	}
+}
+
+func enthaelt(l []any, w any) bool {
+	for _, x := range l {
+		if x == w {
+			return true
+		}
+	}
+	return false
+}
+
+// Jeder Endpunkt antwortet so, wie die ausgelieferte OpenAPI-Datei es beschreibt: bei Erfolg, bei Fehlern und ohne Echtzeit.
+func TestAntwortenPassenZurBeschreibung(t *testing.T) {
+	e := testGrenzen()
+	e.JeMinute, e.TeuerJeMinute, e.ReisenJeStunde = 1000, 1000, 1000
+	f, _, h := testAPI(e)
+	var d struct {
+		Paths map[string]map[string]struct {
+			Responses map[string]struct {
+				Content map[string]struct{ Schema map[string]any }
+			}
+		}
+		Components struct{ Schemas map[string]any }
+	}
+	w := frage(h, "/api/v1/openapi.json")
+	if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	pruefe := func(pfad string, status int) {
+		t.Helper()
+		w := frage(h, pfad)
+		if w.Code != status || w.Header().Get("Access-Control-Allow-Origin") != "*" {
+			t.Errorf("%s: Status %d statt %d, CORS %q: %s", pfad, w.Code, status, w.Header().Get("Access-Control-Allow-Origin"), w.Body)
+			return
+		}
+		var wert any
+		if err := json.Unmarshal(w.Body.Bytes(), &wert); err != nil {
+			t.Fatalf("%s: %v", pfad, err)
+		}
+		ohne, _, _ := strings.Cut(pfad, "?")
+		gegenSchema(t, pfad, wert, d.Paths[ohne]["get"].Responses[fmt.Sprint(status)].Content["application/json"].Schema, d.Components.Schemas)
+	}
+	for _, x := range vertrag.Endpunkte {
+		pruefe(x.BeispielPfad(), 200)
+		pruefe(x.Pfad()+"?gibtsnicht=1", 400)
+	}
+	for _, p := range []string{"/suche?text=ICE%20618&art=zug", "/puenktlichkeit?zug=ICE%20618&je=stunde", "/puenktlichkeit?ort=K%C3%B6ln&halt=K%C3%B6ln%20Hbf&linie=re5&je=wochentag", "/aufzuege"} {
+		pruefe("/api/v1"+p, 200)
+	}
+	for _, p := range []string{"/abfahrten?halt=K%C3%B6ln%20Hpf", "/puenktlichkeit?ort=Frankfurt", "/puenktlichkeit?zug=ICE%201", "/puenktlichkeit?bis=2026-10-01", "/fahrt?zug=ICE%209", "/reise?von=A&nach=Nirgendwo"} {
+		pruefe("/api/v1"+p, 404)
+	}
+	for _, p := range []string{"/puenktlichkeit?linie=RE5", "/puenktlichkeit?von=2026-01-01&bis=2026-12-15", "/puenktlichkeit?von=2026-12-15&bis=2026-12-14", "/fahrt", "/reise?von=A&nach=B&ab_stunde=9&bis_stunde=8"} {
+		pruefe("/api/v1"+p, 400)
+	}
+	f.laeuft = true
+	pruefe("/api/v1/reise?von=A&nach=C", 202)
+	f.fehler = rekonstruktion.ErrNichtBereit
+	pruefe("/api/v1/abfahrten?halt=Bonn", 503)
+}
+
+// Ein Tippfehler und eine mehrdeutige Angabe nennen, was gemeint sein kann.
+func TestFehlerHelfen(t *testing.T) {
+	e := testGrenzen()
+	e.JeMinute, e.TeuerJeMinute = 100, 100
+	_, _, h := testAPI(e)
+	for pfad, teile := range map[string][]string{
+		"/api/v1/abfahrten?halt=K%C3%B6ln%20Hpf": {"Köln Hpf", "Meintest du „Köln Halt 0“", "/suche?text="},
+		"/api/v1/puenktlichkeit?ort=Frankfurt":   {"Frankfurt am Main", "Frankfurt (Oder)"},
+		"/api/v1/puenktlichkeit?linie=RE5":       {"2-mal", "National Express", "Bayerische Regiobahn"},
+		"/api/v1/abfahrtn":                       {"/api/v1/abfahrten", "https://oepnv.example/api"},
+	} {
+		w := frage(h, pfad)
+		for _, teil := range teile {
+			if !strings.Contains(w.Body.String(), teil) {
+				t.Errorf("%s: ohne %q: %s", pfad, teil, w.Body)
+			}
+		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/suche", nil))
+	if w.Code != 405 || w.Header().Get("Allow") == "" || !strings.Contains(w.Body.String(), "nur GET") {
+		t.Errorf("POST: %d %s", w.Code, w.Body)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("OPTIONS", "/api/v1/suche", nil))
+	if w.Code != 204 || w.Header().Get("Access-Control-Allow-Methods") == "" {
+		t.Errorf("Anfrage vorab: %d %v", w.Code, w.Header())
+	}
+}
+
+// Seiten einer Liste schließen lückenlos aneinander an, und die nächste gilt ab demselben Zeitpunkt, nicht ab dem neuen Jetzt.
+func TestBlaettern(t *testing.T) {
+	e := testGrenzen()
+	e.JeMinute = 100
+	_, _, h := testAPI(e)
+	pfad, gesehen, seiten := "/api/v1/abfahrten?halt=K%C3%B6ln%20Hbf&anzahl=12", []string{}, 0
+	for pfad != "" {
+		var a vertrag.Abfahrten
+		w := frage(h, pfad)
+		if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil || w.Code != 200 {
+			t.Fatalf("%s: %d %v", pfad, w.Code, err)
+		}
+		for _, x := range a.Abfahrten {
+			gesehen = append(gesehen, x.Fahrt)
+		}
+		seiten++
+		if pfad = ""; a.Weiter != nil {
+			pfad = *a.Weiter
+			if u, _ := url.Parse(pfad); u.Query().Get("zeit") != "2026-12-16T12:00:00+01:00" {
+				t.Fatalf("weiter ohne festen Zeitpunkt: %s", pfad)
+			}
+		}
+	}
+	if seiten != 3 || len(gesehen) != 30 || gesehen[29] != "20261216-29" || gesehen[12] != "20261216-12" {
+		t.Errorf("%d Seiten, %d Einträge: %v", seiten, len(gesehen), gesehen)
+	}
+}
+
+// Über der Grenze kommt 429 mit Retry-After. Eine Antwort aus dem Zwischenspeicher zählt nicht als teuer.
+func TestGrenzeJeBesucher(t *testing.T) {
+	_, zahlen, h := testAPI(testGrenzen()) // 6 je Minute, davon 2 teuer
+	a, b := "/api/v1/puenktlichkeit?ort=K%C3%B6ln", "/api/v1/puenktlichkeit?halt=K%C3%B6ln%20Hbf"
+	for i, p := range []string{a, a, b, a} {
+		if w := frage(h, p); w.Code != 200 {
+			t.Fatalf("Frage %d: %d %s", i+1, w.Code, w.Body)
+		}
+	}
+	if len(zahlen.fragen) != 2 {
+		t.Errorf("%d Abfragen, erwartet 2 (Zwischenspeicher)", len(zahlen.fragen))
+	}
+	w := frage(h, "/api/v1/puenktlichkeit?linie=RE5%20%C2%B7%20National%20Express")
+	var f vertrag.Fehler
+	json.Unmarshal(w.Body.Bytes(), &f)
+	if w.Code != 429 || w.Header().Get("Retry-After") != "30" || f.Art != "zu_viele" || !strings.Contains(f.Hilfe, "30 Sekunden") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("dritte teure Frage: %d %v %s", w.Code, w.Header(), w.Body)
+	}
+	frage(h, "/api/v1/suche?text=x")
+	if w := frage(h, "/api/v1/suche?text=y"); w.Code != 429 {
+		t.Errorf("siebte Frage: %d", w.Code)
+	}
+}
+
+// Rechnet schon eine teure Frage, wartet die nächste höchstens api.warten und bekommt dann 429, auch von anderen Besuchern.
+func TestPlaetzeFuerAlle(t *testing.T) {
+	e := testGrenzen()
+	e.Gleichzeitig, e.Warten = 2, einstellungen.Dauer(20*time.Millisecond)
+	_, zahlen, h := testAPI(e)
+	zahlen.belegt, zahlen.beginnt = make(chan struct{}), make(chan struct{}, 1)
+	fertig := make(chan int)
+	go func() { fertig <- frage(h, "/api/v1/puenktlichkeit?ort=K%C3%B6ln").Code }()
+	<-zahlen.beginnt
+	r := httptest.NewRequest("GET", "/api/v1/puenktlichkeit?halt=K%C3%B6ln%20Hbf", nil)
+	r.Header.Set("X-Forwarded-For", "203.0.113.9")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 429 || w.Header().Get("Retry-After") == "" {
+		t.Errorf("zweite teure Frage zugleich: %d %s", w.Code, w.Body)
+	}
+	if w := frage(h, "/api/v1/suche?text=x"); w.Code != 200 {
+		t.Errorf("eine leichte Frage geht nebenher: %d", w.Code)
+	}
+	close(zahlen.belegt)
+	if s := <-fertig; s != 200 {
+		t.Errorf("erste Frage: %d", s)
+	}
+}
+
+// Eine Reise, die auf ihre Rechnung wartet, belegt keinen Platz: Andere Fragen kommen dran.
+func TestReiseWartetOhnePlatz(t *testing.T) {
+	f, _, h := testAPI(testGrenzen()) // ein Platz für alle
+	f.wartet = make(chan struct{})
+	fertig := make(chan int)
+	go func() { fertig <- frage(h, "/api/v1/reise?von=A&nach=B").Code }()
+	<-f.wartet
+	if w := frage(h, "/api/v1/suche?text=x"); w.Code != 200 {
+		t.Errorf("Suche neben der wartenden Reise: %d %s", w.Code, w.Body)
+	}
+	f.wartet <- struct{}{}
+	if s := <-fertig; s != 200 {
+		t.Errorf("Reise: %d", s)
+	}
+}
+
+// Abgeschlossene Zeiträume darf ein Zwischenspeicher lange halten, laufende kurz, eine laufende Rechnung nie.
+func TestKoepfe(t *testing.T) {
+	e := testGrenzen()
+	e.JeMinute, e.TeuerJeMinute, e.ReisenJeStunde = 100, 100, 100
+	f, _, h := testAPI(e)
+	f.laeuft = true
+	for pfad, soll := range map[string]string{
+		"/api/v1/puenktlichkeit?bis=2026-12-14":          "public, max-age=86400",
+		"/api/v1/puenktlichkeit?bis=heute":               "public, max-age=1",
+		"/api/v1/abfahrten?halt=x&zeit=2026-12-14T08:00": "public, max-age=86400",
+		"/api/v1/reise?von=A&nach=B":                     "no-store",
+	} {
+		if w := frage(h, pfad); !strings.HasPrefix(w.Header().Get("Cache-Control"), soll) {
+			t.Errorf("%s: %q, erwartet %q", pfad, w.Header().Get("Cache-Control"), soll)
+		}
+	}
+	if w := frage(h, "/api/v1/reise?von=A&nach=B"); w.Header().Get("Retry-After") != "2" {
+		t.Errorf("laufende Reise ohne Retry-After: %v", w.Header())
+	}
+}
+
+// Ein unerwarteter Fehler verrät nichts über das Innere.
+func TestInternerFehler(t *testing.T) {
+	_, zahlen, h := testAPI(testGrenzen())
+	zahlen.fehler = errors.New("dial tcp 10.0.0.5:9000")
+	if w := frage(h, "/api/v1/puenktlichkeit"); w.Code != 500 || strings.Contains(w.Body.String(), "10.0.0.5") || !strings.Contains(w.Body.String(), `"art":"intern"`) {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}

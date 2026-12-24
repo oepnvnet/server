@@ -224,8 +224,12 @@ func (n *Netz) sucheHalt(text string) (int32, []int32, bool) {
 			best, bestWert = int32(i), wert
 		}
 	}
-	if best < 0 || staedte[strings.Join(n.gemeindeWoerter(best), " ")].halt != best {
-		return best, nil, best >= 0
+	if best < 0 {
+		return best, nil, false
+	}
+	// ohne Gemeinden steht kein Halt in staedte, auch nicht der mit der Nummer 0
+	if x, ok := staedte[strings.Join(n.gemeindeWoerter(best), " ")]; !ok || x.halt != best {
+		return best, nil, true
 	}
 	// Nach einer Stadt gefragt, und mehrere heißen so: die mit den meisten Fahrten zuerst. Zehnmal so viele Fahrten sind gut
 	// anderthalb Punkte, ein genauerer Name geht weiter vor

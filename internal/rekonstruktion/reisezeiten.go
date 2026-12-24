@@ -310,16 +310,23 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 		}
 		offen = append(offen, i)
 	}
-	rechne := func(i int) error {
-		d := tage[i]
+	if len(offen) > 0 && nachrangAus(ctx) == nil {
+		defer a.vorfahrt.seite()() // Rechnungen der API machen Platz
+	}
+	rechneTag := func(ctx context.Context, i int) ([]ReiseFahrt, error) {
 		reiseTageWartend.Add(1)
-		frei, err := belege(tagCtx, a.plaetze.tage)
+		frei, err := belege(ctx, a.plaetze.tage)
 		reiseTageWartend.Add(-1)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer frei()
-		f, err := a.reisezeitenTag(tagCtx, p, n, r, d, zugang, abgang, direkt, minuten, func(s ReiseSchritt) { sage(d.String(), s.Text, i, s) })
+		d := tage[i]
+		return a.reisezeitenTag(ctx, p, n, r, d, zugang, abgang, direkt, minuten, func(s ReiseSchritt) { sage(d.String(), s.Text, i, s) })
+	}
+	rechne := func(i int) error {
+		d := tage[i]
+		f, err := a.vorfahrt.mitNachrang(tagCtx, func(ctx context.Context) ([]ReiseFahrt, error) { return rechneTag(ctx, i) })
 		if err != nil {
 			return err
 		}

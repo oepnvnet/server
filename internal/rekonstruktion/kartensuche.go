@@ -65,11 +65,11 @@ func (a *Auskunft) Kartensuche(ctx context.Context, text string) (*KartenTreffer
 	if len(q) == 0 || len(text) > 200 || len([]rune(strings.Join(q, ""))) < 2 {
 		return aus, nil
 	}
-	a.sucheKartenHalte(p, n, q, aus)
+	a.sucheKartenHalte(p, n, q, aus, a.e.KarteSucheAnzahl)
 	return aus, a.sucheKartenLinien(ctx, p, q, aus)
 }
 
-func (a *Auskunft) sucheKartenHalte(p *Fahrplan, n *Netz, q []string, aus *KartenTreffer) {
+func (a *Auskunft) sucheKartenHalte(p *Fahrplan, n *Netz, q []string, aus *KartenTreffer, anzahl int) {
 	type treffer struct {
 		h    int32
 		wert float64
@@ -110,7 +110,7 @@ func (a *Auskunft) sucheKartenHalte(p *Fahrplan, n *Netz, q []string, aus *Karte
 	slices.SortFunc(alle, func(x, y treffer) int { return cmp.Or(cmp.Compare(y.wert, x.wert), cmp.Compare(x.h, y.h)) })
 	gesehen := map[[2]string]bool{} // gleicher Name im selben Ort: die Seiten einer Straße
 	for _, t := range alle {
-		if len(aus.Halte) >= a.e.KarteSucheAnzahl {
+		if len(aus.Halte) >= anzahl {
 			return
 		}
 		h := p.Halte[t.h]
@@ -123,8 +123,31 @@ func (a *Auskunft) sucheKartenHalte(p *Fahrplan, n *Netz, q []string, aus *Karte
 	}
 }
 
+// linienWert wertet eine Linie gegen die Wörter einer Suche: 10 für den ganzen Namen, 0 ohne Treffer. Betreiber und Gattung
+// grenzen nur ein.
+func (a *Auskunft) linienWert(l Linie, q []string) float64 {
+	name := woerter(l.Name)
+	ganz := strings.Join(name, "")
+	if ganz == strings.Join(q, "") { // „RE 5“ wie „RE5“
+		return 10
+	}
+	mehr := append(append(woerter(a.art(l)), woerter(l.Betreiber)...), ganz)
+	wert, imNamen := 0.0, false
+	for _, w := range q {
+		x := wortTreffer(name, w, 5, 2)
+		imNamen = imNamen || x > 0
+		if x = max(x, wortTreffer(mehr, w, 1, 0.5)); x == 0 {
+			return 0
+		}
+		wert += x
+	}
+	if !imNamen {
+		return 0
+	}
+	return wert
+}
+
 func (a *Auskunft) sucheKartenLinien(ctx context.Context, p *Fahrplan, q []string, aus *KartenTreffer) error {
-	kompakt := strings.Join(q, "")
 	type treffer struct {
 		linie     Linie
 		wert      float64
@@ -139,27 +162,7 @@ func (a *Auskunft) sucheKartenLinien(ctx context.Context, p *Fahrplan, q []strin
 		if je[k] != nil {
 			continue
 		}
-		name := woerter(l.Name)
-		ganz := strings.Join(name, "")
-		wert := 0.0
-		if ganz == kompakt { // „RE 5“ wie „RE5“
-			wert = 10
-		} else {
-			mehr := append(append(woerter(a.art(l)), woerter(l.Betreiber)...), ganz)
-			imNamen := false
-			for _, w := range q {
-				x := wortTreffer(name, w, 5, 2)
-				imNamen = imNamen || x > 0
-				if x = max(x, wortTreffer(mehr, w, 1, 0.5)); x == 0 {
-					wert = 0
-					break
-				}
-				wert += x
-			}
-			if !imNamen { // Betreiber und Gattung grenzen nur ein
-				continue
-			}
-		}
+		wert := a.linienWert(l, q)
 		if wert > 0 {
 			je[k] = &treffer{linie: l, wert: wert, rahmen: [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}}
 		}

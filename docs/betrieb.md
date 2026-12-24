@@ -234,6 +234,7 @@ Dazu die Werte des ClickHouse-Zugriffs (unten) und die Go-Laufzeit (`go_*`).
 | `daten_stand_sekunden` | quelle | Zeit des jüngsten verarbeiteten Datensatzes je Quelle, wie ClickHouse ihn kennt (`verarbeitung_stand.letzte_zeit`); die Auskunft liest ihn alle `auskunft.datenstand_takt` (Vorgabe 1 Minute, 0 schaltet ab), nie je Anfrage |
 | `fahrzeug_stand_sekunden` | | Histogramm: Rechenzeit eines Stands der Fahrzeugkarte (alle fahrenden Fahrzeuge in Deutschland) |
 | `fahrzeuge_im_stand` | | Fahrzeuge im zuletzt gerechneten Stand der Fahrzeugkarte |
+| `api_abgewiesen_gesamt` | grund (besucher, platz, reise) | Fragen an die öffentliche API, mit 429 abgewiesen: Grenze des Besuchers, kein freier Platz, schon `api.reisen_gleichzeitig` Reisen |
 | `sperre_abgewiesen_total` | land | von der Länder-Sperre abgewiesene Anfragen |
 | `sperre_netze` | land, familie | Netze je gesperrtem Land |
 
@@ -920,6 +921,58 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   passt nicht“. Die Gattungen aus IRIS und die Typen aus der Streckendatei sind so alt wie die Datei, wie bei einer
   Auskunft, die seit dem Laden der Version läuft. Von Hand erneuern: Datei löschen und die Auskunft neu starten.
 
+## Öffentliche API
+
+`/api/v1` beantwortet Fragen von Programmen, ohne Anmeldung und ohne Schlüssel. Die Beschreibung steht an einer Stelle,
+`internal/api/vertrag`: Endpunkte, Parameter und Antworten. Daraus entstehen die Prüfung der Parameter, die OpenAPI-Datei
+`/api/v1/openapi.json` und alle weiteren Zugänge; `TestAntwortenPassenZurBeschreibung` prüft jede Antwort gegen diese Datei.
+Die Seite `/api` der Oberfläche erklärt sie Besuchern.
+
+| Adresse | Frage | Kosten |
+|---|---|---|
+| `/api/v1/suche?text=` | Halte, Orte, Linien, Züge | Arbeitsspeicher; Orte einmal am Tag aus der Datenbank |
+| `/api/v1/abfahrten?halt=&zeit=` | Abfahrten und Ankünfte, jetzt oder früher | Arbeitsspeicher; ein Tag, der dort fehlt, zählt als teuer |
+| `/api/v1/puenktlichkeit?ort=&halt=&linie=&zug=&von=&bis=&je=` | Pünktlichkeit, auch je Stunde, Wochentag, Tag | teuer (eine Abfrage) |
+| `/api/v1/fahrt?zug=&tag=` | eine Fahrt mit allen Halten | wie Abfahrten |
+| `/api/v1/reise?von=&nach=` | wie verlässlich eine Reise ist | eigene Rechnung, Status 202, solange sie läuft |
+| `/api/v1/aufzuege?halt=` | Aufzüge und Rolltreppen | teuer |
+| `/api/v1/daten` | Zeitraum, Quellen, Lizenzen, Namensnennung | teuer |
+
+- **Stabil:** Felder kommen dazu, keines fällt weg oder ändert seinen Sinn. Alles andere wäre `/api/v2`. Die übrigen Adressen
+  (`/karte/…`, `/erkunden/…`) gehören der Oberfläche und ändern sich ohne Ankündigung.
+- **Fehler** haben immer dieselbe Form: `fehler` (was nicht stimmt), `hilfe` (was hilft, oft mit Vorschlägen), `art`, `parameter`.
+- **Grenzen je Besucher** (`[api]`): `je_minute` 60 Fragen, davon `teuer_je_minute` 20 teure, `reisen_je_stunde` 20 neue Reisen.
+  Danach 429 mit `Retry-After`. Antworten aus dem Zwischenspeicher der API zählen nicht als teuer. Der Besucher ist die erste
+  Adresse in `api.ip_kopf` (`X-Forwarded-For`), bei IPv6 sein Netz /64. Gespeichert wird sie nirgends: Im Arbeitsspeicher
+  steht ein Kurzzeichen aus Adresse und einem Zufallswert, der mit dem Neustart wechselt.
+- **Grenzen für alle zusammen** schützen die Seite, auch wenn viele Adressen zugleich fragen: `gleichzeitig` 2 leichte
+  Fragen und `teuer_gleichzeitig` 1 teure, höchstens `kerne` 2 Kerne in ClickHouse. Von den vier Plätzen der Datenbank (`editor.gleichzeitig`)
+  belegt die API so höchstens einen. Ein Platz ruht nach einer Antwort so lange, wie sie gerechnet hat. Wer `warten` (3 s) lang keinen Platz bekommt, erhält 429.
+- **Reisen** der API rechnen einzeln (`reisen_gleichzeitig`) und nur, solange auf der Seite keine Reise rechnet. Beginnt dort
+  eine, bricht der laufende Tag der API sofort ab und beginnt danach neu. Nach jedem Tag ruhen sie so lange, wie er gerechnet hat. Sie zählen nicht gegen `auskunft.reise_zeiten_auftraege`
+  und kommen nicht in das nächtliche Ergänzen. Adressen mit Straße löst die API nicht auf, denn die Adresssuche (Photon) gehört
+  einem Dritten.
+- **Quellen und Lizenzen** nennt `internal/api/quellen.go`. Eine neue Quelle, aus der Antworten entstehen, gehört dorthin.
+- **Beispiele** in der Beschreibung sind echte Antworten aus `internal/api/vertrag/beispiele`. Hat eine Antwort ein neues Feld,
+  schlägt `TestBeispieleGelten` fehl, bis sie neu aufgenommen sind:
+  `OEPNV_AUFNEHMEN=https://oepnv.net go test ./internal/api/vertrag -run Aufnehmen`.
+- **Abschalten:** `api.aktiv = false`, ohne Neubau auch `FS__API__AKTIV=false`.
+- **Beobachten:** `fahrtenschreiber_api_abgewiesen_gesamt` und `fahrtenschreiber_http_anfrage_sekunden{route=~"GET /api/.*"}`.
+
+Lasttest vom 24.12.2026, lokal mit den Daten der laufenden Seite (17. bis 23.12.) und den Grenzen der VM (5 GiB, 2 Kerne):
+Besucher der Seite allein und neben Programmen, die mit 64 Fragen zugleich aus 200 Adressen fragen, ohne auf `Retry-After` zu
+hören. Mittlere Antwortzeit der Seite, dahinter der Wert, unter dem 95 % liegen:
+
+| Seite | allein | neben der API | neben der API, Grenzen aus |
+|---|---|---|---|
+| Abfahrtstafel | 0,10 s (0,47) | 0,14 s (0,34) | 0,43 s (0,21) |
+| Karte | 0,02 s (0,10) | 0,04 s (0,13) | 0,06 s (0,05) |
+| Ort auswerten | 0,09 s (0,22) | 0,14 s (0,31) | 1,24 s (0,20) |
+| Reise, Tage im Speicher, neben 16 Reisen der API | 0,18 s | 0,24 s | nicht gemessen |
+
+Keine Anfrage der Seite schlug fehl, der Speicher blieb bei höchstens 3,8 GiB. In der letzten Spalte steht in Klammern der
+Mittelwert ohne API aus demselben Lauf, denn der Rechner war dabei stärker belegt.
+
 ## Zwischenspeicher und Köpfe
 
 Seit Version 0.3.21 setzt eine gemeinsame Schicht (`internal/frische`) für jede Antwort der Auskunft
@@ -935,12 +988,14 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 | nach Tag | wie „laufend“, über abgeschlossene Tage wie „abgeschlossen“ | `/karte/tafel` (Fenster vor gestern), `/reise/einzeln` (Vortag bis Ende von `max_reisedauer` vor gestern), `/karte/lage`, `/karte/halt`, `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), `/karte/anschluesse` (`bis` vor gestern), `/karte/fahrzeuge/…` und `/karte/fahrzeug` (mit `zeit` vor gestern; der laufende Stand gilt genau bis zum nächsten: `max-age` bis dahin, `stale-while-revalidate` höchstens 5 s), `/karte/prognosen`, `/muster/zahlen`, `/muster/zusammenhang` (`tag` abgeschlossen bzw. fest), `/vorschau.png`, `/teilen/{z}/vorschau.png` (Zeitraum vor heute) |
 | laufend | `public, max-age=5, stale-while-revalidate=30` (`auskunft.cache_laufend`, `cache_laufend_veraltet`) | `/start/zahlen`, `/start/live`, `/karte/konfig`, `/karte/warnungen` |
 | Minute | `public, max-age=60, stale-while-revalidate=60` | `/erkunden/…`, `/muster/…` (POST), `/editor/…`, `/muster/nutzung`, `/muster/anlagen/uebersicht`, `/muster/anlagen/meldungen` |
-| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/reise/zeiten` (Ergebnis bis gestern), `/muster/zusammenhaenge`, `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
+| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/api/v1/openapi.json`, `/reise/zeiten` (Ergebnis bis gestern), `/muster/zusammenhaenge`, `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
 | Datei | `public, max-age=31536000, immutable` | `/assets/…` (Hash im Namen) |
 | Seite | `no-cache` (jedes Mal fragen, unverändert 304) | `/`, `/ort/…`, `/verbindung`, `/zahlen`, Dateien der obersten Ebene, Weiterleitungen alter Adressen |
 | privat | `private, no-store` | `POST /statistik/ereignis` |
-| nie | `no-store` | `/reise/zeiten?fortschritt=1` (Abschnitte), `/bereit`, `/health`, `/metrics`, `/reise`, `/debug/…`, `/fakten/neu`, unbekannte Adressen |
+| nie | `no-store` | `/reise/zeiten?fortschritt=1` (Abschnitte), `/api/v1/reise`, solange sie rechnet, `/bereit`, `/health`, `/metrics`, `/reise`, `/debug/…`, `/fakten/neu`, unbekannte Adressen |
 
+- `/api/v1/…`: über abgeschlossene Tage wie „abgeschlossen“, sonst genau so lange, wie die Antwort im Zwischenspeicher der
+  API noch gilt (15 s bis 30 min).
 - ETag abgeschlossener Tage ohne Rechnung: Tafel, Reise und Karte über abgeschlossene Tage bilden ihren ETag aus
   Fassung des Programms, Fahrplan und Stand der Tagesdateien (`tag_dateien_stand`, Echtzeitplan, Raster) und der
   Anfrage. Kennt der Browser oder der Proxy diesen Stand, antwortet die Auskunft 304, bevor sie etwas rechnet. Andere

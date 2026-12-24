@@ -61,6 +61,7 @@ Tests mit weiteren Voraussetzungen (Netz, große Dateien) nennen ihre Umgebungsv
 | `internal/rekonstruktion` | Reisen rekonstruieren |
 | `internal/oberflaeche` | liefert die gebaute Oberfläche aus [oepnvnet/frontend](https://github.com/oepnvnet/frontend) aus |
 | `internal/abfrage` | Schnittstellen für Erkunden, Abfrage-Editor, Muster und Teilen |
+| `internal/api`, `internal/api/vertrag` | öffentliche API unter `/api/v1`: Antworten und Grenzen; Beschreibung der Endpunkte |
 | `deploy` | Docker, Compose, Beispielkonfiguration, Wächter |
 | `docs` | Betrieb, Entscheidungen, Entwürfe, Recherche |
 

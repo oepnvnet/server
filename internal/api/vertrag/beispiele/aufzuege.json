@@ -1,0 +1,13 @@
+{
+  "stand": "2026-12-22T17:01:56+01:00",
+  "halt": {
+    "name": "Köln Hbf",
+    "ort": "Köln",
+    "lat": 50.94303,
+    "lon": 6.95873
+  },
+  "gesamt": 0,
+  "ausser_betrieb": 0,
+  "anlagen": [],
+  "weiter": null
+}

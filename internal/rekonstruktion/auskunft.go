@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/frische"
 	"github.com/oepnvnet/server/internal/gattung"
@@ -70,6 +72,9 @@ type Auskunft struct {
 	plaetze      rechenplaetze  // begrenzt, wie viele Reisen zugleich rechnen
 	auftraege    reiseAuftraege // laufende und kürzlich fertige Rechnungen der Reisezeiten
 	prognose     prognoseSpeicher
+
+	vorfahrt vorfahrt               // Reisen der Seite vor denen der API
+	sammler  []prometheus.Collector // weitere Werte unter /metrics (MitMetriken)
 
 	oberflaeche *oberflaeche.Oberflaeche // Seiten und Dateien der Oberfläche (MitOberflaeche)
 	nutzung     *nutzung.Zaehler         // zählt die Nutzung der öffentlichen Seiten (MitNutzung), nil: aus
@@ -391,7 +396,9 @@ type tagLadung struct {
 func (a *Auskunft) tag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, error) {
 	a.mu.Lock()
 	if z := a.tage[d]; z != nil && a.p == p {
-		a.genutzt[d] = time.Now()
+		if nachrangAus(ctx) == nil { // Fragen der API halten keinen Tag im Speicher
+			a.genutzt[d] = time.Now()
+		}
 		a.mu.Unlock()
 		speicherTage.Zugriff(true)
 		return z, nil
@@ -423,7 +430,7 @@ func (a *Auskunft) ladeTag(basis context.Context, l *tagLadung, d Datum) {
 		delete(a.ladungen, d)
 	}
 	if err == nil && a.p == l.p { // sonst Fahrplan inzwischen gewechselt: nur für die wartenden Anfragen
-		a.tage[d], a.genutzt[d] = z, time.Now()
+		a.tage[d], a.genutzt[d] = z, genutztBeimLaden(basis)
 		a.verdraenge(d)
 	}
 	a.mu.Unlock()
@@ -640,6 +647,7 @@ func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.
 	if len(abgang) == 0 {
 		return nil, EingabeFehler{fmt.Errorf("Im Umkreis von %d m um das Ziel „%s“ hält nichts. Such dir einen Ort in der Nähe eines Halts.", a.e.ZugangRadius, ziel.Name)}
 	}
+	defer a.vorfahrt.seite()() // Rechnungen der API machen Platz
 	frei, err := belege(ctx, a.plaetze.einzeln)
 	if err != nil {
 		return nil, err

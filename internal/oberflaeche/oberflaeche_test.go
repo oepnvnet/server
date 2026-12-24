@@ -68,7 +68,7 @@ func TestSeiten(t *testing.T) {
 	e.SeoBeschreibung, e.QuellcodeURL = `Pünktlich "immer"`, "https://git.example.org/fork?a=1&b=2"
 	mux, _ := testOberflaeche(t, e)
 	var erste, ersteOhne string
-	for _, pfad := range []string{"/", "/ort/K%C3%B6ln%20Hbf", "/zug/S19%2032005", "/linie/RE4%20%C2%B7%20DB%20Regio%20NRW", "/verbindung?von=Kiel&nach=Ulm", "/zahlen", "/zusammenhaenge", "/karte", "/lage?zeit=08:30", "/aufzuege", "/erkunden", "/abfrage"} {
+	for _, pfad := range []string{"/", "/ort/K%C3%B6ln%20Hbf", "/zug/S19%2032005", "/linie/RE4%20%C2%B7%20DB%20Regio%20NRW", "/verbindung?von=Kiel&nach=Ulm", "/zahlen", "/zusammenhaenge", "/karte", "/lage?zeit=08:30", "/aufzuege", "/erkunden", "/abfrage", "/api"} {
 		w := hole(mux, pfad)
 		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || w.Header().Get("Cache-Control") != "no-cache" {
 			t.Fatalf("%s: %d %v", pfad, w.Code, w.Header())
@@ -259,6 +259,7 @@ func TestMetaJeSeite(t *testing.T) {
 		{"/zahlen?tag=2026-02-30", "Zahlen", "", "https://oepnv.example/zahlen", ""},
 		{"/zug/S19%2032005?tag=2026-12-16", "S19 32005: Pünktlichkeit an jedem Halt", "Wie pünktlich S19 32005 in den letzten vier Wochen", "https://oepnv.example/zug/S19%2032005", "https://oepnv.example/vorschau.png"},
 		{"/linie/RE4%20%C2%B7%20DB%20Regio%20NRW", "Linie RE4 (DB Regio NRW): Pünktlichkeit an jedem Halt", "Wie pünktlich die Linie RE4", "https://oepnv.example/linie/RE4%20%C2%B7%20DB%20Regio%20NRW", ""},
+		{"/api?x=1", "API: Daten zu Bus und Bahn", "Ohne Anmeldung", "https://oepnv.example/api", ""},
 		{"/aufzuege?x=1", "Aufzüge und Rolltreppen", "gerade außer Betrieb", "https://oepnv.example/aufzuege", ""},
 		{"/zusammenhaenge?spiel=bus", "Zusammenhänge: Regen, Heimspiele", "von 100 Bussen und Bahnen bei Regen", "https://oepnv.example/zusammenhaenge", ""},
 		{"/karte?x=1", "Karte von Bus und Bahn", "auf einer Karte", "https://oepnv.example/karte", ""},

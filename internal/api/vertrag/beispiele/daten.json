@@ -1,0 +1,195 @@
+{
+  "von": "2026-12-18",
+  "bis": "2026-12-23",
+  "nennung": "Daten: oepnv.net (https://oepnv.net), bearbeitet, aus Daten von DELFI e. V., gtfs.de, VBB Verkehrsverbund Berlin-Brandenburg GmbH, VBN, Connect Fahrplanauskunft GmbH, NAH.SH, Deutsche Bahn, GeoBasis-DE / BKG. Lizenz: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/deed.de",
+  "quellen": [
+    {
+      "name": "DELFI",
+      "inhalt": "Fahrplan für ganz Deutschland",
+      "lizenz": "CC BY",
+      "lizenz_url": "https://creativecommons.org/licenses/by/4.0/deed.de",
+      "nennung": "DELFI e. V.",
+      "url": "https://www.opendata-oepnv.de/",
+      "stand": "2026-12-24T01:20:59+01:00"
+    },
+    {
+      "name": "DELFI",
+      "inhalt": "Echtzeit für ganz Deutschland",
+      "lizenz": "CC BY-SA",
+      "lizenz_url": "https://creativecommons.org/licenses/by-sa/4.0/deed.de",
+      "nennung": "DELFI e. V.",
+      "url": "https://mobilithek.info/offers/858688352316981248",
+      "stand": "2026-12-24T22:38:55+01:00"
+    },
+    {
+      "name": "gtfs.de",
+      "inhalt": "Echtzeit für ganz Deutschland, wo DELFI keine hat",
+      "lizenz": "CC BY-SA 4.0",
+      "lizenz_url": "https://creativecommons.org/licenses/by-sa/4.0/deed.de",
+      "nennung": "gtfs.de",
+      "url": "https://gtfs.de/de/realtime/",
+      "stand": null
+    },
+    {
+      "name": "VBB",
+      "inhalt": "Echtzeit in Berlin und Brandenburg",
+      "lizenz": "CC BY 4.0",
+      "lizenz_url": "https://creativecommons.org/licenses/by/4.0/deed.de",
+      "nennung": "VBB Verkehrsverbund Berlin-Brandenburg GmbH",
+      "url": "https://production.gtfsrt.vbb.de/",
+      "stand": "2026-12-24T22:39:04+01:00"
+    },
+    {
+      "name": "VBN und Connect",
+      "inhalt": "Echtzeit und fehlende Zeiten in Bremen und Niedersachsen",
+      "lizenz": "CC BY-SA 4.0",
+      "lizenz_url": "https://creativecommons.org/licenses/by-sa/4.0/deed.de",
+      "nennung": "VBN, Connect Fahrplanauskunft GmbH",
+      "url": "https://www.vbn.de/service/entwicklerinfos",
+      "stand": "2026-12-24T22:38:56+01:00"
+    },
+    {
+      "name": "NAH.SH",
+      "inhalt": "Fehlende Zeiten in Schleswig-Holstein",
+      "lizenz": "CC BY 4.0",
+      "lizenz_url": "https://creativecommons.org/licenses/by/4.0/deed.de",
+      "nennung": "NAH.SH",
+      "url": "https://www.opendata-oepnv.de/",
+      "stand": "2026-12-24T11:48:36+01:00"
+    },
+    {
+      "name": "Deutsche Bahn, IRIS",
+      "inhalt": "Zeiten, Ausfälle und Gleise der Züge an Bahnhöfen",
+      "lizenz": "vom Anbieter nicht angegeben",
+      "nennung": "Deutsche Bahn",
+      "url": "https://iris.noncd.db.de/",
+      "stand": "2026-12-24T22:39:20+01:00"
+    },
+    {
+      "name": "DB InfraGO, OpenStation",
+      "inhalt": "Aufzüge, Rolltreppen und Bahnhöfe",
+      "lizenz": "CC0 1.0",
+      "lizenz_url": "https://creativecommons.org/publicdomain/zero/1.0/deed.de",
+      "url": "https://github.com/dbinfrago/openstation-docs",
+      "stand": "2026-12-24T22:38:29+01:00"
+    },
+    {
+      "name": "Bundesamt für Kartographie und Geodäsie",
+      "inhalt": "Grenzen der Gemeinden, Kreise und Länder",
+      "lizenz": "dl-de/by-2-0",
+      "lizenz_url": "https://www.govdata.de/dl-de/by-2-0",
+      "nennung": "GeoBasis-DE / BKG",
+      "url": "https://gdz.bkg.bund.de/",
+      "stand": null
+    }
+  ],
+  "verkehrsmittel": [
+    {
+      "name": "Bus",
+      "halte": 13970669,
+      "echtzeit_prozent": 79.4
+    },
+    {
+      "name": "U-Bahn, Tram",
+      "halte": 2002793,
+      "echtzeit_prozent": 97
+    },
+    {
+      "name": "Zug",
+      "halte": 328542,
+      "echtzeit_prozent": 92.6
+    },
+    {
+      "name": "S-Bahn",
+      "halte": 319161,
+      "echtzeit_prozent": 94.6
+    },
+    {
+      "name": "Fähre",
+      "halte": 7874,
+      "echtzeit_prozent": 41.8
+    }
+  ],
+  "laender": [
+    {
+      "name": "Nordrhein-Westfalen",
+      "halte": 4071723,
+      "echtzeit_prozent": 72.9
+    },
+    {
+      "name": "Bayern",
+      "halte": 2311611,
+      "echtzeit_prozent": 85.6
+    },
+    {
+      "name": "Baden-Württemberg",
+      "halte": 1975750,
+      "echtzeit_prozent": 84
+    },
+    {
+      "name": "Niedersachsen",
+      "halte": 1252916,
+      "echtzeit_prozent": 88.1
+    },
+    {
+      "name": "Hessen",
+      "halte": 1227383,
+      "echtzeit_prozent": 75.6
+    },
+    {
+      "name": "Berlin",
+      "halte": 1001710,
+      "echtzeit_prozent": 99.4
+    },
+    {
+      "name": "Sachsen",
+      "halte": 921251,
+      "echtzeit_prozent": 97
+    },
+    {
+      "name": "Rheinland-Pfalz",
+      "halte": 781934,
+      "echtzeit_prozent": 57.1
+    },
+    {
+      "name": "Schleswig-Holstein",
+      "halte": 563765,
+      "echtzeit_prozent": 86.1
+    },
+    {
+      "name": "Hamburg",
+      "halte": 485636,
+      "echtzeit_prozent": 99.4
+    },
+    {
+      "name": "Brandenburg",
+      "halte": 476979,
+      "echtzeit_prozent": 90.7
+    },
+    {
+      "name": "Sachsen-Anhalt",
+      "halte": 378043,
+      "echtzeit_prozent": 89.4
+    },
+    {
+      "name": "Mecklenburg-Vorpommern",
+      "halte": 348609,
+      "echtzeit_prozent": 59.2
+    },
+    {
+      "name": "Thüringen",
+      "halte": 322807,
+      "echtzeit_prozent": 96.9
+    },
+    {
+      "name": "Saarland",
+      "halte": 234724,
+      "echtzeit_prozent": 91.7
+    },
+    {
+      "name": "Bremen",
+      "halte": 181997,
+      "echtzeit_prozent": 96.7
+    }
+  ]
+}

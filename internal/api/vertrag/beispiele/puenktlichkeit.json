@@ -1,0 +1,29 @@
+{
+  "gefragt": {
+    "linie": "RE5 · National Express"
+  },
+  "von": "2026-12-18",
+  "bis": "2026-12-20",
+  "puenktlich_bis_min": 5,
+  "gesamt": {
+    "puenktlich_prozent": 69.1,
+    "verspaetung_mittel_min": 7,
+    "ausgefallen_prozent": 3.6,
+    "halte": 948,
+    "halte_mit_echtzeit": 913
+  },
+  "je": "tag",
+  "werte": [
+    {
+      "wert": "2026-12-18",
+      "puenktlich_prozent": 69.1,
+      "verspaetung_mittel_min": 7,
+      "ausgefallen_prozent": 3.6,
+      "halte": 948,
+      "halte_mit_echtzeit": 913
+    }
+  ],
+  "hinweise": [
+    "Zahlen gibt es erst ab dem 2026-12-18."
+  ]
+}
