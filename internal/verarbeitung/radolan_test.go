@@ -3,9 +3,12 @@ package verarbeitung
 import (
 	"context"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/umwelt"
 )
 
@@ -62,5 +65,46 @@ func TestRadolan(t *testing.T) {
 		if r[2] == "gesamt" && r[1] == "zellen_gemessen" && r[5] != float32(2) {
 			t.Fatalf("gemessen: %v", r)
 		}
+	}
+}
+
+// halteZiel ist ein Speicher, dessen Halte erst später bekannt sind (Neuaufbau in eine leere Datenbank).
+type halteZiel struct {
+	*datenbank.Speicher
+	fragen atomic.Int32
+	zellen map[int]struct{}
+}
+
+func (h *halteZiel) RadolanZellen(context.Context, int) (map[int]struct{}, error) {
+	if h.fragen.Add(1) < 3 {
+		return map[int]struct{}{}, nil
+	}
+	return h.zellen, nil
+}
+
+// In einer leeren Datenbank schrieb die Quelle alle Zellen Deutschlands statt der mit Halt.
+func TestRadolanWartetAufHalte(t *testing.T) {
+	e := testEinstellungen(t)
+	e.Verarbeiter.Warten = einstellungen.Dauer(time.Millisecond)
+	s := schreiberFuer(t, e, "dwd_radolan", "keiner")
+	if _, err := s.Schreibe(antwort("dwd_radolan", "x", testZeit, testdatei(t, "radolan_rw_2612170800.gz")).Datensatz); err != nil {
+		t.Fatal(err)
+	}
+	kassel, _ := umwelt.RadolanZelle(51.3183, 9.4893)
+	ziel := &halteZiel{Speicher: datenbank.NeuerSpeicher(), zellen: map[int]struct{}{kassel: {}}}
+	c, stop := context.WithTimeout(ctx, 20*time.Second)
+	fertig := make(chan struct{})
+	v := verarbeiter(t, e, ziel)
+	go func() { v.folge(c, "dwd_radolan"); close(fertig) }()
+	for c.Err() == nil {
+		if _, _, ok, _ := ziel.Stand(ctx, "dwd_radolan"); ok {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	stop()
+	<-fertig
+	if n := ziel.Anzahl("umwelt_punkt"); n < 2 || n > 3 {
+		t.Fatalf("%d Zeilen, erwartet zwei Summen und höchstens die Zelle mit Halt", n)
 	}
 }

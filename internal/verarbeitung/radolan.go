@@ -168,11 +168,15 @@ func (p *Radolan) Verarbeite(k Kontext, aus Ausgabe) error {
 	return nil
 }
 
+// bereit: erst wenn Haltestellen bekannt sind. Eine leere Datenbank (Neuaufbau) hat noch keinen Fahrplan, und die ganze
+// Geschichte stünde sonst für alle Zellen Deutschlands statt für die mit Halt in umwelt_punkt.
+func (p *Radolan) bereit() bool { return p.u.Zellen == nil || len(p.ladeZellen()) > 0 }
+
 // ladeZellen holt die Zellen mit Haltestelle höchstens einmal am Tag neu; ein Fehler behält die alten.
 func (p *Radolan) ladeZellen() map[int]struct{} {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.u.Zellen == nil || (p.zellen != nil && time.Since(p.geladen) < 24*time.Hour) {
+	if p.u.Zellen == nil || (len(p.zellen) > 0 && time.Since(p.geladen) < 24*time.Hour) {
 		return p.zellen
 	}
 	ctx, stop := context.WithTimeout(context.Background(), time.Minute)

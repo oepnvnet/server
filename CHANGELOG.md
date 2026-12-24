@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Umweltdaten: Der zweite Stapel zeichnet Wetter, Pegel, Spielpläne und die übrigen Quellen auf; `umwelt-nachtrag.sh` holt die
+  Geschichte seit dem 06.10.2026. In einer leeren Datenbank wartet der Radarniederschlag auf den ersten Fahrplan. (#73)
+
 ## 0.15.1 (24.12.2026)
 
 - Fällt nur ein Halt aus, gilt nicht mehr der ganze Zug als ausgefallen, und nimmt die Bahn einen Ausfall zurück, fährt der
