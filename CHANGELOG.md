@@ -5,6 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- oepnv.net fällt nicht mehr mehrmals am Tag für bis zu eine Minute aus. Im zweiten Stapel rechnet die Auskunft einen Tag
+  einer Reise zugleich statt zwei und hat 5 statt 4 GiB: Der Kernel beendete sie jede Nacht beim Ergänzen der gefragten
+  Strecken. `auskunft` und `clickhouse` gehen bei knappem Speicher und knapper CPU jetzt vor, seit sie die öffentliche
+  Seite sind.
+- Zweiter Stapel: Auch `system.query_metric_log` bleibt in kompakten Teilen. Die Merges dieser Tabelle zählten bis zu
+  3,4 GiB und brachen weiter Abfragen ab (#97).
+
 ## 0.14.9 (19.12.2026)
 
 - Die Karte auf oepnv.net zeigt wieder Straßen und Orte: Der Eingang holt den Kartengrund beim Dienst hinter

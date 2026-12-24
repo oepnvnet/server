@@ -8,10 +8,17 @@
      der Prozess 1 bis 1,6 GiB belegte (#97). Kompakte Teile schreiben alle Spalten mit gleichem Codec durch einen
      Puffer. metric_log bleibt deshalb immer kompakt (eine Woche sind rund 25 MB).
 
-     Die Einstellung gilt nach einem Neustart. Ohne Neustart: ALTER TABLE system.metric_log MODIFY SETTING
-     min_bytes_for_wide_part = 1073741824 (docs/betrieb.md, „Speicher von ClickHouse“). -->
+     query_metric_log hat eine Spalte je Ereignis, 1.021 in 25.8, und denselben Fehler: Vom 19. bis zum 24.12.2026
+     scheiterten 26.047 Merges dieser Tabelle, gezählt mit bis zu 3,4 GiB, und mit ihnen Abfragen der öffentlichen Seite.
+     Auch sie bleibt kompakt.
+
+     Die Einstellung gilt nach einem Neustart. Ohne Neustart: ALTER TABLE system.query_metric_log MODIFY SETTING
+     min_bytes_for_wide_part = 1073741824, ebenso für metric_log (docs/betrieb.md, „Speicher von ClickHouse“). -->
 <clickhouse>
     <metric_log>
         <settings>min_bytes_for_wide_part = 1073741824</settings>
     </metric_log>
+    <query_metric_log>
+        <settings>min_bytes_for_wide_part = 1073741824</settings>
+    </query_metric_log>
 </clickhouse>

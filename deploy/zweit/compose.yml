@@ -3,9 +3,10 @@
 # laufenden Stapels, die er nur lesend einbindet (QUELLE_DATEN). So kosten Vergleich und Probebetrieb die Anbieter
 # keine weiteren Abrufe. Eigene ClickHouse, eigene Ordner (ZWEIT_DATEN), eigene Ports nur auf 127.0.0.1.
 #
-# Grenzen: aus dem freien Speicher der VM bemessen, nicht aus denen des laufenden Stapels. cpu_shares und
-# oom_score_adj lassen den laufenden Stapel bei Knappheit vorgehen: der Kernel verteilt CPU zuerst an ihn und
-# beendet bei Speichermangel zuerst Dienste dieses Stapels. Ausrollen und Rückweg: ausrollen.sh, zurueck.sh.
+# Grenzen: aus dem freien Speicher der VM bemessen. Seit dem 19.12.2026 ist dieser Stapel die öffentliche Seite:
+# auskunft und clickhouse gehen bei Knappheit vor. Der Kernel verteilt CPU nach cpu_shares (auskunft, clickhouse und der
+# bisherige Stapel 1024, verarbeiter und sammler 512) und beendet bei Speichermangel zuletzt, was einen negativen
+# oom_score_adj hat. Ausrollen und Rückweg: ausrollen.sh, zurueck.sh.
 name: oepnv-zweit
 
 x-dienst: &dienst
@@ -14,8 +15,7 @@ x-dienst: &dienst
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
-  cpu_shares: 256
-  oom_score_adj: 500
+  cpu_shares: 512
   networks: [zweit]
   logging: &protokoll
     driver: json-file
@@ -57,8 +57,8 @@ services:
       retries: 30
     cpus: ${ZWEIT_CLICKHOUSE_CPUS:-2}
     mem_limit: ${ZWEIT_CLICKHOUSE_SPEICHER:-5g} # 4 GiB für ClickHouse (server.xml), der Rest für Dateicache
-    cpu_shares: 256
-    oom_score_adj: 500
+    cpu_shares: 1024
+    oom_score_adj: -300 # wie auskunft: ohne ClickHouse keine öffentliche Seite
     networks: [zweit]
     logging: *protokoll
     stop_grace_period: 120s
@@ -118,7 +118,9 @@ services:
     command: ["auskunft", "-konfig", "/konfig/fahrtenschreiber.toml"]
     env_file: ${ZWEIT_ENV:-/opt/oepnv-zweit/.env}
     environment:
-      GOMEMLIMIT: ${ZWEIT_AUSKUNFT_GOMEMLIMIT:-3200MiB}
+      # lebend 2,2 GiB mit vier Tagen im Speicher, dazu rund 1 GiB, solange ein Tag einer Reise rechnet (docs/betrieb.md,
+      # „Speicher der Auskunft“)
+      GOMEMLIMIT: ${ZWEIT_AUSKUNFT_GOMEMLIMIT:-4000MiB}
       FS__AUSKUNFT__ADRESSE: "0.0.0.0:8082"
       FS__AUSKUNFT__OEFFENTLICH_ADRESSE: "0.0.0.0:8083"
       FS__AUSKUNFT__TAG_DATEIEN: "/tage"
@@ -137,8 +139,13 @@ services:
     ports:
       - "127.0.0.1:${ZWEIT_PORT_AUSKUNFT:-18192}:8082"
       - "127.0.0.1:${ZWEIT_PORT_OEFFENTLICH:-18193}:8083"
+    cpu_shares: 1024
+    # öffentliche Seite: bei Speichermangel der VM beendet der Kernel zuerst andere. Mit 500 (bis Fassung 0.14.9, als der
+    # Stapel nur zur Probe lief) traf es vom 21. bis 24.12.2026 22-mal die Auskunft, weil strassen des bisherigen Stapels
+    # alle sechs Stunden 6 GB belegte.
+    oom_score_adj: -300
     cpus: ${ZWEIT_AUSKUNFT_CPUS:-2}
-    mem_limit: ${ZWEIT_AUSKUNFT_SPEICHER:-4g}
+    mem_limit: ${ZWEIT_AUSKUNFT_SPEICHER:-5g}
     stop_grace_period: 30s
 
 networks:
