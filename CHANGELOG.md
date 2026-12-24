@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- `oepnv`: ein Programm für die Kommandozeile, das alle Fragen der API stellt, etwa `oepnv abfahrten "Köln Hbf"`. Es zeigt
+  Tabellen und mit `--json` die ganze Antwort. Eine Datei ohne Abhängigkeiten für Windows, macOS und Linux; der Ablauf
+  „oepnv bauen“ hängt sie von Hand gestartet an ein GitHub-Release.
+
 ## 0.16.0 (24.12.2026)
 
 - Öffentliche API unter `/api/v1`, ohne Anmeldung und ohne Schlüssel: Halte, Orte, Linien und Züge suchen, Abfahrten jetzt

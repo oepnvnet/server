@@ -1,0 +1,107 @@
+# Baut das Programm oepnv (cmd/oepnv) für Windows, macOS und Linux, je eine Datei ohne Abhängigkeiten.
+#
+# Bei einem Pull Request, der es ändert, nur zur Probe. Veröffentlicht wird von Hand: Actions, „oepnv bauen“, „Run workflow“,
+# ein Tag angeben (leer: das neueste). Der Lauf hängt die Dateien und ihre Prüfsummen an ein GitHub-Release zu diesem Tag. Es
+# bleibt ein Entwurf, den nur Maintainer sehen, bis jemand ihn veröffentlicht oder beim Start den Haken bei „entwurf“ entfernt.
+# Die Namen der Dateien nennen keine Version, damit Verweise auf releases/latest/download/… immer die neueste holen.
+name: oepnv bauen
+
+on:
+  pull_request:
+    paths: ["cmd/oepnv/**", "internal/api/**", "internal/version/**", ".github/workflows/oepnv.yml"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag der Version, etwa v0.16.0 (leer: das neueste)"
+        required: false
+      entwurf:
+        description: "Als Entwurf anlegen"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oepnv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Version bestimmen
+        id: version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            tag="${TAG:-$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)}"
+            git checkout -q "refs/tags/$tag" || { echo "::error::Das Tag $tag gibt es nicht."; exit 1; }
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(tr -d '[:space:]' < VERSION)-probe" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Bauen
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CGO_ENABLED: "0"
+        run: |
+          mkdir dateien
+          baue() { # <GOOS> <GOARCH> <Datei>
+            GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="-s -w -X github.com/oepnvnet/server/internal/version.Version=$VERSION" -o "dateien/$3" ./cmd/oepnv
+          }
+          baue linux amd64 oepnv-linux-amd64
+          baue linux arm64 oepnv-linux-arm64
+          baue darwin amd64 oepnv-macos-intel
+          baue darwin arm64 oepnv-macos-apple
+          baue windows amd64 oepnv-windows-amd64.exe
+          baue windows arm64 oepnv-windows-arm64.exe
+          (cd dateien && sha256sum oepnv-* | tee pruefsummen.txt)
+      - name: Starten
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          dateien/oepnv-linux-amd64 version | grep -F "$VERSION"
+          dateien/oepnv-linux-amd64 hilfe
+          if ldd dateien/oepnv-linux-amd64; then echo "::error::oepnv ist nicht statisch gebunden."; exit 1; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oepnv
+          path: dateien
+          retention-days: 7
+
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: bauen
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: oepnv
+          path: dateien
+      - name: Release anlegen oder ergänzen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.bauen.outputs.tag }}
+          ENTWURF: ${{ inputs.entwurf }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dateien/* --clobber
+          else
+            gh release create "$TAG" dateien/* --verify-tag --draft="$ENTWURF" --title "oepnv ${TAG#v}" --notes "oepnv sagt auf der Kommandozeile, was an einem Halt fährt und wie pünktlich Bus und Bahn sind, und ist ein MCP-Server für KI-Programme. Anleitung: https://oepnv.net/api"
+          fi
