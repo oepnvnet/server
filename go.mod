@@ -3,7 +3,7 @@ module github.com/oepnvnet/server
 go 1.27
 
 require (
-	github.com/ClickHouse/clickhouse-go/v2 v2.52.0
+	github.com/ClickHouse/clickhouse-go/v2 v2.53.0
 	github.com/MobilityData/gtfs-realtime-bindings/golang/gtfs v1.1.0
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/klauspost/compress v1.20.4
