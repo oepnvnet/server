@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.18 (24.12.2026)
+
 - Auskunft: Nach einem neuen Fahrplan wird der alte frei (gut 1 GB). Zwischenspeicher der Karte, der Linien, der Reisen und der
   Stationsnamen hielten ihn fest, jeder Wechsel kam dazu. Auch Anfragen, die beim Wechsel noch rechnen, holen ihn nicht zurück.
 
