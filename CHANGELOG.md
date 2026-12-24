@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.17 (24.12.2026)
+
 - Zweiter Stapel: `deploy/zweit/sammler-uebernehmen.sh` lässt seinen Sammler alle Quellen im Rohspeicher des bisherigen
   Stapels weiter aufzeichnen, prüft frische Antworten und kehrt sonst von selbst zurück. `gleise` und `strassen` stehen
   in `compose.yml` bereit. Reihenfolge der Ablösung in `docs/betrieb.md`. Auf dem Server ist noch nichts umgestellt.
