@@ -1780,7 +1780,7 @@ sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer
 ### Gleichnamige Halte
 
 Verbünde nennen Halte oft ohne die Stadt; am 15.12.2026 trugen 1.135 Namen Halte in mehreren Städten. Seit Version
-@@VERSION@@ schreibt der Faktenschreiber dort die Stadt in `station_name`: „Marienplatz (München)“.
+0.14.20 schreibt der Faktenschreiber dort die Stadt in `station_name`: „Marienplatz (München)“.
 
 - Ohne Zusatz bleibt ein Name, den nur eine Stadt hat, und in der Stadt, die er selbst nennt („Köln Hbf“). Stationen
   gleichen Namens bis 1 km auseinander sind derselbe Ort, auch über eine Gemeindegrenze.

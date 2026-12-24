@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.20 (24.12.2026)
+
 - Große Bahnhöfe sind vollständig: Zu „Frankfurt (Main) Hauptbahnhof“ gehören jetzt auch die S-Bahnen im Tiefbahnhof, zu
   „Köln Hbf“ die Stadtbahnen an Dom und Breslauer Platz, auf der Tafel und in den Zahlen (`auskunft.bahnhof_umkreis`).
 - Gleichnamige Halte verschiedener Städte zählen in den Auswertungen getrennt: Aus „Marienplatz“ werden „Marienplatz
