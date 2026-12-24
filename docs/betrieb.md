@@ -274,6 +274,8 @@ feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
   `plan_version`, `puffer_am`, `suche_orte`, `ursachen`, `verbindungen_plan`, `verbindungen_werte`, `wetter_zu`,
   `zahlen_gattungen`, `zahlen_stufen`, `zahlen_tag`, `zahlen_verlauf`, `zusaetze`, `zusammenhang_land`,
   `zusammenhang_warnung`, `zusammenhang_woche`
+- Zusammenhänge (zusammenhang): `zusammenhaenge_messnetz`, `zusammenhaenge_offen`, `zusammenhaenge_quellen`, `zusammenhaenge_stand`,
+  `zusammenhaenge_tag`, `zusammenhaenge_tageswerte`, `zusammenhaenge_vorhanden`
 - Befehle: `messbericht`, `gleise_haltestellen`, `gleise_linien`, `linien_ohne_gleis` (ohne `/metrics`)
 
 ### Zahl der Reihen
@@ -946,7 +948,7 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 | nach Tag | wie „laufend“, über abgeschlossene Tage wie „abgeschlossen“ | `/karte/tafel` (Fenster vor gestern), `/reise/einzeln` (Vortag bis Ende von `max_reisedauer` vor gestern), `/karte/lage`, `/karte/halt`, `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), `/karte/anschluesse` (`bis` vor gestern), `/karte/fahrzeuge/…` und `/karte/fahrzeug` (mit `zeit` vor gestern; der laufende Stand gilt genau bis zum nächsten: `max-age` bis dahin, `stale-while-revalidate` höchstens 5 s), `/karte/prognosen`, `/muster/zahlen`, `/muster/zusammenhang` (`tag` abgeschlossen bzw. fest), `/vorschau.png`, `/teilen/{z}/vorschau.png` (Zeitraum vor heute) |
 | laufend | `public, max-age=5, stale-while-revalidate=30` (`auskunft.cache_laufend`, `cache_laufend_veraltet`) | `/start/zahlen`, `/start/live`, `/karte/konfig`, `/karte/warnungen` |
 | Minute | `public, max-age=60, stale-while-revalidate=60` | `/erkunden/…`, `/muster/…` (POST), `/editor/…`, `/muster/nutzung`, `/muster/anlagen/uebersicht`, `/muster/anlagen/meldungen` |
-| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/reise/zeiten` (Ergebnis bis gestern), `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
+| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/reise/zeiten` (Ergebnis bis gestern), `/muster/zusammenhaenge`, `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
 | Datei | `public, max-age=31536000, immutable` | `/assets/…` (Hash im Namen) |
 | Seite | `no-cache` (jedes Mal fragen, unverändert 304) | `/`, `/ort/…`, `/verbindung`, `/zahlen`, Dateien der obersten Ebene, Weiterleitungen alter Adressen |
 | privat | `private, no-store` | `POST /statistik/ereignis` |
@@ -1190,6 +1192,7 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
 | `GET /karte/anschluesse?bahnhof=` | Anschlusssicherheit je Linienpaar (V3) | `auskunft.anschluss_*` |
 | `GET /karte/prognosen` | Güte der Prognosen je Quelle und Gattung (A2) | `auskunft.prognose_*` |
 | `POST /muster/linienverlauf` | Verspätung entlang der Linie (A1) | `editor.linienverlauf_*` |
+| `GET /muster/zusammenhaenge` | Regen, Spiele, Ferien: geprüfte Aussagen, siehe „Zusammenhänge“ | `umwelt.aktiv` |
 | `GET /muster/zusammenhang` | Wetter, Ferien, Feiertage und die Woche (A3, A4) | `editor.zusammenhang_min_halte`, `editor.woche_min_halte` |
 | `GET /muster/zahlen` | enthält jetzt `quellen`: Abdeckung je Quelle (B1) | `editor.zahlen_frueh_min` |
 | `GET /muster/anlagen/meldungen?bahnhof=[&format=atom]` | Wechsel der Aufzüge und Rolltreppen, als JSON oder Atom-Feed (V5) | `editor.anlagen_feed_*` |
@@ -2073,8 +2076,9 @@ Quelle, deren Ordner dort liegt, ob sie in `deploy/zweit/fahrtenschreiber.toml` 
 bekommt dadurch keinen einzigen Abruf mehr. `aktiv` gilt nur für den eigenen Sammler. Er ruft nur Quellen ab, deren
 Anbieter einen zweiten Abrufer ausdrücklich zulassen (ohne Schlüssel, ohne genannte Grenze, große öffentliche Stelle,
 klare Bedingungen): `callabike`, `callabike_stammdaten` (MobiData BW), `dwd_warnungen` (DWD), `openstation_netex`,
-`openstation_siri` (DB InfraGO über die Mobilithek). Er schreibt in einen eigenen Rohspeicher, den niemand verarbeitet;
-der Vergleich zählt seine Antworten gegen die des laufenden Stapels. Er meldet sich als `oepnv.net-zweit/0.1`.
+`openstation_siri` (DB InfraGO über die Mobilithek), dazu die Umweltdaten, die der laufende Stapel nicht kennt. Er schreibt
+in einen eigenen Rohspeicher. Verarbeitet werden daraus nur die Umweltdaten; bei den übrigen zählt der Vergleich die
+Antworten gegen die des laufenden Stapels. Er meldet sich als `oepnv.net-zweit/0.1`.
 
 Alle anderen Quellen spielt der Stapel ab: Schlüssel und Kontingente (DB API Marketplace), Grenzen je Adresse
 (VBB: 7 Abrufe je Minute), kleine oder private Anbieter (MOTIS-Spiegel, gtfs.de, Verbünde, connect-info.net),
@@ -2455,8 +2459,8 @@ ihn ganz verarbeitet haben.
 
 ## Umweltdaten
 
-Wetter, Wasser, Kalender, Ereignisse, Gesundheit und Ortsprofil, um Verspätungen später mit ihnen zu vergleichen. Alle
-Quellen sind aus, bis der Betreiber sie einschaltet; nichts davon ändert die Fakten (`ankunft*`) oder eine Seite.
+Wetter, Wasser, Kalender, Ereignisse, Gesundheit und Ortsprofil, um Verspätungen mit ihnen zu vergleichen. In den Vorgaben
+sind alle Quellen aus; der zweite Stapel (oepnv.net) schaltet sie ein. Nichts davon ändert die Fakten (`ankunft*`).
 Die Entscheidungen stehen in `docs/entscheidungen.md` (E60 bis E68).
 
 ### Einschalten
@@ -2480,13 +2484,21 @@ die Zeilen tragen beide den Namen der Quelle, Überschneidungen fallen in den Re
 Rohspeicher unter `/daten/eigen` ein (`deploy/zweit/compose.yml`); Quellen, die auch der laufende Stapel hat, liest er
 weiter von dort. Parser verwerfen Werte vor `umwelt.ab` (Vorgabe 06.10.2026, Beginn der Fakten).
 
-Die Geschichte von Pegelonline (die API hält nur 31 Tage) ist am 17.12.2026 gesichert: 835 Abrufe, 873 MB geladen,
-28,8 MB abgelegt, 16.11. bis 17.12.2026, auf der VM unter `/daten/oepnv/umwelt-nachtrag/roh/pegelonline.nachtrag/`
-(SHA-256 des Segments `3f42c8a6…e533`). Vor dem Einschalten nach `<rohspeicher.pfad>/pegelonline.nachtrag/` des
-Stapels verschieben, der die Quelle verarbeitet. Der erste eigene Abruf holt wieder 31 Tage; liegen zwischen Sicherung
-und Einschalten mehr als 31 Tage, bleibt dazwischen eine Lücke. Die Nachträge aller anderen Quellen (06.10. bis 16.12.2026, zusammen 276 MB) liegen
-daneben im selben Ordner und gehen ebenso in den Rohspeicher des Stapels; den Rest bis zum Einschalten holt ein zweiter
-`nachtrag` mit `-von 2026-12-17`.
+**Auf oepnv.net.** `deploy/zweit/fahrtenschreiber.toml` schaltet alle Quellen und den Umweltlauf ein. Die Geschichte seit dem
+06.10.2026 kommt einmal dazu, nach dem ersten Ausrollen:
+
+```sh
+sudo bash /opt/oepnv-zweit/repo/deploy/zweit/umwelt-nachtrag.sh
+```
+
+Das Skript hängt die am 17.12.2026 gesicherten Nachträge (06.10. bis 16.12.2026, 276 MB unter
+`/daten/oepnv/umwelt-nachtrag/roh/`) in den eigenen Rohspeicher ein und holt die Tage ab dem 17.12. nach (rund 90
+Minuten, ein Abruf je Sekunde); ein zweiter Aufruf setzt fort. Der Verarbeiter nimmt die Ordner von selbst auf, der eines Neuaufbaus ebenso.
+Pegelonline (16.11. bis 17.12.2026 gesichert, 28,8 MB) braucht keinen Nachtrag: Der erste eigene Abruf holt 31 Tage.
+Liegen zwischen Sicherung und Einschalten mehr als 31 Tage (ab dem 17.01.2027), fehlen die Tage dazwischen für immer.
+
+`dwd_radolan` wartet in einer leeren Datenbank, bis Haltestellen eines Fahrplans da sind; sonst schriebe die Quelle alle
+Rasterzellen statt der mit Halt.
 
 ### Zeitplan statt Intervall
 
@@ -2805,6 +2817,57 @@ jeden Ort dieselbe Zelle liefert wie der Verarbeiter:
 ```sql
 if((6370.04 * (1 + sin(radians(60))) / (1 + sin(radians(lat))) * cos(radians(lat)) * sin(radians(lon - 10)) + 523.4622) BETWEEN 0 AND 899.999 AND (-6370.04 * (1 + sin(radians(60))) / (1 + sin(radians(lat))) * cos(radians(lat)) * cos(radians(lon - 10)) + 4658.6447) BETWEEN 0 AND 899.999, toUInt32(floor(-6370.04 * (1 + sin(radians(60))) / (1 + sin(radians(lat))) * cos(radians(lat)) * cos(radians(lon - 10)) + 4658.6447)) * 900 + toUInt32(floor(6370.04 * (1 + sin(radians(60))) / (1 + sin(radians(lat))) * cos(radians(lat)) * sin(radians(lon - 10)) + 523.4622)), 4294967295)
 ```
+
+## Zusammenhänge
+
+Was Wetter, Spiele und Ferien mit der Pünktlichkeit machen (Paket `zusammenhang`). Der Verarbeiter rechnet mit `umwelt.aktiv`
+einmal am Tag, sobald ein Tag abgeschlossen ist und seine Umweltdaten da sind; `GET /muster/zusammenhaenge` liest nur das
+Ergebnis.
+
+1. **Tageswerte** (`zusammenhang_tag`): je Frage, Verkehrsmittel, Ort (Kreis oder Stadion mit Entfernung), Tageszeit, Art des
+   Tages und Tag die Halte mit und ohne das Ereignis. Eine Abfrage je Frage und Tag mit zwei Threads und höchstens 1,5 GB;
+   rund 0,7 MB am Tag. `zusammenhang_lauf` merkt sich, welche Tage gerechnet sind. Schreibt `fakten-neu` einen Tag neu oder
+   ändert sich `fassung` einer Frage oder die Toleranz, rechnet der Tag neu.
+2. **Aussagen** (`zusammenhang_aussage`): eine je Frage und Verkehrsmittel, als JSON mit Zahl der Tage, Vergleich,
+   Unsicherheit und Quellen. Mit 79 Tagen dauert das rund 35 s.
+
+Die ganze Geschichte entsteht nach dem Einschalten und nach einem Neuaufbau von selbst: je Tag sieben Abfragen von zwei bis
+drei Sekunden (geschätzt aus gleichartigen Abfragen auf 15 Mio. Halten), für 80 Tage rund 25 Minuten.
+
+| Frage | Mit Ereignis | Verglichen mit |
+|---|---|---|
+| `regen` | Stunden mit mindestens 1 mm an der nächsten Station, ohne Sturm und Frost; `staerke`: fünf Stufen ab dem ersten Tropfen | Stunden ohne Regen im selben Kreis |
+| `sturm` | Böen ab 17,2 m/s (Windstärke 8) | Böen unter 10,8 m/s bei gleichem Regen |
+| `frost` | unter 0 Grad | 3 bis 12 Grad bei gleichem Regen |
+| `schnee` | mindestens 1 cm Schnee am Morgen | kein Schnee |
+| `spiel` | bis 3 km um ein Stadion, zwei Stunden vor bis vier Stunden nach dem Anstoß; `stunde`: −4 bis 5, `entfernung`: 0 bis 8 km | dieselben Haltestellen zur selben Stunde an gleichen Wochentagen ohne Heimspiel |
+| `ferien`, `feiertag` | Werktage in den Schulferien, Feiertage auf einem Werktag; ohne 24.12. bis 1.1. | Werktage mit Schule; `tageszeit`: je drei Stunden |
+
+**Gleiches mit Gleichem.** Verglichen wird nur innerhalb einer Schicht: derselbe Ort, dieselbe Tageszeit (drei Stunden, bei
+Spielen eine), dieselbe Art von Tag (Werktag mit Schule, in den Ferien, Samstag, Sonntag oder Feiertag) und derselbe
+Abschnitt von vier Wochen, neu ab jedem Fahrplanwechsel. Je Schicht zählt der Unterschied im Anteil der Halte, die mehr als
+`editor.toleranz_vorgabe` zu spät sind, gewichtet nach den Halten mit Ereignis.
+
+**Unsicherheit.** Der 95-%-Bereich kommt aus 1.000 Ziehungen ganzer Tage mit Zurücklegen, bei Ferien und Feiertagen ganzer
+Wochen. Die Zahl der Halte macht ihn nicht enger.
+
+**Ausgeliefert wird eine Aussage nur, wenn alles zutrifft:**
+
+- mindestens fünf Tage mit Ereignis und zehn Vergleichstage in jeder Hälfte des Zeitraums, zusammen 20 Vergleichstage und 20
+  Haltestellen. Ein Tag zählt, wenn er mindestens ein Zehntel des Mittels beiträgt
+- der Bereich schließt die Null aus, und die erste Hälfte besteht nach Benjamini-Hochberg (5 %) unter allen geprüften Fragen
+- die zweite Hälfte bestätigt sie: gleiche Richtung, Bereich ohne Null. Geteilt wird am mittleren Tag mit Ereignis
+- der Anteil der Halte mit Echtzeit unterscheidet sich um höchstens fünf Prozentpunkte
+- jede Quelle steht mit `oeffentlich = 1` in `umwelt_quelle`; die Daten des RKI bleiben damit draußen
+
+Die übrigen stehen mit dem Grund im Log („Zusammenhänge gerechnet“, `verworfen`) und in `zusammenhang_aussage.verworfen`. Ein
+Teil (`teile`) fehlt, wenn er weniger als fünf Tage mit Ereignis oder 20 Vergleichstage hat.
+
+Nicht dabei: Streiks. Die Feeds sagen nicht, ob eine Fahrt ohne Echtzeit ausfiel; bei der Saarbahn haben
+im Streik 49 statt 71 % der Halte Echtzeit, und zu den übrigen Streiks der Tabelle gibt es weniger als fünf Tage.
+Zeitumstellung, Fahrplanwechsel und Zahltag gibt es zu selten.
+
+Eine Seite schreibt „bei Regen“, nicht „wegen Regen“, und nennt `quellen`.
 
 ## Rückweg
 

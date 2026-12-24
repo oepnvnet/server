@@ -68,7 +68,7 @@ services:
     stop_grace_period: 120s
 
   # ruft nur die Quellen ab, die fahrtenschreiber.toml einschaltet (offene Anbieter ohne Grenzen), in einen eigenen
-  # Rohspeicher; diese Aufzeichnung verarbeitet niemand, vergleich.sh zählt sie gegen die des laufenden Stapels.
+  # Rohspeicher; verarbeitet werden daraus die Umweltdaten, die übrigen zählt vergleich.sh gegen die des laufenden Stapels.
   # Nach sammler-uebernehmen.sh ruft er alle Quellen ab und schreibt im Rohspeicher des bisherigen Stapels weiter
   sammler:
     <<: *dienst
