@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.7 (24.12.2026)
+
 - Ausfälle, die der DELFI-Feed nur für die ganze Fahrt nennt, erscheinen jetzt: rund 5.000 Fahrten am Tag, vor allem Straßenbahnen
   und Busse, standen bisher als planmäßig da. Fahrten, die der Feed erst nach ihrer Ankunft herausnimmt oder unter neuer
   Kennung wieder einstellt, bleiben gefahren. Neue Tabelle `echtzeit_fahrt_aenderung`; ältere Tage

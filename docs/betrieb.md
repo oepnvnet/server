@@ -1377,7 +1377,7 @@ ungenutzt. `Zeitleiste.Lage` führt beide je Halt zusammen:
 - Die Erkennung eines anderen Laufs betrifft nur die anderen Quellen. `ankunft.echtzeit_quelle` nennt die andere Quelle,
   `iris` nur, wenn es keine gibt.
 
-**Ausfälle ganzer Fahrten (seit Version @@VERSION@@).** DELFI nennt die meisten Ausfälle nur je Fahrt, ohne einen Halt: 5.590 am
+**Ausfälle ganzer Fahrten (seit Version 0.15.7).** DELFI nennt die meisten Ausfälle nur je Fahrt, ohne einen Halt: 5.590 am
 14. und 4.527 am 15.12.2026. Sie standen in `echtzeit_fahrt`, die Auskunft las sie nicht. Jetzt schreibt der Verarbeiter
 jeden Wechsel nach `echtzeit_fahrt_aenderung`, und `Zeitleiste.Lage` entscheidet:
 
