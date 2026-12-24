@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.23 (24.12.2026)
+
 - `/aufzuege` ist eine Seite wie die anderen: Neu laden und geteilte Links öffnen sie, mit eigenem Titel. Die Sitemap
   nennt sie und die Karte.
 - Karte: „Zu meinem Standort“ darf den Browser nach dem Standort fragen (`Permissions-Policy: geolocation=(self)`).
