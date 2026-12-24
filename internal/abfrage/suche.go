@@ -144,6 +144,10 @@ func (s *suche) bedingung(wo []string, tab string) (string, []any) {
 	par := []any{clickhouse.Named("kompakt_genau", `(?i)^`+k+ende), clickhouse.Named("kompakt_anfang", `(?i)^`+k),
 		clickhouse.Named("vorrang", `(?i)^(?:`+s.vorsatz+`)?`+s.alternativen(false)+`\s*(`+s.vorrang+`)$`),
 		clickhouse.Named("vorrang_ort", `(?i)^(?:`+s.vorsatz+`)?(`+s.vorrang+`)([^\p{L}\p{N}]|$)`)}
+	if s.angefangen() {
+		ort := &suche{formen: s.formen[:len(s.formen)-1]}
+		par = append(par, clickhouse.Named("vorrang_teil", `(?i)^(?:`+s.vorsatz+`)?`+ort.alternativen(false)+`\s*(`+s.vorrang+`)$`))
+	}
 	if s.dim.SucheImNamen {
 		par = append(par, clickhouse.Named("formen_alle", slices.Concat(s.formen...)))
 	}
@@ -179,6 +183,7 @@ func (s *suche) imNamen(wert string) bool {
 // namensWertung bewertet den Wert selbst, höhere Wertung zuerst:
 //   - 16, wenn der Suchtext ohne Leerzeichen der ganze Name ist („RE 5“ für „RE5 · National Express“),
 //   - 12, wenn der Wert der Suchtext plus ein Zusatz aus editor.suche_vorrang ist („Köln“ für „Köln Hbf“),
+//   - ebenso, wenn das letzte Wort der Anfang des Zusatzes ist: „Köln H“ meint eher „Köln Hbf“ als „Köln Heumarkt“,
 //   - 8, wenn der Name mit dem Suchtext beginnt („Köln“ für „Köln Messe/Deutz“),
 //   - je Wort 2, wenn der Wert damit beginnt, und 1, wenn ein Wort im Wert damit beginnt („Landkreis“ zählt nicht für „RE“).
 //
@@ -195,11 +200,17 @@ func (s *suche) namensWertung() string {
 	if s.vorrang != "" {
 		t = append(t, "match(w, @vorrang) * 12")
 	}
+	if s.angefangen() {
+		t = append(t, fmt.Sprintf("(match(w, @vorrang_teil) AND match(w, @ort_%d)) * 12", len(s.woerter)-1))
+	}
 	for i := range s.woerter {
 		t = append(t, fmt.Sprintf("(multiSearchFirstPositionCaseInsensitiveUTF8(w, @formen_%d) = 1) * 2 + match(w, @ort_%d)", i, i))
 	}
 	return strings.Join(t, " + ")
 }
+
+// angefangen: Vor dem letzten Wort steht schon ein Ort, das letzte kann der Anfang eines Zusatzes aus editor.suche_vorrang sein.
+func (s *suche) angefangen() bool { return s.vorrang != "" && len(s.woerter) > 1 }
 
 // ortWertung zählt je Wort die Spalten aus suche_auch mit Treffer (Aggregat über ankunft): eine Linie, deren
 // Gemeinde und Halt „Kassel“ heißen, steht vor einer mit „Dresden Kasseler Straße“.

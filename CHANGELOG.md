@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Suche: Wer „Köln H“ tippt, bekommt zuerst „Köln Hbf“ und dann „Köln Heumarkt“, auch wenn dort mehr Bahnen halten. Das gilt
+  in der Suche nach Halten und in der der Karte.
+
 ## 0.15.3 (24.12.2026)
 
 - Zusammenhänge: `GET /muster/zusammenhaenge` sagt, wie viel öfter Busse und Bahnen bei Regen, rund um Heimspiele und in den

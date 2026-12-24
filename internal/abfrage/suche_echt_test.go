@@ -36,6 +36,7 @@ func TestOrtssucheReihenfolgeEcht(t *testing.T) {
 		bahnhoefe []string
 	}{
 		{"Köln", 400, []string{"Köln Hbf", "Köln Messe/Deutz", "Köln-Ehrenfeld"}},
+		{"Köln", 300, []string{"Köln Heumarkt"}}, // mehr Halte als jeder Bahnhof der Stadt
 		{"Kölleda", 6, []string{"Kölleda Bahnhof"}},
 		{"Hamburg", 500, []string{"Hamburg Hbf", "Hamburg-Altona"}},
 		{"Hameln", 20, []string{"Hameln Bahnhof"}},
@@ -56,7 +57,7 @@ func TestOrtssucheReihenfolgeEcht(t *testing.T) {
 	for _, o := range orte {
 		for i := range o.halte {
 			b := o.bahnhoefe[i%len(o.bahnhoefe)]
-			zeilen = append(zeilen, []any{tag, fmt.Sprint(o.gemeinde, i), uint16(0), soll, &soll, int32(0), "gefahren", uint8(1), (*int32)(nil),
+			zeilen = append(zeilen, []any{tag, fmt.Sprint(o.bahnhoefe[0], i), uint16(0), soll, &soll, int32(0), "gefahren", uint8(1), (*int32)(nil),
 				uint8(8), uint16(480), uint8(tag.Weekday()), "RE1", "", "Ziel", "zug", uint16(2), "DB", b, b, b, float32(50), float32(8),
 				"Land", "test", soll, "test", "delfi_original_rt", "", "Kreis", o.gemeinde, "", "", "", "", "", ""})
 		}
@@ -94,6 +95,9 @@ func TestOrtssucheReihenfolgeEcht(t *testing.T) {
 		{"gemeinde", "koeln", "Köln"}, // ohne Umlaute getippt
 		{"gemeinde", "MUENCHEN", "München"},
 		{"bahnhof", "koeln hbf", "Köln Hbf"},
+		{"bahnhof", "koeln h", "Köln Hbf"}, // der Hauptbahnhof vor dem belebteren Heumarkt
+		{"bahnhof", "berlin haupt", "S+U Berlin Hauptbahnhof"},
+		{"bahnhof", "Köln Heu", "Köln Heumarkt"},
 	} {
 		w, err := d.Werte(ctx, WerteFrage{Dimension: f.dimension, Suche: f.suche, Frage: frage})
 		if err != nil {

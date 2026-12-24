@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -85,6 +86,30 @@ func TestSucheHauptbahnhof(t *testing.T) {
 	for text, id := range map[string]string{"Potsdam Hbf": "PH", "Potsdam Hauptbahnhof": "PH", "Charlottenhof Bhf": "PC", "Potsdam Charlottenhof": "PC"} {
 		if h, ok := n.SucheHalt(text); !ok || p.Halte[h].ID != id {
 			t.Errorf("%q → %v", text, p.Halte[h].ID)
+		}
+	}
+}
+
+// „Köln H“ meint den Hauptbahnhof, auch wenn am Heumarkt mehr fährt: in der Suche nach Start und Ziel und in der der Karte.
+// Wer weitertippt, findet den Heumarkt.
+func TestSucheAngefangenerHauptbahnhof(t *testing.T) {
+	p := testPlan(t)
+	n0 := int32(len(p.Halte))
+	p.Halte = append(p.Halte, Halt{ID: "KM", Name: "Köln Heumarkt", Lat: 50.936, Lon: 6.961, Station: -1}, Halt{ID: "KH", Name: "Köln Hbf", Lat: 50.943, Lon: 6.959, Station: -1})
+	p.FuegeFahrt(Fahrt{ID: "RE9", Linie: 0, Kalender: 0}, []int32{n0 + 1, 4}, []uint32{1, 2}, []int32{uhr(9, 0), uhr(9, 5)}, []int32{uhr(9, 0), uhr(9, 5)})
+	for i := range 20 {
+		ab := uhr(9, i)
+		p.FuegeFahrt(Fahrt{ID: fmt.Sprint("Bus", i), Linie: 3, Kalender: 0}, []int32{n0, 4}, []uint32{1, 2}, []int32{ab, ab + 300}, []int32{ab, ab + 300})
+	}
+	a := &Auskunft{e: testEinstellungen(), p: p, n: NeuesNetz(p, testEinstellungen())}
+	for text, id := range map[string]string{"koeln h": "KH", "Köln": "KH", "Köln Heu": "KM"} {
+		if h, ok := a.n.SucheHalt(text); !ok || p.Halte[h].ID != id {
+			t.Errorf("Reise %q → %q, erwartet %s", text, p.Halte[h].Name, id)
+		}
+		aus := &KartenTreffer{}
+		a.sucheKartenHalte(p, a.n, woerter(text), aus)
+		if len(aus.Halte) == 0 || aus.Halte[0].ID != id {
+			t.Errorf("Karte %q → %+v, erwartet zuerst %s", text, aus.Halte, id)
 		}
 	}
 }
