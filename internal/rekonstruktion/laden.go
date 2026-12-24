@@ -580,7 +580,7 @@ func (q CHQuelle) SollFahrten(ctx context.Context, quelle string, linien []strin
 	if len(linien) == 0 {
 		return nil, nil
 	}
-	rows, err := q.CH.Zeilen(ctx, abfrageSollFahrten, `WITH versionen AS (SELECT argMax(version, abgerufen) FROM gtfs_version WHERE quelle = @quelle AND abgerufen < @bis GROUP BY strom),
+	rows, err := q.CH.Zeilen(ctx, abfrageSollFahrten, `WITH `+fassungenSQL+`,
 		l AS (SELECT version AS l_version, route_id AS l_route, any(short_name) AS l_name FROM gtfs_linie
 		      WHERE quelle = @quelle AND version IN versionen AND short_name IN (@linien) GROUP BY version, route_id),
 		f AS (SELECT DISTINCT g.inhalt AS f_inhalt, l.l_name AS f_linie FROM gtfs_fahrt AS g
@@ -590,7 +590,7 @@ func (q CHQuelle) SollFahrten(ctx context.Context, quelle string, linien []strin
 		FROM gtfs_fahrtinhalt AS h INNER JOIN f ON f.f_inhalt = h.inhalt
 		WHERE h.quelle = @quelle AND h.inhalt IN (SELECT f_inhalt FROM f)
 		ORDER BY f.f_inhalt, f.f_linie, h.stop_sequence`,
-		clickhouse.Named("bis", q.versionenBis()), clickhouse.Named("quelle", quelle), clickhouse.Named("linien", linien))
+		clickhouse.Named("strom", ""), q.stichtagParam(time.Time{}), clickhouse.Named("quelle", quelle), clickhouse.Named("linien", linien))
 	if err != nil {
 		return nil, fmt.Errorf("Sollfahrten von %s lassen sich nicht laden: %w", quelle, err)
 	}

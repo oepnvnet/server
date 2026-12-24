@@ -5,6 +5,12 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Züge mit gleicher Nummer, gleichem Anfang und gleichem Ende, aber anderem Weg zählen wieder einzeln, etwa die ICE über
+  Frankfurt und über Hanau.
+- Echtzeit alter Tage landet nicht mehr bei einer Fahrt, die im neuen Fahrplan ihre Kennung behalten hat. Ein Halt mit
+  ergänzter Stadt fällt nicht mit einem zusammen, der schon so heißt. Übernommene Sollzeiten und ihre Halte kommen immer aus
+  derselben Fassung.
+
 ## 0.15.7 (24.12.2026)
 
 - Ausfälle, die der DELFI-Feed nur für die ganze Fahrt nennt, erscheinen jetzt: rund 5.000 Fahrten am Tag, vor allem Straßenbahnen

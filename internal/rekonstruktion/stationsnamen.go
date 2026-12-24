@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 	"regexp"
 	"slices"
@@ -239,12 +240,24 @@ func baueStationsnamen(p *Fahrplan, gemeinde func(lat, lon float64) string, bahn
 		}
 		for g, st := range orte {
 			n := name
+			var mit []int32
 			if traeger != 1 || g != eigene {
-				n = name + " (" + strings.NewReplacer(" (", ", ", ")", "").Replace(g) + ")"
+				ort := strings.NewReplacer(" (", ", ", ")", "").Replace(g)
+				n = name + " (" + ort + ")"
+				// Heißt ein anderer Halt im Fahrplan schon so, gehört er dazu, wenn er in derselben Stadt liegt (dort steht jeder
+				// Name einmal); sonst bekommt dieser einen Namen, den es noch nicht gibt, statt mit ihm zusammenzufallen.
+				for i := 2; len(gleich[n]) > 0; i++ {
+					if !slices.ContainsFunc(gleich[n], func(s int32) bool { return gemeinde(p.Halte[s].Lat, p.Halte[s].Lon) != g }) {
+						mit = gleich[n]
+						break
+					}
+					n = fmt.Sprintf("%s (%s, %d)", name, ort, i)
+				}
 				for _, s := range st {
 					x.name[s] = n
 				}
 			}
+			st = append(slices.Clone(st), mit...)
 			slices.Sort(st)
 			x.zu[n] = st
 			x.aus[name] = append(x.aus[name], n)

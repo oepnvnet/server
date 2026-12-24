@@ -236,3 +236,24 @@ func TestBahnhofNachWoertern(t *testing.T) {
 		}
 	}
 }
+
+// Ein Name mit Stadt, den ein Halt im Fahrplan schon trägt, fällt nicht mit ihm zusammen (Prüfung vom 24.12.2026, Befund 14);
+// liegt der Halt in derselben Stadt, stehen beide unter dem Namen, wie zwei gleichnamige Halte einer Stadt.
+func TestStationsnamenOhneZusammenfall(t *testing.T) {
+	p := &Fahrplan{}
+	for i, h := range []struct {
+		name string
+		lat  float64
+	}{{"Markt", 50}, {"Markt", 51}, {"Markt (A)", 52}, {"Markt (B)", 51.1}} {
+		p.Halte = append(p.Halte, Halt{ID: fmt.Sprint(i), Name: h.name, Lat: h.lat, Lon: 10, Station: -1})
+		p.HaltIdx = append(p.HaltIdx, int32(i))
+	}
+	x := baueStationsnamen(p, func(lat, _ float64) string { return map[int]string{50: "A", 51: "B", 52: "C"}[int(lat)] }, 0)
+	var namen []string
+	for s := range p.Halte {
+		namen = append(namen, x.von(p, int32(s)))
+	}
+	if !slices.Equal(namen, []string{"Markt (A, 2)", "Markt (B)", "Markt (A)", "Markt (B)"}) || !slices.Equal(x.zu["Markt (B)"], []int32{1, 3}) || x.zu["Markt (A)"] != nil {
+		t.Fatalf("%q, %v", namen, x.zu)
+	}
+}

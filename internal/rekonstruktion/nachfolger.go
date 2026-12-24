@@ -85,8 +85,11 @@ func (q CHQuelle) ladeNachfolger(ctx context.Context, p *Fahrplan, z *Zeitleiste
 		gesucht[f.inhalt] = true
 	}
 	faehrt := z.faehrtAm(p)
-	kandidaten := map[uint64][]int32{} // Inhalt → Fahrten des Tages im geladenen Fahrplan
-	if rows, err = q.CH.Zeilen(ctx, abfrageNachfolgerInhalt, `SELECT inhalt, cityHash64(trip_id) FROM gtfs_fahrt WHERE quelle = @plan AND version = @heute AND inhalt IN
+	// Inhalt → Fahrten des Tages im geladenen Fahrplan. Wer schon in der alten Fassung unter derselben ID stand, folgt keiner
+	// anderen: Er hat seine eigene Echtzeit, oder es gab an dem Tag keine.
+	kandidaten := map[uint64][]int32{}
+	if rows, err = q.CH.Zeilen(ctx, abfrageNachfolgerInhalt, `SELECT inhalt, cityHash64(trip_id) FROM gtfs_fahrt WHERE quelle = @plan AND version = @heute
+		AND cityHash64(trip_id) NOT IN (SELECT cityHash64(trip_id) FROM gtfs_fahrt WHERE quelle = @plan AND version = @damals) AND inhalt IN
 		(SELECT inhalt FROM gtfs_fahrt WHERE quelle = @plan AND version = @damals AND `+mitEchtzeit+`)`, par...); err != nil {
 		return fehler(err)
 	}
@@ -141,8 +144,8 @@ func (z *Zeitleiste) faehrtAm(p *Fahrplan) func(int32) bool {
 // folgt; gleiche Fahrtnummer geht vor. Zwei Wagen mit gleichem Inhalt bekommen so zwei Fahrten.
 func (z *Zeitleiste) setzeNachfolger(p *Fahrplan, alle []alteFahrt, kandidaten map[uint64][]int32) {
 	slices.SortFunc(alle, func(a, b alteFahrt) int { return cmp.Compare(a.hash, b.hash) }) // jede Ladung gleich
-	for _, k := range kandidaten {
-		slices.Sort(k)
+	for _, k := range kandidaten {                                                         // nach ID, nicht nach der Stelle im Fahrplan: Die hängt vom Laden ab
+		slices.SortFunc(k, func(f, g int32) int { return cmp.Compare(p.Fahrten[f].ID, p.Fahrten[g].ID) })
 	}
 	vergeben := map[int32]bool{}
 	zu := make(map[uint64]int32, len(alle))

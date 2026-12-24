@@ -13,7 +13,8 @@ import (
 
 // sucheDoppelte findet alle Paare und merkt sich je Fahrt die Fahrten, denen sie weicht. Zwei Fahrten sind dieselbe, wenn
 // Linienname, Verkehrsmittel und Zahl der Halte gleich sind, die Betreiber verschieden, und wenn sie an jedem Halt zur selben
-// Zeit höchstens meter voneinander halten; bei gleicher Fahrtnummer genügen erster und letzter Halt. meter 0: keine Suche.
+// Zeit höchstens meter voneinander halten. Bei gleicher Fahrtnummer dürfen Unternehmen Zwischenhalte verschieden angeben
+// (zwischenhaltPasst), der erste und der letzte müssen gleich sein. meter 0: keine Suche.
 // Gleiche Fahrten desselben Betreibers bleiben beide: das können zwei Wagen sein.
 func (p *Fahrplan) sucheDoppelte(meter int) {
 	p.weicht = nil
@@ -83,16 +84,41 @@ func (p *Fahrplan) sucheDoppelte(meter int) {
 	p.mu.Unlock()
 }
 
+// Zwei Unternehmen geben denselben Bahnhof mit bis zu gut zwei Kilometern Abstand an (Fangschleuse: alter und neuer
+// Bahnhof, 2.008 m) und die Zeit eine Minute verschieden. Weiter weg liegt ein anderer Halt.
+const (
+	zwischenhaltMeter = 2100
+	zwischenhaltZeit  = 60 // Sekunden
+)
+
+// zwischenhaltPasst meldet, ob zwei Fahrten mit derselben Nummer, demselben Anfang und demselben Ende an den Stellen i und j
+// ihrer Positionen denselben Halt meinen: derselbe Ort oder Name, dann ist auch die Zeit gleichgültig (Pufferzeiten stehen
+// oft nur in einem der Fahrpläne), oder ein nahes Gleis eines Zugs zur selben Zeit. Ohne die Prüfung wich ein Flügelzug
+// Hanau–Kassel dem anderen über Frankfurt.
+func (p *Fahrplan) zwischenhaltPasst(f int32, i, j int32, meter float64) bool {
+	h, k := p.HaltIdx[i], p.HaltIdx[j]
+	d := p.abstand(h, k)
+	if d <= meter || p.Halte[ort(p, h)].Name == p.Halte[ort(p, k)].Name {
+		return true
+	}
+	klasse := Verkehrsklasse(p.Linien[p.Fahrten[f].Linie].Typ)
+	return (klasse == "zug" || klasse == "sbahn") && d <= zwischenhaltMeter &&
+		abs64(int64(p.An[i]-p.An[j])) <= zwischenhaltZeit && abs64(int64(p.Ab[i]-p.Ab[j])) <= zwischenhaltZeit
+}
+
 // gleicherLauf vergleicht Orte und Zeiten zweier Fahrten mit gleich vielen Halten.
-func (p *Fahrplan) gleicherLauf(f, g int32, nurEnden bool, meter float64) bool {
+func (p *Fahrplan) gleicherLauf(f, g int32, gleicheNummer bool, meter float64) bool {
 	a, e := p.Positionen(f)
 	b, _ := p.Positionen(g)
 	n := e - a
 	for i := int32(0); i < n; i++ {
-		if nurEnden && i > 0 && i < n-1 {
+		if gleicheNummer && i > 0 && i < n-1 {
+			if !p.zwischenhaltPasst(f, a+i, b+i, meter) {
+				return false
+			}
 			continue
 		}
-		if !nurEnden && (p.An[a+i] != p.An[b+i] || p.Ab[a+i] != p.Ab[b+i]) {
+		if !gleicheNummer && (p.An[a+i] != p.An[b+i] || p.Ab[a+i] != p.Ab[b+i]) {
 			return false
 		}
 		if p.abstand(p.HaltIdx[a+i], p.HaltIdx[b+i]) > meter {
