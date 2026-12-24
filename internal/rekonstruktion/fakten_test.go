@@ -19,14 +19,37 @@ func TestErsteAbweichung(t *testing.T) {
 	// 7:00 noch pünktlich (+30 s), 7:10 +4 min, 7:20 +6 min
 	z.Fuege(p, "rt", 0, []uint32{2, 2, 2}, []uint32{uint32(zeit(p, 7, 0)), uint32(zeit(p, 7, 10)), uint32(zeit(p, 7, 20))},
 		[]int64{sollB + 30, sollB + 240, sollB + 360}, []int64{0, 0, 0}, []uint8{0, 0, 0}, []uint8{0, 0, 0})
-	if t0, ok := z.ErsteAbweichung(0, 1, 60); !ok || t0 != uint32(zeit(p, 7, 10)) {
+	var l Lage
+	z.Lage(p, 0, basis, Ist, &l)
+	if t0, ok := l.ErsteAbweichung(1, 60); !ok || t0 != uint32(zeit(p, 7, 10)) {
 		t.Fatalf("erste Abweichung ab 1 min: %d %v", t0, ok)
 	}
-	if t0, ok := z.ErsteAbweichung(0, 1, 300); !ok || t0 != uint32(zeit(p, 7, 20)) {
+	if t0, ok := l.ErsteAbweichung(1, 300); !ok || t0 != uint32(zeit(p, 7, 20)) {
 		t.Fatalf("Schwelle 5 min: %d %v", t0, ok)
 	}
-	if _, ok := z.ErsteAbweichung(0, 1, 600); ok {
+	if _, ok := l.ErsteAbweichung(1, 600); ok {
 		t.Fatal("10 min nie erreicht")
+	}
+}
+
+// Der Vorlauf rechnet nur mit Meldungen, aus denen die Lage entstand (Prüfung vom 24.12.2026, Befund 12): Eine kleinere Prognose
+// aus IRIS weicht der anderen Quelle und ist keine erste Abweichung. Einen Halt, der mit den anderen ausfällt, ohne dass
+// ihn jemand nennt, kündigt die erste Streichung an.
+func TestErsteAbweichungNurAusGeltenden(t *testing.T) {
+	p := testPlan(t)
+	z := NeueZeitleiste(testTag)
+	for _, m := range []irisMeldung{{"rt", 6, 50, 1, 0, false}, {"iris", 7, 0, 1, -2, false}, {"rt", 7, 40, 1, 5, false}} {
+		m.in(z, p, 0)
+	}
+	var l Lage
+	z.Lage(p, 0, testTag.Basis(p.Zone), Ist, &l)
+	if t0, ok := l.ErsteAbweichung(1, 60); !ok || t0 != uint32(zeit(p, 7, 40)) {
+		t.Fatalf("erste Abweichung %s", time.Unix(int64(t0), 0).In(p.Zone))
+	}
+	z.fuegeFahrtStatus(p, "rt", map[int32][]statusWechsel{0: {{uint32(zeit(p, 7, 50)), fahrtFaelltAus}}}, nil, nil)
+	z.Lage(p, 0, testTag.Basis(p.Zone), Ist, &l)
+	if t0, ok := l.ErsteAbweichung(2, 60); !ok || t0 != uint32(zeit(p, 7, 50)) {
+		t.Fatalf("Ausfall an C: %s", time.Unix(int64(t0), 0).In(p.Zone))
 	}
 }
 

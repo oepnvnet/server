@@ -138,6 +138,16 @@ CREATE TABLE IF NOT EXISTS echtzeit_fahrt (
     fahrzeug String
 ) ENGINE = ReplacingMergeTree(abgerufen) PARTITION BY toYYYYMM(start_datum) ORDER BY (quelle, start_datum, trip_id);
 
+-- Wechsel des Status ganzer Fahrten: Ausfall, zusätzliche Fahrt und zurück. echtzeit_fahrt behält nur den letzten Stand; viele
+-- Ausfälle nennt DELFI nur je Fahrt, ohne Halte. Fahrten, die immer planmäßig waren, stehen hier nicht.
+CREATE TABLE IF NOT EXISTS echtzeit_fahrt_aenderung (
+    quelle LowCardinality(String),
+    abgerufen DateTime64(3, 'UTC') CODEC(Delta, LZ4),
+    start_datum Date,
+    trip_id String CODEC(ZSTD(1)),
+    fahrt_status UInt8
+) ENGINE = MergeTree PARTITION BY toYYYYMM(start_datum) ORDER BY (quelle, start_datum, trip_id, abgerufen);
+
 CREATE TABLE IF NOT EXISTS meldung (
     quelle LowCardinality(String),
     meldung_id String,

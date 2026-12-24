@@ -322,7 +322,7 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 				}
 				k.z.Lage(p, k.fahrt, k.basis, Ist, &l)
 				ausfaelle[w].zaehle(p, k.fahrt, k.basis, &l, stand)
-				if f, ok := baueFahrzeug(p, wege, k.fahrt, k.basis, &l, stand, takt, klasseJeLinie[p.Fahrten[k.fahrt].Linie], &bedient, stehtAb, meldungen(k.z, k.fahrt)); ok {
+				if f, ok := baueFahrzeug(p, wege, k.fahrt, k.basis, &l, stand, takt, klasseJeLinie[p.Fahrten[k.fahrt].Linie], &bedient, stehtAb, meldungen(&l)); ok {
 					f.tag = k.tag
 					teile[w] = append(teile[w], f)
 				}
@@ -386,8 +386,8 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 }
 
 // meldungen nennt die Abrufzeit der ersten Meldung einer Verspätung der Fahrt an einem Halt (für stehzeit).
-func meldungen(z *Zeitleiste, fahrt int32) func(int32, int16) (uint32, bool) {
-	return func(pos int32, schwelle int16) (uint32, bool) { return z.ErsteAbweichung(fahrt, int(pos), schwelle) }
+func meldungen(l *Lage) func(int32, int16) (uint32, bool) {
+	return func(pos int32, schwelle int16) (uint32, bool) { return l.ErsteAbweichung(int(pos), schwelle) }
 }
 
 // baueFahrzeug macht aus der Lage einer Fahrt das Fahrzeug zum Zeitpunkt stand; false, wenn die Fahrt dann nicht

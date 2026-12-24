@@ -69,7 +69,7 @@ func (k *faktenKontext) zeilen(fahrt int32, l *Lage) [][]any {
 		echtzeit := uint8(0)
 		if mitEchtzeit {
 			echtzeit = 1
-			if t0, ok := k.z.ErsteAbweichung(fahrt, int(i), k.schwelle); ok {
+			if t0, ok := l.ErsteAbweichung(int(i), k.schwelle); ok {
 				v := int32(soll.Unix() - int64(t0))
 				vorlauf = &v
 			}

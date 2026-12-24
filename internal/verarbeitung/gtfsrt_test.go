@@ -1,6 +1,7 @@
 package verarbeitung
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -76,6 +77,34 @@ func TestGTFSRTSchreibtNurAenderungen(t *testing.T) {
 	p.Verarbeite(k(feedMit(t, 180, true), t0.Add(10*time.Second)), a2)
 	if len(a2.z["echtzeit_aenderung"]) != 1 || len(a2.z["echtzeit_fahrt"]) != 0 || len(a2.z["meldung"]) != 0 {
 		t.Fatalf("zweiter Feed: erwartet nur eine Änderung, bekam %d/%d/%d", len(a2.z["echtzeit_aenderung"]), len(a2.z["echtzeit_fahrt"]), len(a2.z["meldung"]))
+	}
+}
+
+// echtzeit_fahrt_aenderung hält jeden Wechsel einer Fahrt fest, die einmal nicht planmäßig war: Ausfall und Rücknahme, aber
+// weder die immer planmäßige Fahrt noch den gleichen Stand noch einmal.
+func TestGTFSRTWechselDesFahrtstatus(t *testing.T) {
+	p, a := NeuGTFSRT(), &sammler{}
+	t0 := time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)
+	for i, status := range []gtfs.TripDescriptor_ScheduleRelationship{0, 3, 3, 0, 0, 3} {
+		f := &gtfs.FeedMessage{Header: &gtfs.FeedHeader{GtfsRealtimeVersion: proto.String("2.0")}}
+		for trip, s := range map[string]gtfs.TripDescriptor_ScheduleRelationship{"T1": status, "T2": 0} {
+			f.Entity = append(f.Entity, &gtfs.FeedEntity{Id: proto.String(trip), TripUpdate: &gtfs.TripUpdate{
+				Trip: &gtfs.TripDescriptor{TripId: proto.String(trip), StartDate: proto.String("20261006"), ScheduleRelationship: s.Enum()}}})
+		}
+		b, err := proto.Marshal(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Verarbeite(Kontext{Quelle: "q", Datensatz: rohspeicher.Datensatz{Zeit: t0.Add(time.Duration(i) * time.Minute), Art: rohspeicher.ArtAntwort, Inhalt: b}}, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := ""
+	for _, z := range a.z["echtzeit_fahrt_aenderung"] {
+		s += fmt.Sprint(z[3], " ", z[1].(time.Time).Minute(), " ", z[4], ";")
+	}
+	if s != "T1 1 3;T1 3 0;T1 5 3;" {
+		t.Fatalf("Wechsel: %s", s)
 	}
 }
 

@@ -350,7 +350,7 @@ func (a *Auskunft) FahrzeugDetail(ctx context.Context, x *fahrzeugStand, id stri
 		v, art := x.wege.verlauf(p, k, klasse, stufe)
 		d.Wege = append(d.Wege, fzWegAus{gleise.Kodiere(v), art, x.wege.tempo(k, klasse)})
 	}
-	if fz, ok := baueFahrzeug(p, x.wege, f, basis, &l, x.stand, x.takt, klassenIndex(klasse), nil, int64(a.e.KarteStehtAb.D().Seconds()), meldungen(z, f)); ok && fz.echtzeit {
+	if fz, ok := baueFahrzeug(p, x.wege, f, basis, &l, x.stand, x.takt, klassenIndex(klasse), nil, int64(a.e.KarteStehtAb.D().Seconds()), meldungen(&l)); ok && fz.echtzeit {
 		v := fz.verspaetung
 		d.Verspaetung = &v
 	} else if l.Echtzeit && !l.Ausgefallen { // noch nicht los oder schon da: Verspätung am letzten bedienten Halt davor
