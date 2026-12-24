@@ -123,10 +123,11 @@ func umweltQuellen() map[string]Quelle {
 	phaeno.Uhrzeiten = []string{"07:00"}
 	m["dwd_phaenologie"] = phaeno
 
-	// OpenLigaDB: Spiele der 1. bis 3. Liga und des DFB-Pokals mit Anstoß in UTC, je Saison eine Datei
+	// OpenLigaDB: Spiele der 1. bis 3. Liga und des DFB-Pokals mit Anstoß in UTC, je Saison eine Datei. Die nächste Saison
+	// steht schon dabei: Bis ihr Spielplan da ist, antwortet der Dienst mit einer leeren Liste (2 Byte)
 	liga := basis("einfach", "openligadb")
 	for _, l := range []string{"bl1", "bl2", "bl3", "dfb"} {
-		liga.URLs = append(liga.URLs, openLigaDB+l+"/2026")
+		liga.URLs = append(liga.URLs, openLigaDB+l+"/2026", openLigaDB+l+"/2027")
 	}
 	liga.Uhrzeiten = []string{"04:10"}
 	liga.Lizenz, liga.Namensnennung, liga.Bedingungen = "ODbL 1.0", "OpenLigaDB (ODbL)", "https://www.openligadb.de/"
