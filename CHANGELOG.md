@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- „Zahlen“ antwortet in rund einer statt in 4 bis 9 Sekunden, Gleiswechsel über vier Wochen in unter einer statt in 18, auch
+  mit langer Geschichte. Neue Tabellen `ankunft_drittel` und `gleis_tag`; die Auskunft füllt sie nach dem Start selbst.
+- Zahlen: Strecke und Pünktlichkeit nach Länge zählen heute auch Fahrten, die noch unterwegs sind. Die größte Verspätung ist
+  nicht mehr der Wert 9:06 Stunden, der für alles darüber steht.
+
 ## 0.15.22 (24.12.2026)
 
 - Leihräder und Roller, die länger als 24 Stunden still stehen, erscheinen auf der Karte und im Bestand: am 24.12. fehlten

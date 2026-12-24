@@ -196,6 +196,18 @@ CREATE TABLE IF NOT EXISTS iris_aenderung (
     linie String CODEC(ZSTD(3))
 ) ENGINE = MergeTree PARTITION BY toYYYYMM(betriebstag) ORDER BY (betriebstag, eva, iris_id, art, abgerufen);
 
+-- Gleiswechsel je Betriebstag, Station und Stunde (Ortszeit, 255 ohne Zeit), aus iris_plan und iris_aenderung
+-- (datenbank.VerdichteGleise). plan_zeilen und aenderung_zeilen sagen, aus wie vielen Zeilen der Tag entstand.
+CREATE TABLE IF NOT EXISTS gleis_tag (
+    tag Date,
+    eva UInt32,
+    stunde UInt8,
+    halte UInt64,
+    wechsel UInt64,
+    plan_zeilen UInt64,
+    aenderung_zeilen UInt64
+) ENGINE = MergeTree PARTITION BY tag ORDER BY (tag, eva, stunde);
+
 CREATE TABLE IF NOT EXISTS iris_meldung (
     meldung_id String,
     eva UInt32,
@@ -525,6 +537,19 @@ CREATE TABLE IF NOT EXISTS ankunft_tag (
     ausfaelle UInt64,
     verteilung Array(UInt64)
 ) ENGINE = MergeTree PARTITION BY tag ORDER BY tag;
+
+-- Tageswerte je Drittel der Fahrt (0 Anfang, 1 Mitte, 2 Ende, nach Zahl der Halte) für die Sicht „Zahlen“: drei Zeilen je
+-- Betriebstag. Aus ankunft gerechnet braucht das für jede Frage ein Fenster über alle Fahrten des Tages.
+CREATE TABLE IF NOT EXISTS ankunft_drittel (
+    tag Date,
+    drittel UInt8,
+    halte UInt64,
+    mit UInt64,
+    gefahren UInt64,
+    verspaetung_summe Int64,
+    ausfaelle UInt64,
+    verteilung Array(UInt64)
+) ENGINE = MergeTree PARTITION BY tag ORDER BY (tag, drittel);
 
 -- Stand des Faktenschreibers je Betriebstag
 CREATE TABLE IF NOT EXISTS ankunft_lauf (

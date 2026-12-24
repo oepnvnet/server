@@ -1,13 +1,16 @@
 package abfrage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/oepnvnet/server/internal/datenbank"
 )
 
@@ -45,19 +48,37 @@ type Gleiswechsel struct {
 	Hinweis   string         `json:"hinweis"`
 }
 
-// gleisSQL ist der gemeinsame Kern: je Halt geplantes Gleis und jüngste Gleisangabe.
-const gleisSQL = "WITH p AS (SELECT eva, iris_id, argMax(gleis_an, abgerufen) AS gan, argMax(gleis_ab, abgerufen) AS gab," +
-	" argMax(coalesce(soll_ab, soll_an), abgerufen) AS soll FROM iris_plan WHERE betriebstag BETWEEN toDate(@von) AND toDate(@bis)%s GROUP BY eva, iris_id)," +
-	" c AS (SELECT eva, iris_id, argMaxIf(ist_gleis, abgerufen, ist_gleis != '') AS gl FROM iris_aenderung" +
-	" WHERE betriebstag BETWEEN toDate(@von) AND toDate(@bis)%s GROUP BY eva, iris_id)"
-
-// gleisWechsel ist der Ausdruck „Gleis gewechselt“ über p und c.
-const gleisWechsel = "c.gl != '' AND c.gl != if(p.gab != '', p.gab, p.gan)"
-
 var (
-	abfrageGleiswechselJeStunde  = datenbank.Benenne("gleiswechsel_je_stunde")
-	abfrageGleiswechselJeBahnhof = datenbank.Benenne("gleiswechsel_je_bahnhof")
+	abfrageGleiswechsel       = datenbank.Benenne("gleiswechsel")
+	abfrageGleiswechselNamen  = datenbank.Benenne("gleiswechsel_namen")
+	abfrageGleiswechselLuecke = datenbank.Benenne("gleiswechsel_luecke")
 )
+
+// gleisQuelle wählt, woraus die Zahlen kommen: ganze Tage aus gleis_tag, die letzten Stunden aus den Angaben je Halt. Fehlt
+// in gleis_tag ein Tag, den IRIS hat (nach dem ersten Start holt ihn datenbank.VerdichteGleise nach), rechnet die Abfrage
+// ebenfalls je Halt; der heutige fehlt kurz nach Mitternacht und zählt dann noch nicht.
+func (d *Dienst) gleisQuelle(ctx context.Context, fenster musterFenster, bahnhof bool, par []any) (string, error) {
+	eva := ""
+	if bahnhof {
+		eva = " AND eva IN (@evas)"
+	}
+	if fenster.stunden == 0 {
+		var fehlen uint64
+		if err := d.zeilen(ctx, abfrageGleiswechselLuecke, "SELECT uniqExact(betriebstag) FROM iris_plan WHERE betriebstag BETWEEN toDate(@von) AND toDate(@bis) AND (betriebstag < toDate(@heute) OR @von = @heute)"+
+			" AND betriebstag NOT IN (SELECT tag FROM gleis_tag GROUP BY tag)", append(par, clickhouse.Named("heute", d.ortsTag(d.jetzt()))), func(rows driver.Rows) error { return rows.Scan(&fehlen) }); err != nil {
+			return "", err
+		}
+		if fehlen == 0 {
+			return fmt.Sprintf("(SELECT '' AS t, if(stunde = %d, NULL, stunde) AS h, eva, halte, wechsel FROM gleis_tag WHERE tag BETWEEN toDate(@von) AND toDate(@bis)%s)", datenbank.GleisOhneStunde, eva), nil
+		}
+	}
+	zeit := "" // die letzten Stunden: Halte mit geplanter Zeit im Fenster
+	if fenster.stunden > 0 {
+		zeit = " WHERE soll >= @ab AND soll < @ende"
+	}
+	return "(SELECT if(@mit_tag, ifNull(toString(toDate(soll, @zone)), ''), '') AS t, toHour(soll, @zone) AS h, eva, toUInt64(1) AS halte, toUInt64(wechsel) AS wechsel FROM " +
+		datenbank.GleisHalte("betriebstag BETWEEN toDate(@von) AND toDate(@bis)"+eva) + zeit + ")", nil
+}
 
 // GleiswechselIm liefert Gleiswechsel im Zeitraum: bundesweit mit den Bahnhöfen mit dem höchsten Anteil,
 // mit Bahnhof für die IRIS-Stationen im Umkreis editor.gleiswechsel_umkreis.
@@ -77,12 +98,9 @@ func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechs
 	defer d.frei()
 	g := &Gleiswechsel{MinHalte: d.e.GleiswechselMinHalte, Stunden: []GleisStunde{}}
 	par := []any{clickhouse.Named("von", von), clickhouse.Named("bis", bis), clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("mit_tag", fenster.stunden > 0)}
-	zeit := "" // die letzten Stunden: Halte mit geplanter Zeit im Fenster
 	if fenster.stunden > 0 {
-		zeit = " AND p.soll >= @ab AND p.soll < @ende"
 		par = append(par, clickhouse.Named("ab", fenster.ab), clickhouse.Named("ende", fenster.ende))
 	}
-	eingrenzung := ""
 	if b := strings.TrimSpace(f.Bahnhof); b != "" {
 		g.Bahnhof = b
 		lat, lon, err := d.bahnhofLage(ctx, b, von, bis)
@@ -98,53 +116,56 @@ func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechs
 			d.inSpeicher(schluessel, g, bis)
 			return g, nil
 		}
-		eingrenzung = " AND eva IN (@evas)"
 		par = append(par, clickhouse.Named("evas", evas))
 	}
-	kern := fmt.Sprintf(gleisSQL, eingrenzung, eingrenzung)
-	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageGleiswechselJeStunde, kern+" SELECT if(@mit_tag, toString(toDate(p.soll, @zone)), '') AS t, toUInt8(toHour(p.soll, @zone)) AS h, count(), countIf("+gleisWechsel+") FROM p LEFT JOIN c USING (eva, iris_id)"+
-		" WHERE if(p.gab != '', p.gab, p.gan) != '' AND p.soll IS NOT NULL"+zeit+" GROUP BY t, h ORDER BY t, h", par...)
+	quelle, err := d.gleisQuelle(ctx, fenster, g.Bahnhof != "", par)
 	if err != nil {
-		return nil, uebersetze(err)
+		return nil, err
 	}
-	for rows.Next() {
-		var s GleisStunde
-		var h uint8
-		if err := rows.Scan(&s.Tag, &h, &s.Halte, &s.Wechsel); err != nil {
-			rows.Close()
-			return nil, uebersetze(err)
+	// Stunden und Bahnhöfe aus einem Durchgang
+	spalten, gruppen := "toUInt8(grouping(t)) AS je_bahnhof, t, h, toUInt32(eva) AS station", "GROUPING SETS ((t, h), (eva))"
+	if g.Bahnhof != "" {
+		spalten, gruppen = "toUInt8(0) AS je_bahnhof, t, h, toUInt32(0) AS station", "t, h"
+	}
+	je := map[uint32]GleisBahnhof{}
+	if err := d.zeilen(ctx, abfrageGleiswechsel, "SELECT "+spalten+", sum(halte), sum(wechsel) FROM "+quelle+" GROUP BY "+gruppen+" ORDER BY je_bahnhof, t, h, station", par, func(rows driver.Rows) error {
+		var jeBahnhof uint8
+		var t string
+		var h *uint8
+		var eva uint32
+		var halte, wechsel uint64
+		if err := rows.Scan(&jeBahnhof, &t, &h, &eva, &halte, &wechsel); err != nil {
+			return err
 		}
-		s.Stunde, s.Prozent = int(h), prozentVon(s.Wechsel, s.Halte)
-		g.Halte += s.Halte
-		g.Wechsel += s.Wechsel
-		g.Stunden = append(g.Stunden, s)
+		if jeBahnhof == 1 {
+			je[eva] = GleisBahnhof{Halte: halte, Wechsel: wechsel, Prozent: prozentVon(wechsel, halte)}
+		} else if h != nil { // ohne Zeit zählt ein Halt nur für den Bahnhof
+			g.Halte += halte
+			g.Wechsel += wechsel
+			g.Stunden = append(g.Stunden, GleisStunde{Tag: t, Stunde: int(*h), Halte: halte, Wechsel: wechsel, Prozent: prozentVon(wechsel, halte)})
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, uebersetze(err)
-	}
-	rows.Close()
 	g.Prozent, g.Gefunden = prozentVon(g.Wechsel, g.Halte), g.Halte > 0
 	if g.Bahnhof == "" && g.Halte > 0 {
-		rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageGleiswechselJeBahnhof, kern+", n AS (SELECT toUInt32(assumeNotNull(eva)) AS eva, argMax(name, abgerufen) AS name FROM netex_bahnhof WHERE eva IS NOT NULL GROUP BY eva)"+
-			" SELECT any(n.name) AS name, count() AS halte, countIf("+gleisWechsel+") AS wechsel FROM p LEFT JOIN c USING (eva, iris_id) LEFT JOIN n ON n.eva = p.eva"+
-			" WHERE if(p.gab != '', p.gab, p.gan) != ''"+zeit+" GROUP BY p.eva HAVING halte >= @min AND name != '' ORDER BY wechsel / halte DESC LIMIT @anzahl",
-			append(par, clickhouse.Named("min", uint64(d.e.GleiswechselMinHalte)), clickhouse.Named("anzahl", uint64(d.e.GleiswechselAnzahl)))...)
-		if err != nil {
-			return nil, uebersetze(err)
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b GleisBahnhof
-			if err := rows.Scan(&b.Bahnhof, &b.Halte, &b.Wechsel); err != nil {
-				return nil, uebersetze(err)
+		if err := d.zeilen(ctx, abfrageGleiswechselNamen, "SELECT toUInt32(assumeNotNull(eva)) AS e, argMax(name, abgerufen) FROM netex_bahnhof WHERE eva IS NOT NULL GROUP BY e", nil, func(rows driver.Rows) error {
+			var eva uint32
+			var name string
+			err := rows.Scan(&eva, &name)
+			if b, ok := je[eva]; ok && name != "" && b.Halte >= uint64(d.e.GleiswechselMinHalte) {
+				b.Bahnhof = name
+				g.Bahnhoefe = append(g.Bahnhoefe, b)
 			}
-			b.Prozent = prozentVon(b.Wechsel, b.Halte)
-			g.Bahnhoefe = append(g.Bahnhoefe, b)
+			return err
+		}); err != nil {
+			return nil, err
 		}
-		if err := rows.Err(); err != nil {
-			return nil, uebersetze(err)
-		}
+		slices.SortFunc(g.Bahnhoefe, func(x, y GleisBahnhof) int {
+			return cmp.Or(cmp.Compare(y.Prozent, x.Prozent), cmp.Compare(y.Halte, x.Halte), strings.Compare(x.Bahnhof, y.Bahnhof))
+		})
+		g.Bahnhoefe = g.Bahnhoefe[:min(len(g.Bahnhoefe), d.e.GleiswechselAnzahl)]
 	}
 	g.Hinweis = "Gleisangaben der DB (IRIS); ein Halt zählt als Wechsel, wenn das zuletzt gemeldete Gleis vom geplanten abweicht."
 	if g.Bahnhof != "" && !g.Gefunden {

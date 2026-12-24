@@ -269,11 +269,11 @@ feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
   `anlagen_ausfall_grund`, `anlagen_beginn`, `anlagen_bestand`, `anlagen_meldungen_am`, `anlagen_stammdaten`,
   `anlagen_verlauf`, `bahnhoefe_im_netz`, `bahnhof_lage`, `bahnsteige_am`, `editor_datenstand`, `editor_frage`,
   `editor_werte`, `editor_zusatz`, `entstehung`, `erkunden_karte`, `erkunden_kennzahlen`, `erkunden_pivot`,
-  `erkunden_rangliste`, `erkunden_verlauf`, `evas_fuer`, `gleiswechsel_je_bahnhof`, `gleiswechsel_je_stunde`,
+  `erkunden_rangliste`, `erkunden_verlauf`, `evas_fuer`, `gleiswechsel`, `gleiswechsel_luecke`, `gleiswechsel_namen`,
   `karte_leih_erste`, `karte_leih_neue`, `karte_leih_stationen`, `karte_leih_systeme`, `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
   `nutzung_rangliste`, `nutzung_suchen`, `nutzung_verteilt`, `orte_gemeinden`, `orte_standort`, `plan_netz`,
   `plan_version`, `puffer_am`, `suche_orte`, `ursachen`, `verbindungen_plan`, `verbindungen_werte`, `wetter_zu`,
-  `zahlen_gattungen`, `zahlen_stufen`, `zahlen_tag`, `zahlen_verlauf`, `zusaetze`, `zusammenhang_land`,
+  `zahlen_drittel`, `zahlen_fahrten`, `zahlen_gattungen`, `zahlen_spitze`, `zahlen_stufen`, `zahlen_tag`, `zahlen_verlauf`, `zusaetze`, `zusammenhang_land`,
   `zusammenhang_warnung`, `zusammenhang_woche`
 - Zusammenhänge (zusammenhang): `zusammenhaenge_messnetz`, `zusammenhaenge_offen`, `zusammenhaenge_quellen`, `zusammenhaenge_stand`,
   `zusammenhaenge_tag`, `zusammenhaenge_tageswerte`, `zusammenhaenge_vorhanden`
@@ -3015,3 +3015,12 @@ nach 14 s, in `system.query_log` am 17. und 19.11.2026 mehrfach. „Zusammenhän
 - Beim ersten Start nach dem Ausrollen baut der Faktenschreiber `ankunft_tag` für alle vorhandenen Tage nach (Log
   „Faktentabelle verdichtet“ mit `nachgeholt`). Die Runde für den heutigen Tag folgt danach.
 - Rückweg: Dienste auf das vorige Image zurücksetzen. `ankunft_tag` stört die ältere Fassung nicht; sie liest die Tabelle nicht.
+- Seit dem 25.12.2026 liest „Zahlen“ auch Gattungen, Stufen, Umfang und Drittel der Fahrt aus den verdichteten Tabellen
+  (`ankunft_linie`, `ankunft_tag`, `ankunft_bahnhof`, `ankunft_drittel` mit drei Zeilen je Tag). Über `ankunft` gehen nur noch
+  die Fahrten mit ihrer Länge, die größte Verspätung und die Ausreißer je Quelle. Die Abfragen eines Tages brauchen am Server
+  nacheinander 1,0 statt 7 bis 8 s und laufen nebeneinander. Verspätungen über 9 Stunden speichert die Auskunft als
+  32.767 Sekunden; dieser Wert zählt nicht mehr als größte Verspätung.
+- **Gleiswechsel** liest `gleis_tag`: je Tag, Station und Stunde die Halte mit Gleisangabe und die mit anderem Gleis. Die
+  Auskunft, die Fakten schreibt, baut alle 10 Minuten die Tage neu, zu denen `iris_plan` oder `iris_aenderung` Zeilen bekam, und
+  holt nach dem ersten Start alle nach (Log „Gleiswechsel je Tag gezählt“). Fehlt ein Tag noch, rechnet die Antwort mit den
+  Angaben je Halt. Die letzten Stunden (`stunden`) rechnet sie immer so.

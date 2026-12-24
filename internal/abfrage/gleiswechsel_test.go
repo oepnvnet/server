@@ -12,9 +12,13 @@ import (
 func TestGleiswechselBundesweit(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	e.GleiswechselMinHalte, e.GleiswechselAnzahl = 50, 3 // andere Werte als die Vorgabe
+	h := func(h uint8) *uint8 { return &h }
 	d, l := anlagenDienst(t, e,
-		regel{"netex_bahnhof", [][]any{{"Essen Hbf", uint64(773), uint64(318)}, {"Köln Hbf", uint64(900), uint64(90)}}},
-		regel{"toHour(p.soll", [][]any{{"", uint8(7), uint64(1000), uint64(30)}, {"", uint8(8), uint64(1000), uint64(10)}}},
+		regel{"netex_bahnhof", [][]any{{uint32(8000098), "Essen Hbf"}, {uint32(8000207), "Köln Hbf"}, {uint32(1), "Kleinhalt"}}},
+		regel{"uniqExact(betriebstag)", [][]any{{uint64(0)}}},
+		regel{"GROUPING SETS", [][]any{{uint8(0), "", h(7), uint32(0), uint64(1000), uint64(30)}, {uint8(0), "", h(8), uint32(0), uint64(1000), uint64(10)},
+			{uint8(0), "", (*uint8)(nil), uint32(0), uint64(5), uint64(0)}, // ohne Zeit
+			{uint8(1), "", (*uint8)(nil), uint32(8000207), uint64(900), uint64(90)}, {uint8(1), "", (*uint8)(nil), uint32(8000098), uint64(773), uint64(318)}, {uint8(1), "", (*uint8)(nil), uint32(1), uint64(49), uint64(49)}}},
 	)
 	g, err := d.GleiswechselIm(context.Background(), Musterfrage{Von: "2026-10-07"})
 	if err != nil {
@@ -24,7 +28,7 @@ func TestGleiswechselBundesweit(t *testing.T) {
 		t.Fatalf("Gleiswechsel: %+v", g)
 	}
 	sql := strings.Join(l.sqls, "\n")
-	for _, teil := range []string{"argMaxIf(ist_gleis", "@min", "LIMIT @anzahl", "toHour(p.soll, @zone)"} {
+	for _, teil := range []string{"FROM gleis_tag WHERE tag BETWEEN"} {
 		if !strings.Contains(sql, teil) {
 			t.Fatalf("SQL ohne %q", teil)
 		}
@@ -32,10 +36,12 @@ func TestGleiswechselBundesweit(t *testing.T) {
 }
 
 func TestGleiswechselAmBahnhof(t *testing.T) {
+	sieben := uint8(7)
 	d, l := anlagenDienst(t, einstellungen.Vorgaben().Editor,
 		regel{"FROM ankunft_bahnhof_aktuell", [][]any{{50.943, 6.958, uint64(145)}}},
+		regel{"uniqExact(betriebstag)", [][]any{{uint64(0)}}},
 		regel{"lower(name) IN (@namen)", [][]any{{uint32(8000207)}}},
-		regel{"toHour(p.soll", [][]any{{"", uint8(7), uint64(100), uint64(8)}}},
+		regel{"FROM gleis_tag WHERE tag BETWEEN", [][]any{{uint8(0), "", &sieben, uint32(0), uint64(100), uint64(8)}}},
 	)
 	g, err := d.GleiswechselIm(context.Background(), Musterfrage{Von: "2026-10-07", Bahnhof: "Köln Hbf"})
 	if err != nil || g.Bahnhof != "Köln Hbf" || !g.Gefunden || g.Prozent != 8 || len(g.Bahnhoefe) != 0 {

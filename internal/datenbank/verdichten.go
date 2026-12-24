@@ -8,9 +8,12 @@ import (
 	"time"
 )
 
+// VerteilungBis ist die letzte Minute, die verteilung einzeln zählt.
+const VerteilungBis = 60
+
 // zaehlwerte sind die Spalten der verdichteten Tabellen nach den Schlüsseln (Reihenfolge wie im Schema).
 // verteilung: je gefahrenem Halt mit Echtzeit eine 1 an der Stelle der angefangenen Verspätungsminute
-// (0 bis 60, 61 = mehr); sumForEach legt Felder verschiedener Länge stellenweise zusammen.
+// (0 bis VerteilungBis, danach eine Stelle für mehr); sumForEach legt Felder verschiedener Länge stellenweise zusammen.
 const zaehlwerte = `count(), countIf(echtzeit = 1), countIf(echtzeit = 1 AND status = 'gefahren'),
   sumIf(toInt64(verspaetung_s), echtzeit = 1 AND status = 'gefahren'),
   countIf(echtzeit = 1 AND status IN ('ausgefallen', 'ausgelassen')),
@@ -43,14 +46,38 @@ var (
 	abfrageVerdichtungBau      = Benenne("verdichtung_bautabellen")
 )
 
-// Verdichtungen nennt je verdichteter Tabelle den SELECT-Teil vor den Zählwerten und die Gruppierung. Vorwerte
-// sind Zählwerte, die zwischen Schlüssel und den gemeinsamen Zählwerten stehen (nur ankunft_tag).
-var Verdichtungen = []struct{ Tabelle, Schluessel, Vorwerte, Gruppen string }{
-	{"ankunft_tag", "tag", fahrtenwerte, "tag"},
-	{"ankunft_linie", "tag, stunde, wochentag, linie, betreiber, route_type, verkehrsmittel, bundesland, landkreis, tagesart, feiertag, ferien, wetter, wetter_ereignis, echtzeit_quelle, echtzeit", "",
-		"tag, stunde, wochentag, linie, betreiber, route_type, verkehrsmittel, bundesland, landkreis, tagesart, feiertag, ferien, wetter, wetter_ereignis, echtzeit_quelle, echtzeit"},
-	{"ankunft_bahnhof", "tag, wochentag, station, any(station_name), any(bundesland), any(landkreis), any(gemeinde), any(tagesart), any(feiertag), any(ferien), wetter, wetter_ereignis, linie, betreiber, route_type, verkehrsmittel, echtzeit_quelle, echtzeit, any(lat), any(lon)", "",
-		"tag, wochentag, station, wetter, wetter_ereignis, linie, betreiber, route_type, verkehrsmittel, echtzeit_quelle, echtzeit"},
+// mitDrittel ergänzt die Zeilen aus ankunft um das Drittel der Fahrt, in dem der Halt liegt (0, 1, 2). Dafür müssen alle
+// Halte einer Fahrt dabei sein, siehe fahrtenwerte. Der Hash statt der Kennung halbiert den Speicher der Sortierung.
+const mitDrittel = `(SELECT tag, echtzeit, status, verspaetung_s, multiIf(pos * 3 < n, 0, pos * 3 < 2 * n, 1, 2) AS drittel
+  FROM (SELECT tag, echtzeit, status, verspaetung_s, pos, max(pos) OVER (PARTITION BY cityHash64(fahrt)) + 1 AS n FROM %s))`
+
+// MitDrittel ergänzt Zeilen aus ankunft um die Spalte drittel; von ist der Teil nach FROM.
+func MitDrittel(von string) string { return fmt.Sprintf(mitDrittel, von) }
+
+// Verdichtung baut eine verdichtete Tabelle. Schluessel ist der SELECT-Teil vor den Zählwerten; Vorwerte sind Zählwerte
+// zwischen Schlüssel und den gemeinsamen Zählwerten (nur ankunft_tag); Quelle ergänzt die Zeilen aus ankunft (leer: wie sie sind).
+type Verdichtung struct{ Tabelle, Schluessel, Vorwerte, Gruppen, Quelle string }
+
+// Verdichtungen sind alle verdichteten Tabellen.
+var Verdichtungen = []Verdichtung{
+	{Tabelle: "ankunft_tag", Schluessel: "tag", Vorwerte: fahrtenwerte, Gruppen: "tag"},
+	{Tabelle: "ankunft_drittel", Schluessel: "tag, drittel", Gruppen: "tag, drittel", Quelle: mitDrittel},
+	{Tabelle: "ankunft_linie", Schluessel: "tag, stunde, wochentag, linie, betreiber, route_type, verkehrsmittel, bundesland, landkreis, tagesart, feiertag, ferien, wetter, wetter_ereignis, echtzeit_quelle, echtzeit",
+		Gruppen: "tag, stunde, wochentag, linie, betreiber, route_type, verkehrsmittel, bundesland, landkreis, tagesart, feiertag, ferien, wetter, wetter_ereignis, echtzeit_quelle, echtzeit"},
+	{Tabelle: "ankunft_bahnhof", Schluessel: "tag, wochentag, station, any(station_name), any(bundesland), any(landkreis), any(gemeinde), any(tagesart), any(feiertag), any(ferien), wetter, wetter_ereignis, linie, betreiber, route_type, verkehrsmittel, echtzeit_quelle, echtzeit, any(lat), any(lon)",
+		Gruppen: "tag, wochentag, station, wetter, wetter_ereignis, linie, betreiber, route_type, verkehrsmittel, echtzeit_quelle, echtzeit"},
+}
+
+// auswahl ist die Abfrage, die eine Tabelle aus Zeilen von ankunft baut; von ist der Teil nach FROM, etwa "ankunft WHERE tag = …".
+func (v Verdichtung) auswahl(von string) string {
+	werte := zaehlwerte
+	if v.Vorwerte != "" {
+		werte = v.Vorwerte + ", " + zaehlwerte
+	}
+	if v.Quelle != "" {
+		von = fmt.Sprintf(v.Quelle, von)
+	}
+	return "SELECT " + v.Schluessel + ", " + werte + " FROM " + von + " GROUP BY " + v.Gruppen
 }
 
 // VerdichtungsGruppen liefert die Gruppierung einer verdichteten Tabelle: eine Zeile je Wert dieser Spalten und Tag,
@@ -98,7 +125,7 @@ type Verdichtungsbericht struct {
 // VerdichteRunde; der Neuaufbau ist der Weg, wenn ein Tag nicht mehr zu ankunft passt.
 func (c *ClickHouse) VerdichteAnkunft(ctx context.Context, tag time.Time) error {
 	for _, v := range Verdichtungen {
-		if err := c.verdichteTabelle(ctx, tag, v.Tabelle, v.Schluessel, v.Vorwerte, v.Gruppen); err != nil {
+		if err := c.verdichteTabelle(ctx, tag, v); err != nil {
 			return err
 		}
 	}
@@ -106,13 +133,8 @@ func (c *ClickHouse) VerdichteAnkunft(ctx context.Context, tag time.Time) error 
 }
 
 // verdichteTabelle baut eine verdichtete Tabelle für einen Tag neu (Bautabelle, Tausch der Partition).
-func (c *ClickHouse) verdichteTabelle(ctx context.Context, tag time.Time, tabelle, schluessel, vorwerte, gruppen string) error {
-	werte := zaehlwerte
-	if vorwerte != "" {
-		werte = vorwerte + ", " + zaehlwerte
-	}
-	return c.tauschePartition(ctx, abfrageVerdichten, tag, tabelle, "SELECT "+schluessel+", "+werte+
-		" FROM ankunft FINAL WHERE tag = '"+tagText(tag)+"' GROUP BY "+gruppen)
+func (c *ClickHouse) verdichteTabelle(ctx context.Context, tag time.Time, v Verdichtung) error {
+	return c.tauschePartition(ctx, abfrageVerdichten, tag, v.Tabelle, v.auswahl("ankunft FINAL WHERE tag = '"+tagText(tag)+"'"))
 }
 
 // tauschePartition füllt eine frische Bautabelle mit dem Ergebnis von auswahl und tauscht damit die Partition des
@@ -141,13 +163,9 @@ func (c *ClickHouse) tauschePartition(ctx context.Context, a *Abfrage, tag time.
 // wie PruefeVerdichtung. Ohne runde (Nullzeit) prüft sie nur.
 func (c *ClickHouse) VerdichteRunde(ctx context.Context, tag, runde time.Time, abgeschlossen, genau bool, faktor float64) (Verdichtungsbericht, error) {
 	if !runde.IsZero() {
-		wo := " FROM ankunft WHERE tag = '" + tagText(tag) + "' AND geschrieben = '" + runde.UTC().Format(time.DateTime) + "' GROUP BY "
+		von := "ankunft WHERE tag = '" + tagText(tag) + "' AND geschrieben = '" + runde.UTC().Format(time.DateTime) + "'"
 		for _, v := range Verdichtungen {
-			werte := zaehlwerte
-			if v.Vorwerte != "" {
-				werte = v.Vorwerte + ", " + zaehlwerte
-			}
-			sql := "INSERT INTO " + v.Tabelle + " (" + strings.Join(Spalten[v.Tabelle], ", ") + ") SELECT " + v.Schluessel + ", " + werte + wo + v.Gruppen
+			sql := "INSERT INTO " + v.Tabelle + " (" + strings.Join(Spalten[v.Tabelle], ", ") + ") " + v.auswahl(von)
 			if err := c.conn.Exec(ctx, abfrageVerdichtenRunde, sql); err != nil {
 				return Verdichtungsbericht{}, fmt.Errorf("Neue Zeilen des %s lassen sich nicht in %s einrechnen: %w", tag.Format("02.01.2006"), v.Tabelle, err)
 			}
@@ -228,7 +246,7 @@ func (c *ClickHouse) PruefeVerdichtung(ctx context.Context, tag time.Time, abges
 	if len(falsch) > 0 {
 		for _, v := range Verdichtungen {
 			if slices.Contains(falsch, v.Tabelle) {
-				if err := c.verdichteTabelle(ctx, tag, v.Tabelle, v.Schluessel, v.Vorwerte, v.Gruppen); err != nil {
+				if err := c.verdichteTabelle(ctx, tag, v); err != nil {
 					return b, err
 				}
 			}

@@ -20,6 +20,7 @@ func TestLeserAnweisungen(t *testing.T) {
 		"GRANT SELECT ON fahrtenschreiber.ankunft_linie TO editor",
 		"GRANT SELECT ON fahrtenschreiber.ankunft_bahnhof TO editor",
 		"GRANT SELECT ON fahrtenschreiber.ankunft_tag TO editor",
+		"GRANT SELECT ON fahrtenschreiber.ankunft_drittel TO editor",
 	} {
 		if !strings.Contains(alle, teil) {
 			t.Fatalf("fehlt: %s\n%s", teil, alle)
