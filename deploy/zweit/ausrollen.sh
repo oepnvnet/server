@@ -4,7 +4,8 @@
 #   sudo bash /opt/oepnv-zweit/repo/deploy/zweit/ausrollen.sh [main|<Tag>|<Commit>]
 #
 # Ohne Angabe gilt main (origin/main). Das Image heißt oepnv-zweit:<Commit, 12 Zeichen> und wird zu oepnv-zweit:aktuell;
-# das bisherige bleibt als oepnv-zweit:vorher, zurueck.sh kehrt dahin zurück. Gebaut wird in einem eigenen BuildKit
+# das bisherige bleibt als oepnv-zweit:vorher, zurueck.sh kehrt dahin zurück. Die Dienste starten mit der ID des Images
+# (/opt/oepnv-zweit/abbild.env). Gebaut wird in einem eigenen BuildKit
 # mit ZWEIT_BAUER_CPUS Kernen und ZWEIT_BAUER_SPEICHER Speicher, damit das Bauen dem laufenden Stapel nichts nimmt.
 # Beim ersten Lauf legt das Skript Checkout, Datenordner und Bauer an; /opt/oepnv-zweit/.env muss es schon geben
 # (Vorlage env.vorlage). Endet mit Fehler, wenn ein Dienst nicht gesund wird; der Stapel bleibt dann auf dem neuen
@@ -61,6 +62,7 @@ haupt() {
     printf '%s\n' "$bisher" > "$ZWEIT_WURZEL/stand.vorher"
   fi
   docker tag "$bild" oepnv-zweit:aktuell
+  abbild_merken "$bild"
   printf '%s\n' "$sha" > "$ZWEIT_WURZEL/stand"
 
   OBERFLAECHE_ZIEL="$ZWEIT_DATEN/oberflaeche" bash "$ZWEIT_REPO/deploy/oberflaeche.sh" \

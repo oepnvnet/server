@@ -27,6 +27,7 @@ haupt() {
   docker tag oepnv-zweit:vorher oepnv-zweit:aktuell
   docker tag oepnv-zweit:zwischen oepnv-zweit:vorher
   docker rmi oepnv-zweit:zwischen >/dev/null
+  abbild_merken oepnv-zweit:aktuell
   printf '%s\n' "$vorher" > "$ZWEIT_WURZEL/stand"
   printf '%s\n' "$jetzt" > "$ZWEIT_WURZEL/stand.vorher"
 

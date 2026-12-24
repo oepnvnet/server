@@ -562,7 +562,7 @@ Container (Stand je Compose-Projekt; ✓ erfüllt):
 | oepnv-anmeldung | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | oepnv-monitoring | ✓ | ✓ (cAdvisor seit 17.12. nur SYSLOG und DAC_READ_SEARCH) | ✓ (cAdvisor seit 17.12.) | ✓ | ✓ | ✓ |
 | oepnv-next | ✓ | ✓ (nur NET_BIND_SERVICE) | ✓ seit 17.12. | ✓ | ✓ | ✓ |
-| oepnv-zweit | ✓ | ✓ | ✓ | ClickHouse ✓; die Go-Dienste als `oepnv-zweit:aktuell` (auf der VM gebaut, Stand in `/opt/oepnv-zweit/stand`, #61) | ✓ | ✓ |
+| oepnv-zweit | ✓ | ✓ | ✓ | ✓ (die auf der VM gebauten Go-Dienste über die Abbild-ID) | ✓ | ✓ |
 | oepnv-status | ✓ | ✓ | ✓ | ✓ (Abbild-ID) | ✓ | ✓ |
 | beszel-agent (`/opt/beszel-agent`, `deploy/beszel`) | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | 64 MB, 0,25 Kern seit 17.12. |
 | deploy (laufender Stapel) | – | – | – | ClickHouse nur `25.8`, Go-Dienste `fahrtenschreiber:lokal` | Vorgabe des Daemons | ✓ |
@@ -570,7 +570,7 @@ Container (Stand je Compose-Projekt; ✓ erfüllt):
 Der Eingang läuft weiter mit dem Container vom 16.12.2026 (er wird nie neu erstellt, sonst reißen Verbindungen ab);
 `deploy/proxy/compose.yml` und `deploy/proxy/cache/compose.yml` tragen Digest, no-new-privileges, Protokollgrenze und
 `127.0.0.1:8090` und gelten beim Wechsel auf den Eingang mit Zwischenspeicher. Der laufende Stapel bleibt unverändert;
-der zweite Stapel, der ihn beim Wechsel ersetzt, erfüllt alles bis auf das Abbild über den Digest.
+der zweite Stapel, der ihn beim Wechsel ersetzt, erfüllt alles.
 
 Weiteres auf der VM:
 
@@ -1889,7 +1889,7 @@ Rohdaten. Dateien: `deploy/zweit/`.
 | Zugangsdaten | `/opt/oepnv-zweit/.env` (Rechte 600): `CLICKHOUSE_PASSWORT`, `CLICKHOUSE_EDITOR_PASSWORT`; Vorlage `env.vorlage` |
 | Daten | `/daten/oepnv/zweit/`: `clickhouse/`, `daten/` (Rohspeicher des eigenen Sammlers), `tage/`, `oberflaeche/`, `gleise/` (Streckendateien, siehe unten) |
 | Gelesen, nur lesend | `/daten/fahrtenschreiber/daten/roh` und `woerterbuecher/` des laufenden Stapels |
-| Image | `oepnv-zweit:<Commit>`, in Betrieb `oepnv-zweit:aktuell`, der Stand davor `oepnv-zweit:vorher` |
+| Image | `oepnv-zweit:<Commit>`, in Betrieb auch `oepnv-zweit:aktuell`, der Stand davor `oepnv-zweit:vorher`; die Dienste starten mit der ID aus `/opt/oepnv-zweit/abbild.env` |
 | ClickHouse | gleiche Hauptversion wie der laufende Stapel, über den Digest festgelegt; Prometheus-Endpunkt eingebaut |
 | Meldungen | keine: `benachrichtigung.ziele` leer, keine SMTP-Zugangsdaten, kein Wächter |
 

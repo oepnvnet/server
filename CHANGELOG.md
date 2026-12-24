@@ -9,6 +9,12 @@ in Konfiguration, Datenformat oder API.
   mindestens drei Stunden: Fahrten, die noch unterwegs sind oder gerade ankamen, zählen vorläufig mit, bis sie endgültig
   feststehen. Der Faktenschreiber läuft dafür alle 5 statt 10 Minuten (`editor.schreibtakt`). (#41)
 
+## 0.14.13 (24.12.2026)
+
+- Zweiter Stapel: `ausrollen.sh` und `zurueck.sh` starten die Go-Dienste über die ID des Abbilds
+  (`/opt/oepnv-zweit/abbild.env`) statt über das Tag `oepnv-zweit:aktuell` (#61). Geänderte Einstellungen von ClickHouse
+  erstellen deren Container beim Ausrollen neu; bisher galten sie erst nach einem Neustart von Hand.
+
 ## 0.14.12 (24.12.2026)
 
 - Fahrzeugkarte: Neue Dateien der Dienste `gleise` und `strassen` gelten nach höchstens `auskunft.karte_gleise_pruefen`
