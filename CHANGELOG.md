@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.35 (24.12.2026)
+
 - Neuaufbau der Geschichte: `neuaufbau.sh` prüft jeden Tag, bevor es tauscht (leer, unvollständig, doppelt, falscher Fahrplan,
   verdichtete Tabellen), und schreibt schlechte neu. Die letzten Tage entstehen erst, wenn alle Quellen aufgeholt haben.
   Startet die öffentliche Seite nach dem Tausch nicht, gilt von selbst wieder der Stand davor, auch nach einem harten
