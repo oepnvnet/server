@@ -30,9 +30,12 @@ aktiv = false
 [auskunft]
 # wie beim laufenden Stapel
 echtzeit_max_aenderungen = 450000000
-# weniger Tage im Speicher als beim laufenden Stapel (31 und 28): der Stapel hat 4 GiB statt 16 GiB
+# weniger Tage im Speicher als beim laufenden Stapel (31 und 28): die Auskunft hat 5 GiB statt 16 GiB
 tage_im_speicher = 4
 vorladen_tage = 2
+# ein Tag einer Reise zugleich statt zwei: jeder belegt rund 1 GiB. Mit zweien beendete der Kernel die Auskunft bis zum
+# 24.12.2026 jede Nacht kurz nach 5 Uhr, wenn sie die gefragten Strecken um den Vortag ergänzt.
+reise_zeiten_gleichzeitig = 1
 # öffentliche Seite seit dem Umschalten: Adresssuche (Photon) und NINA-Warnungen mit den Vorgaben, Länder-Sperre wie
 # beim bisherigen Stapel (Listen von ipdeny.com, zwischengespeichert im Ordner der Tagesdateien)
 sperr_laender = ["cn"]

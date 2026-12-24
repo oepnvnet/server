@@ -1947,10 +1947,10 @@ Antwort-Abgleich, Zugänge mit Schlüssel, ZIP-Ablage (`inhalt-ablegen`), Kontin
 
 ### Grenzen
 
-Bemessen nach dem freien Speicher der VM (rund 12 bis 16 GiB von 27 GiB), nicht nach den Grenzen des laufenden
-Stapels, deren Summe schon über dem Speicher der VM liegt. Jeder Dienst hat `cpu_shares` 256 (der laufende Stapel
-1024: bei Knappheit bekommt er die CPU zuerst) und `oom_score_adj` 500 (bei Speichermangel beendet der Kernel
-zuerst Dienste dieses Stapels). Alle Dienste laufen mit nur lesbarem Wurzeldateisystem, ohne Capabilities, mit
+Bemessen nach dem freien Speicher der VM, nicht nach den Grenzen des laufenden Stapels, deren Summe schon über dem
+Speicher der VM liegt. Seit dem Umschalten am 19.12.2026 ist dieser Stapel die öffentliche Seite: `auskunft` und
+`clickhouse` haben `cpu_shares` 1024 wie der bisherige Stapel und `oom_score_adj` -300 (bei Speichermangel beendet der
+Kernel sie zuletzt), `verarbeiter` und `sammler` `cpu_shares` 512. Alle Dienste laufen mit nur lesbarem Wurzeldateisystem, ohne Capabilities, mit
 `no-new-privileges` und Log-Rotation (3 × 20 MB); ClickHouse läuft als Benutzer 101 ohne Startskript-Rechte.
 
 | Dienst | CPU | Speicher | `GOMEMLIMIT` | Gemessen |
@@ -1958,7 +1958,7 @@ zuerst Dienste dieses Stapels). Alle Dienste laufen mit nur lesbarem Wurzeldatei
 | clickhouse | 2 | 5 GiB (`max_server_memory_usage` 4 GiB, je Abfrage 1,5 GB, kleine Caches, 4 Hintergrundplätze) | | 0,5 bis 0,9 GiB; beim Aufholen bis 1,6 Kerne |
 | sammler | 0,5 | 1,5 GiB | 1200 MiB | rund 20 MiB, beim täglichen Abruf der NeTEx-Datei kurz 1,1 GiB |
 | verarbeiter | 2 | 4,5 GiB | 3500 MiB | lebend höchstens rund 3,1 GiB (GTFS-Fahrplan von DELFI neben der Erkennung aller Quellen), siehe unten; beim Neuaufbau `ZWEIT_VERARBEITER_CPUS=4` |
-| auskunft | 2 | 4 GiB | 3200 MiB | 3,1 bis 3,4 GiB mit vier Tagen im Speicher; Fahrplan in 30 s geladen |
+| auskunft | 2 | 5 GiB | 4000 MiB | lebend 2,2 GiB mit vier Tagen im Speicher, 3,2 GiB, solange eine Reise rechnet; Fahrplan in 30 s geladen |
 
 Die Werte stehen als Vorgaben in `compose.yml` und lassen sich in `/opt/oepnv-zweit/.env` ändern
 (`ZWEIT_<DIENST>_CPUS`, `_SPEICHER`, `_GOMEMLIMIT`); `dc` in `lib.sh` (und damit `ausrollen.sh` und `zurueck.sh`) gibt
@@ -1986,6 +1986,18 @@ Der Neustart schrieb in beiden Fassungen keine Zeile neu. Daraus die Grenzen: le
 Betrieb dieselben, beim Neuaufbau nur mehr Kerne. Der laufende Stapel (0.3.3) hat dieselbe Erkennung als Text und
 liegt bei 4,2 von 6 GiB.
 
+**Speicher der Auskunft (24.12.2026).** Vom 19. bis zum 24.12.2026 startete die Auskunft 28-mal neu, immer durch den
+Kernel beendet; jeder Neustart kostete die öffentliche Seite rund 20 Sekunden bis eine Minute. Zwei Ursachen:
+
+- 6-mal an der eigenen Grenze von 4 GiB: fünfmal kurz nach 5 Uhr, wenn sie die gefragten Strecken um den Vortag
+  ergänzt (`auskunft.reise_zeiten_nacht_stunde`), einmal beim Laden eines neuen Fahrplans neben dem alten. Der nächtliche
+  Lauf wurde nie fertig. Je Tag, der zugleich rechnet, kommt rund 1 GiB dazu. Gemessen auf dem Rechner mit Lübeck Hbf →
+  München Hbf, 5 bis 22 Uhr, `GOGC=10`: lebend 1,24 GiB vorher, 2,27 GiB mit einem Tag, 3,18 GiB mit zwei. Darum
+  `reise_zeiten_gleichzeitig = 1` und 5 GiB.
+- 22-mal, weil der VM der Speicher ausging: Der Dienst `strassen` des bisherigen Stapels lud alle sechs Stunden das ganze
+  Straßennetz (5,7 bis 7,3 GiB), auch wenn es nichts zu tun gab, und `oom_score_adj` 500 machte die öffentliche Seite zum
+  ersten Opfer. Der Verarbeiter wurde dabei 6-mal beendet.
+
 **Speicher von ClickHouse (#97).** `system.metric_log` hat je Kennzahl eine Spalte (1.435 in 25.8). Sobald ein
 zusammengeführter Teil größer als `min_bytes_for_wide_part` (10 MiB) wird, schreibt ClickHouse ihn breit, mit einem
 eigenen Schreibpuffer je Spalte und Teilstrom: rund 3,7 GiB, fast nie beschrieben, aber gezählt. Im zweiten Stapel war
@@ -2000,7 +2012,10 @@ to stop“, 19.12.). Der Prozess belegte dabei 1 bis 1,6 GiB. Der laufende Stape
 `deploy/zweit/clickhouse/systemprotokolle.xml` hält `metric_log` darum immer in kompakten Teilen
 (`min_bytes_for_wide_part` 1 GiB; eine Woche sind rund 25 MB): Sie schreiben alle Spalten mit gleichem Codec durch einen
 Puffer. Die Datei gilt nach einem Neustart; ohne Neustart wirkt dasselbe sofort mit
-`ALTER TABLE system.metric_log MODIFY SETTING min_bytes_for_wide_part = 1073741824`. Daneben misst `server.xml` den
+`ALTER TABLE system.metric_log MODIFY SETTING min_bytes_for_wide_part = 1073741824`. `system.query_metric_log` (1.021
+Spalten, eine je Ereignis) hat denselben Fehler und seit dem 24.12.2026 dieselbe Einstellung; bis dahin scheiterten dort
+seit dem 19.12. 26.047 Merges mit bis zu 3,4 GiB gezähltem Speicher, und mit ihnen rund 80 Abfragen, auch der öffentlichen
+Seite. Daneben misst `server.xml` den
 Speicher über die cgroup (25.8 liest anon, sock und Kernel aus `memory.stat`, ohne Dateicache) und gibt freie Seiten ab
 5 % der Grenze zurück; `abfragen.xml` begrenzt jede Abfrage auf 1,5 GB und lässt Gruppieren und Sortieren ab 1 GB auf
 die Platte ausweichen.
