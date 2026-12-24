@@ -1062,7 +1062,9 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 - Doppelte Fahrten: Der DELFI-Fahrplan enthält manche Fahrt zweimal, einmal je Unternehmen, das sie liefert (15.12.2026:
   rund 4.400 Paare, etwa der RE1 der ODEG). Seit Version 0.14.19 zählt je Tag nur eine: gleicher Linienname, gleiches
   Verkehrsmittel, gleich viele Halte, an jedem Halt dieselbe Zeit und höchstens `auskunft.doppelte_fahrten_meter` (500 m)
-  Abstand; bei gleicher Fahrtnummer genügen erster und letzter Halt. Es bleibt die Fahrt mit bekanntem Unternehmen, sonst
+  Abstand. Bei gleicher Fahrtnummer dürfen Zwischenhalte andere Zeiten haben, müssen aber derselbe Ort sein (seit Version
+  @@VERSION@@; vorher genügten erster und letzter Halt, und 132 Paare zählten zu Unrecht als eines, etwa die ICE der Linie
+  20 über Frankfurt und über Hanau). Es bleibt die Fahrt mit bekanntem Unternehmen, sonst
   die der Linie mit mehr Fahrten; fehlt ihr Echtzeit, gilt die der anderen. Gleiche Fahrten desselben Unternehmens
   bleiben beide (das können zwei Wagen sein), ebenso Paare mit verschieden vielen Halten (rund 200 am Tag). Log: „Fahrten,
   die der Fahrplan unter zwei Unternehmen nennt“.
@@ -1347,8 +1349,8 @@ meisten trip_ids neu; die Auskunft hält nur den neuesten. Die Echtzeit eines Ta
 24.12.2026 fand so nur ein gutes Drittel der Fahrten vom 18.12. ihre Sollfahrt, Tafel, Karte und Reise zeigten den Rest ohne
 Echtzeit. Halte und Zeiten einer Fahrt stehen über alle Fassungen unter demselben Schlüssel (`gtfs_fahrt.inhalt`):
 `ladeNachfolger` ordnet eine alte Fahrt darüber der Fahrt des Tages im neuen Fahrplan zu, mit demselben Liniennamen und
-bevorzugt derselben Nummer. Zusammen finden 94 % der Fahrten des 18.12. eine Sollfahrt mit gleichem Inhalt. Die zwei
-Abfragen laufen einmal je Tag, an dem ein anderer Fahrplan galt, und brauchen je 0,4 s und 80 MB. Fakten schreibt der
+bevorzugt derselben Nummer. Fahrten, die ihre ID behalten, folgen keiner anderen. Zusammen finden 94 % der Fahrten des 18.12. eine Sollfahrt mit gleichem Inhalt. Die zwei
+Abfragen laufen einmal je Tag, an dem ein anderer Fahrplan galt, und brauchen je rund 0,5 s und 80 und 205 MB. Fakten schreibt der
 Neuaufbau mit dem Fahrplan des Tages (`auskunft.fahrplan_stand`), dort ist nichts zuzuordnen. Tage vor dem ersten Tag des
 Fahrplans lädt die Auskunft nicht mehr (#19).
 

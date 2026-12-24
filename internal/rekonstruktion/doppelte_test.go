@@ -122,3 +122,26 @@ func TestDoppelteFahrten(t *testing.T) {
 		t.Fatalf("eigene Echtzeit von F1 gilt nicht: %d", l.An[2]-basis)
 	}
 }
+
+// Gleiche Fahrtnummer, gleicher Anfang und gleiches Ende genügen nicht (Prüfung vom 24.12.2026, Befund 11): Fahren zwei Züge
+// dazwischen andere Wege, bleiben beide. Eine Minute Unterschied oder ein anders verorteter Bahnhof macht keine zwei Züge.
+func TestDoppelteGleicheNummer(t *testing.T) {
+	p := testPlan(t)
+	p.Halte = append(p.Halte, Halt{ID: "N", Name: "Neuer Bahnhof", Lat: 52.115, Lon: 13.0, Station: -1}) // 1,7 km neben B
+	neuer := int32(len(p.Halte) - 1)
+	p.Fahrten[0].Nummer = "42"
+	n := int32(len(p.Linien))
+	p.Linien = append(p.Linien, Linie{ID: "X", Name: "RE1", Typ: 2, Betreiber: "Andere Bahn"})
+	for i, f := range []struct {
+		name  string
+		mitte int32
+		m     int
+		weg   bool
+	}{{"eine Minute anders", 1, 11, true}, {"gleicher Ort, Puffer", 1, 18, true}, {"anders verortet", neuer, 10, true}, {"anders verortet, andere Zeit", neuer, 14, false}, {"anderer Weg", 4, 10, false}} {
+		z := []int32{uhr(8, 0), uhr(8, f.m), uhr(8, 30)}
+		p.FuegeFahrt(Fahrt{ID: f.name, Linie: n, Nummer: "42"}, []int32{0, f.mitte, 3}, []uint32{1, 2, 3}, z, z)
+		if g := int32(len(p.Fahrten) - 1); p.gleicherLauf(0, g, true, 500) != f.weg {
+			t.Errorf("%d %s: gleicher Zug %v, erwartet %v", i, f.name, !f.weg, f.weg)
+		}
+	}
+}

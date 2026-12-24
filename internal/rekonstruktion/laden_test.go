@@ -142,6 +142,10 @@ func TestCHQuelleEcht(t *testing.T) {
 	if err != nil || len(sf) != 1 || len(sf[0].Halte) != 2 || sf[0].Halte[1].StopID != "X2" || sf[0].Linie != "RE 9" {
 		t.Fatalf("Sollfahrten: %+v %v", sf, err)
 	}
+	// ein Stand vor der ersten Fassung nimmt die früheste, wie bei den Halten (FremdeHalte)
+	if sf, err := (CHQuelle{CH: ch, FahrplanStand: tag.AddDate(0, 0, -60)}).SollFahrten(ctx, fq, []string{"RE 9"}, func(*FremdeFahrt) bool { return true }); err != nil || len(sf) == 0 {
+		t.Fatalf("Sollfahrten vor der ersten Fassung: %+v %v", sf, err)
+	}
 	if n, _ := zl.Umfang(); n != 2 {
 		t.Fatalf("Nachladen verdoppelt: %d", n)
 	}
@@ -223,15 +227,18 @@ func TestNachfolgerEcht(t *testing.T) {
 	fahrt("alt", "a556", "L", "k", "556", 11)
 	fahrt("alt", "a558", "L", "k", "558", 11)
 	fahrt("alt", "a7", "M", "k", "7", 22)
+	fahrt("alt", "a9 entfallen", "L", "k", "9", 22) // gleicher Inhalt wie „bleibt“, die im neuen Fahrplan ihre ID behält
+	fahrt("alt", "still", "M", "k", "3", 22)
+	fahrt("neu", "still", "M", "k", "3", 22) // ohne Echtzeit: Die von a7 gehört ihr nicht
 	fahrt("neu", "bleibt", "L", "k", "1", 22)
 	fahrt("neu", "n558", "L", "k", "558", 11)
 	fahrt("neu", "n556", "L", "k", "556", 11)
 	fahrt("neu", "n556 ab Weihnachten", "L", "spaeter", "556", 11)
 	abgerufen := time.Date(2026, 12, 18, 7, 0, 0, 0, time.UTC)
 	basis := DatumAus(tag).Basis(time.UTC)
-	for i, id := range []string{"bleibt", "a556", "a558", "a7"} {
+	for i, id := range []string{"bleibt", "a556", "a558", "a7", "a9 entfallen"} {
 		ist := time.Unix(basis+int64(an[1])+int64(i+1)*60, 0).UTC()
-		if id == "bleibt" || id == "a7" {
+		if id == "bleibt" || id == "a7" || id == "a9 entfallen" {
 			ist = time.Unix(basis+int64(an[3])+int64(i+1)*60, 0).UTC()
 		}
 		z.Fuege("echtzeit_aenderung", rt, abgerufen, abgerufen, tag, id, "L", uint32(2), "B", &ist, (*int32)(nil), (*time.Time)(nil), (*int32)(nil), uint8(0), uint8(0))
@@ -262,10 +269,10 @@ func TestNachfolgerEcht(t *testing.T) {
 		_, unpassend := zl.Umfang()
 		return fmt.Sprint(plus, " unpassend ", unpassend)
 	}
-	if s := lade("neu", tag); s != "map[bleibt:1 n556:2 n558:3] unpassend 1" {
+	if s := lade("neu", tag); s != "map[bleibt:1 n556:2 n558:3] unpassend 2" {
 		t.Errorf("alter Tag, neuer Fahrplan: %s", s)
 	}
-	if s := lade("alt", tag); s != "map[a556:2 a558:3 a7:4 bleibt:1] unpassend 0" {
+	if s := lade("alt", tag); s != "map[a556:2 a558:3 a7:4 a9 entfallen:5 bleibt:1] unpassend 0" {
 		t.Errorf("Fahrplan des Tages: %s", s)
 	}
 }
