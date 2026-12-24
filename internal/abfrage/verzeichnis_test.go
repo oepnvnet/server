@@ -94,7 +94,7 @@ func TestBaue(t *testing.T) {
 	if strings.Contains(g.SQL, "DROP") || strings.Contains(g.SQL, "RE4") {
 		t.Fatalf("Nutzerwert im SQL-Text: %s", g.SQL)
 	}
-	for _, teil := range []string{"FROM ankunft", "tag BETWEEN @von AND @bis", "IN (@f0)", "toString(concat(leftPad(toString(stunde), 2, '0'), ' Uhr')) AS d0", "GROUP BY d0, d1 WITH TOTALS", "LIMIT @grenze", "@toleranz"} {
+	for _, teil := range []string{"FROM ankunft_aktuell", "tag BETWEEN @von AND @bis", "IN (@f0)", "toString(concat(leftPad(toString(stunde), 2, '0'), ' Uhr')) AS d0", "GROUP BY d0, d1 WITH TOTALS", "LIMIT @grenze", "@toleranz"} {
 		if !strings.Contains(g.SQL, teil) {
 			t.Fatalf("fehlt %q in %s", teil, g.SQL)
 		}

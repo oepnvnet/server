@@ -1,0 +1,125 @@
+package datenbank
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Fahrten eines offenen Tages, die noch unterwegs sind oder gerade erst ankamen, stehen vorläufig in eigenen Tabellen
+// (<tabelle>_offen): der Faktenschreiber ersetzt ihre Zeilen in jeder Runde ganz (Tausch der Partition des Tages) und
+// schreibt eine Fahrt erst nach ankunft, wenn sie endgültig vorbei ist. Jede Fahrt steht so in genau einer der beiden
+// Tabellen. Auswertungen lesen beide zusammen über <tabelle>_aktuell (Merge-Tabelle, ohne eigene Daten).
+var (
+	abfrageOffenAnlegen = Benenne("offene_anlegen")
+	abfrageOffenBau     = Benenne("offene_bauen")
+	abfrageOffenLeeren  = Benenne("offene_leeren")
+)
+
+// faktenTabellen sind ankunft und die verdichteten Tabellen.
+func faktenTabellen() []string {
+	t := []string{"ankunft"}
+	for _, v := range Verdichtungen {
+		t = append(t, v.Tabelle)
+	}
+	return t
+}
+
+// Offen heißt die Tabelle mit den vorläufigen Zeilen zu einer Faktentabelle, Aktuell die gemeinsame Sicht auf beide.
+func Offen(tabelle string) string   { return tabelle + "_offen" }
+func Aktuell(tabelle string) string { return tabelle + "_aktuell" }
+
+// legeOffeneAn legt zu jeder Faktentabelle die Tabelle der vorläufigen Zeilen und die gemeinsame Sicht an. Passt der
+// Aufbau nicht mehr zur Faktentabelle (neue Spalte, andere Partitionierung), entsteht die vorläufige Tabelle neu; die
+// nächste Runde des Faktenschreibers füllt sie wieder.
+func (c *ClickHouse) legeOffeneAn(ctx context.Context) error {
+	// Spalten mit Typ in Reihenfolge, Partitionierung und Sortierung als Text; ohne die Tabelle leere Angaben
+	aufbau := func(t string) string {
+		von := " WHERE database = currentDatabase() AND "
+		return "concat((SELECT toString(groupArray((name, type))) FROM (SELECT name, type FROM system.columns" + von + "table = '" + t + "' ORDER BY position))," +
+			" (SELECT toString(groupArray((partition_key, sorting_key))) FROM system.tables" + von + "name = '" + t + "'))"
+	}
+	for _, t := range faktenTabellen() {
+		var anders uint8
+		if err := c.conn.QueryRow(ctx, abfrageOffenAnlegen, "SELECT "+aufbau(t)+" != "+aufbau(Offen(t))).Scan(&anders); err != nil {
+			return fmt.Errorf("Aufbau von %s lässt sich nicht lesen: %w", Offen(t), err)
+		}
+		var schritte []string
+		if anders == 1 {
+			schritte = append(schritte, "DROP TABLE IF EXISTS "+Offen(t)+" SYNC")
+		}
+		schritte = append(schritte, "CREATE TABLE IF NOT EXISTS "+Offen(t)+" AS "+t,
+			// die Zeilen leben nur bis zur nächsten Runde: ihre Teile zusammenzuführen wäre umsonst (gilt auch für die Bautabellen)
+			"ALTER TABLE "+Offen(t)+" MODIFY SETTING max_bytes_to_merge_at_max_space_in_pool = 1, max_bytes_to_merge_at_min_space_in_pool = 1",
+			"CREATE OR REPLACE TABLE "+Aktuell(t)+" AS "+t+" ENGINE = Merge(currentDatabase(), '^"+t+"(_offen)?$')")
+		for _, s := range schritte {
+			if err := c.conn.Exec(ctx, abfrageOffenAnlegen, s); err != nil {
+				return fmt.Errorf("Vorläufige Fakten zu %s lassen sich nicht anlegen (%s): %w", t, strings.Join(strings.Fields(s)[:5], " "), err)
+			}
+		}
+	}
+	return nil
+}
+
+func offenBau(tabelle string, tag time.Time) string {
+	return Offen(tabelle) + "_bau_" + tag.Format("20060102")
+}
+
+// BeginneOffene legt die Bautabelle für die vorläufigen Zeilen eines Tages frisch an.
+func (c *ClickHouse) BeginneOffene(ctx context.Context, tag time.Time) error {
+	bau := offenBau("ankunft", tag)
+	for _, s := range []string{"DROP TABLE IF EXISTS " + bau + " SYNC", "CREATE TABLE " + bau + " AS " + Offen("ankunft")} {
+		if err := c.conn.Exec(ctx, abfrageOffenBau, s); err != nil {
+			return fmt.Errorf("Bautabelle für die vorläufigen Fakten des %s lässt sich nicht anlegen: %w", tagText(tag), err)
+		}
+	}
+	return nil
+}
+
+// SchreibeOffene schreibt vorläufige Zeilen (Reihenfolge wie Spalten["ankunft"]) in die Bautabelle des Tages.
+func (c *ClickHouse) SchreibeOffene(ctx context.Context, tag time.Time, zeilen [][]any) error {
+	return c.schreibeNach(ctx, "ankunft", offenBau("ankunft", tag), zeilen)
+}
+
+// TauscheOffene ersetzt die vorläufigen Zeilen des Tages durch die der Bautabelle, mit verdichten auch die der
+// verdichteten Tabellen. Leser sehen je Tabelle den alten oder den neuen Stand, nie einen halben.
+func (c *ClickHouse) TauscheOffene(ctx context.Context, tag time.Time, verdichten bool) error {
+	quelle := offenBau("ankunft", tag)
+	var bauen, tauschen, raeumen []string
+	nimm := func(tabelle string) {
+		bau := offenBau(tabelle, tag)
+		tauschen = append(tauschen, "ALTER TABLE "+Offen(tabelle)+" REPLACE PARTITION ID '"+tag.Format("20060102")+"' FROM "+bau)
+		raeumen = append(raeumen, "DROP TABLE IF EXISTS "+bau+" SYNC")
+	}
+	nimm("ankunft")
+	if verdichten {
+		for _, v := range Verdichtungen {
+			werte := zaehlwerte
+			if v.Vorwerte != "" {
+				werte = v.Vorwerte + ", " + zaehlwerte
+			}
+			bau := offenBau(v.Tabelle, tag)
+			bauen = append(bauen, "DROP TABLE IF EXISTS "+bau+" SYNC", "CREATE TABLE "+bau+" AS "+Offen(v.Tabelle),
+				"INSERT INTO "+bau+" ("+strings.Join(Spalten[v.Tabelle], ", ")+") SELECT "+v.Schluessel+", "+werte+
+					" FROM "+quelle+" WHERE tag = '"+tagText(tag)+"' GROUP BY "+v.Gruppen)
+			nimm(v.Tabelle)
+		}
+	}
+	for _, s := range append(append(bauen, tauschen...), raeumen...) {
+		if err := c.conn.Exec(ctx, abfrageOffenBau, s); err != nil {
+			return fmt.Errorf("Vorläufige Fakten des %s lassen sich nicht ersetzen (%s): %w", tagText(tag), strings.Join(strings.Fields(s)[:3], " "), err)
+		}
+	}
+	return nil
+}
+
+// LeereOffene entfernt die vorläufigen Zeilen eines Tages.
+func (c *ClickHouse) LeereOffene(ctx context.Context, tag time.Time) error {
+	for _, t := range faktenTabellen() {
+		if err := c.conn.Exec(ctx, abfrageOffenLeeren, "ALTER TABLE "+Offen(t)+" DROP PARTITION '"+tagText(tag)+"'"); err != nil {
+			return fmt.Errorf("Vorläufige Fakten des %s lassen sich nicht aus %s löschen: %w", tagText(tag), Offen(t), err)
+		}
+	}
+	return nil
+}

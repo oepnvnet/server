@@ -33,7 +33,7 @@ func TestGleiswechselBundesweit(t *testing.T) {
 
 func TestGleiswechselAmBahnhof(t *testing.T) {
 	d, l := anlagenDienst(t, einstellungen.Vorgaben().Editor,
-		regel{"FROM ankunft_bahnhof", [][]any{{50.943, 6.958, uint64(145)}}},
+		regel{"FROM ankunft_bahnhof_aktuell", [][]any{{50.943, 6.958, uint64(145)}}},
 		regel{"lower(name) IN (@namen)", [][]any{{uint32(8000207)}}},
 		regel{"toHour(p.soll", [][]any{{"", uint8(7), uint64(100), uint64(8)}}},
 	)
@@ -45,7 +45,7 @@ func TestGleiswechselAmBahnhof(t *testing.T) {
 		t.Fatal("die Abfrage grenzt auf die EVA-Nummern des Bahnhofs ein")
 	}
 	// ohne IRIS-Station: verständlicher Hinweis statt Fehler
-	d, _ = anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"FROM ankunft_bahnhof", [][]any{{50.0, 7.0, uint64(10)}}})
+	d, _ = anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"FROM ankunft_bahnhof_aktuell", [][]any{{50.0, 7.0, uint64(10)}}})
 	g, err = d.GleiswechselIm(context.Background(), Musterfrage{Von: "2026-10-07", Bahnhof: "Bushalt"})
 	if err != nil || g.Gefunden || !strings.Contains(g.Hinweis, "Bushalt") {
 		t.Fatalf("ohne Station: %v %+v", err, g)

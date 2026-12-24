@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- „Heute“ in Erkunden, Eigene Frage, Zahlen und auf den Ortsseiten liegt nur noch Minuten hinter der Tafel, bisher
+  mindestens drei Stunden: Fahrten, die noch unterwegs sind oder gerade ankamen, zählen vorläufig mit, bis sie endgültig
+  feststehen. Der Faktenschreiber läuft dafür alle 5 statt 10 Minuten (`editor.schreibtakt`). (#41)
+
 ## 0.14.9 (19.12.2026)
 
 - Die Karte auf oepnv.net zeigt wieder Straßen und Orte: Der Eingang holt den Kartengrund beim Dienst hinter

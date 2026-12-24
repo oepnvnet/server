@@ -640,7 +640,7 @@ func Vorgaben() Einstellungen {
 		},
 		Editor: Editor{
 			Aktiv:                    true,
-			Schreibtakt:              Dauer(10 * time.Minute),
+			Schreibtakt:              Dauer(5 * time.Minute),
 			ClickHouseBenutzer:       "editor",
 			MaxDauer:                 Dauer(20 * time.Second),
 			MaxSpeicher:              2 << 30,

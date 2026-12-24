@@ -12,7 +12,7 @@ func TestBahnsteigeAm(t *testing.T) {
 	h76, h96 := uint16(76), uint16(96)
 	l442, b9 := float32(442), float32(9)
 	d, l := anlagenDienst(t, einstellungen.Vorgaben().Editor,
-		regel{"FROM ankunft_bahnhof", [][]any{{53.553, 10.007, uint64(400)}}},
+		regel{"FROM ankunft_bahnhof_aktuell", [][]any{{53.553, 10.007, uint64(400)}}},
 		regel{"lower(name) IN (@namen)", [][]any{{uint32(8002549)}}},
 		regel{"FROM netex_steig", [][]any{
 			{"Bahnsteig Gleis 11/12", "railIslandPlatform", []string{"11", "12"}, []string{}, &h76, (*float32)(nil), (*float32)(nil), "outdoors", "", "true", "true", "false", "true", "true", "unknown", uint8(0)},
@@ -37,7 +37,7 @@ func TestBahnsteigeAm(t *testing.T) {
 		}
 	}
 	// Bahnhof ohne DB-Station: Hinweis statt Fehler
-	d, _ = anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"FROM ankunft_bahnhof", [][]any{{50.0, 7.0, uint64(10)}}})
+	d, _ = anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"FROM ankunft_bahnhof_aktuell", [][]any{{50.0, 7.0, uint64(10)}}})
 	b, err = d.BahnsteigeAm(context.Background(), Musterfrage{Von: "2026-10-07", Bahnhof: "Bushalt"})
 	if err != nil || b.Gefunden || !strings.Contains(b.Hinweis, "Bushalt") {
 		t.Fatalf("ohne Station: %v %+v", err, b)

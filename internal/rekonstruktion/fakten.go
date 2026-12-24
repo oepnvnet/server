@@ -18,6 +18,7 @@ type faktenKontext struct {
 	schwelle int16 // editor.vorlauf_schwelle in Sekunden
 	jetzt    time.Time
 	quelle   string
+	bisSoll  int64 // vorläufige Zeilen: nur Halte mit Soll bis zu diesem Zeitpunkt (Unix); 0: alle Halte
 }
 
 // zeilen liefert je Halt der Fahrt eine Zeile für ankunft (Reihenfolge wie datenbank.Spalten["ankunft"]).
@@ -50,6 +51,9 @@ func (k *faktenKontext) zeilen(fahrt int32, l *Lage) [][]any {
 		sollSek, ist := p.An[s+i], l.An[i]
 		if i == 0 { // am ersten Halt zählt die Abfahrt
 			sollSek, ist = p.Ab[s], l.Ab[0]
+		}
+		if k.bisSoll != 0 && basis+int64(sollSek) > k.bisSoll {
+			continue
 		}
 		soll := time.Unix(basis+int64(sollSek), 0).UTC()
 		ortszeit := soll.In(k.zone)

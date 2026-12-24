@@ -223,7 +223,7 @@ var abfrageBahnhofLage = datenbank.Benenne("bahnhof_lage")
 // der Runden des Faktenschreibers).
 func (d *Dienst) bahnhofLage(ctx context.Context, bahnhof, von, bis string) (float64, float64, error) {
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageBahnhofLage, "SELECT toFloat64(avg(b_lat)), toFloat64(avg(b_lon)), count() FROM"+
-		" (SELECT any(lat) AS b_lat, any(lon) AS b_lon FROM ankunft_bahnhof"+
+		" (SELECT any(lat) AS b_lat, any(lon) AS b_lon FROM ankunft_bahnhof_aktuell"+
 		" WHERE station_name = @bahnhof AND tag BETWEEN toDate(@von) AND toDate(@bis) AND lat != 0 GROUP BY "+datenbank.VerdichtungsGruppen("ankunft_bahnhof")+")",
 		clickhouse.Named("bahnhof", bahnhof), clickhouse.Named("von", von), clickhouse.Named("bis", bis))
 	if err != nil {

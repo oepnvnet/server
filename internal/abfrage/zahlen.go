@@ -128,7 +128,7 @@ type ZahlenSpitze struct {
 }
 
 // tageTabelle trägt je Betriebstag eine Zeile mit den Zählwerten und den einzeln gezählten Fahrten (datenbank.Verdichtungen).
-var tageTabelle = tabelle{"ankunft_tag", []string{"tag"}, "sum(halte)", "sum(mit)"}
+var tageTabelle = tabelle{datenbank.Aktuell("ankunft_tag"), []string{"tag"}, "sum(halte)", "sum(mit)"}
 
 // verlaufSQL liefert die Abfrage für den Verlauf der letzten editor.zahlen_tage Tage. Mit editor.verdichten kommen
 // die Werte aus ankunft_tag (eine Zeile je Tag). Ohne die verdichteten Tabellen zählt die Abfrage über ankunft; die
@@ -136,11 +136,11 @@ var tageTabelle = tabelle{"ankunft_tag", []string{"tag"}, "sum(halte)", "sum(mit
 func (d *Dienst) verlaufSQL(rohP, rohM string, a *ausschnitt, mittel *Kennzahl, ausgefallen string) string {
 	if !d.e.Verdichten {
 		return "SELECT toString(tag), uniqExact(fahrt), count(), countIf(echtzeit = 1), " + rohP + ", " + rohM + ", uniqExactIf(fahrt, " + ausgefallen + ")" +
-			" FROM ankunft WHERE tag BETWEEN toDate(@tag) - (@zahlen_tage - 1) AND toDate(@tag) GROUP BY tag ORDER BY tag"
+			" FROM ankunft_aktuell WHERE tag BETWEEN toDate(@tag) - (@zahlen_tage - 1) AND toDate(@tag) GROUP BY tag ORDER BY tag"
 	}
 	p, m := alsZahl(tageTabelle.ausdruck(a.k)), alsZahl(tageTabelle.ausdruck(mittel))
 	return "SELECT toString(tag), sum(fahrten), sum(halte), sum(mit), " + p + ", " + m + ", sum(fahrten_ausgefallen)" +
-		" FROM ankunft_tag WHERE tag BETWEEN toDate(@tag) - (@zahlen_tage - 1) AND toDate(@tag) GROUP BY tag ORDER BY tag"
+		" FROM ankunft_tag_aktuell WHERE tag BETWEEN toDate(@tag) - (@zahlen_tage - 1) AND toDate(@tag) GROUP BY tag ORDER BY tag"
 }
 
 var (
@@ -186,7 +186,7 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 	// je Gattung am Tag
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageZahlenGattungen, "SELECT toString("+gattung.Ausdruck+") AS g, toString(any("+bereich.Ausdruck+")), uniqExact(fahrt), count(), countIf(echtzeit = 1), "+p+", "+m+
 		", countIf("+gefahren+" AND verspaetung_s > @toleranz), uniqExactIf(fahrt, "+ausgefallen+")"+
-		" FROM ankunft WHERE tag = @tag GROUP BY g", par...)
+		" FROM ankunft_aktuell WHERE tag = @tag GROUP BY g", par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}
@@ -224,7 +224,7 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 		fmt.Fprintf(&stufe, "verspaetung_s <= %d, %d, ", g*60, i)
 	}
 	fmt.Fprintf(&stufe, "%d)", len(grenzen))
-	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageZahlenStufen, "SELECT "+stufe.String()+" AS k, count() FROM ankunft WHERE tag = @tag AND "+gefahren+" GROUP BY k ORDER BY k", par...)
+	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageZahlenStufen, "SELECT "+stufe.String()+" AS k, count() FROM ankunft_aktuell WHERE tag = @tag AND "+gefahren+" GROUP BY k ORDER BY k", par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}
@@ -258,7 +258,7 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageZahlenTag, "SELECT countIf(echtzeit = 1 AND "+ausgefallen+"), uniqExact(station_name), uniqExact(linie, betreiber),"+
 		" toInt64(maxIf(verspaetung_s, "+spitze+")), argMaxIf(toString("+gattung.Ausdruck+"), verspaetung_s, "+spitze+"),"+
 		" argMaxIf(station_name, verspaetung_s, "+spitze+"), argMaxIf(formatDateTime(soll_an, '%H:%i', @zone), verspaetung_s, "+spitze+")"+
-		" FROM ankunft WHERE tag = @tag", append(par, clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("spitze_max", d.e.ZahlenSpitzeMaxMin*60))...)
+		" FROM ankunft_aktuell WHERE tag = @tag", append(par, clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("spitze_max", d.e.ZahlenSpitzeMaxMin*60))...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}

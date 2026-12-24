@@ -36,7 +36,7 @@ func TestLinien(t *testing.T) {
 			t.Fatalf("max %d: %d Linien, gekappt %v: %+v", max, len(z), gekappt, z)
 		}
 		sql := l.sqls[len(l.sqls)-1]
-		if !strings.Contains(sql, "multiIf(landkreis IN ('Landkreis Eins'), 'Verbund A (AB)', '')") || !strings.Contains(sql, "FROM ankunft_linie") {
+		if !strings.Contains(sql, "multiIf(landkreis IN ('Landkreis Eins'), 'Verbund A (AB)', '')") || !strings.Contains(sql, "FROM ankunft_linie_aktuell") {
 			t.Fatalf("SQL ohne Verbund oder nicht aus ankunft_linie: %s", sql)
 		}
 	}

@@ -434,7 +434,7 @@ func (d *Dienst) bahnhoefeImNetz(ctx context.Context, u *AnlagenUebersicht) ([]s
 		return []string{}, nil
 	}
 	ab := d.ortsTag(d.jetzt().AddDate(0, 0, -d.e.AnlagenNetzTage))
-	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageBahnhoefeImNetz, "SELECT DISTINCT station_name FROM ankunft_bahnhof WHERE tag >= toDate(@ab) AND station_name IN (@namen)",
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageBahnhoefeImNetz, "SELECT DISTINCT station_name FROM ankunft_bahnhof_aktuell WHERE tag >= toDate(@ab) AND station_name IN (@namen)",
 		clickhouse.Named("ab", ab), clickhouse.Named("namen", namen))
 	if err != nil {
 		return nil, uebersetze(err)

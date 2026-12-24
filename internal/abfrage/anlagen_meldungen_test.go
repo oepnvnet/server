@@ -17,7 +17,7 @@ func TestAnlagenMeldungen(t *testing.T) {
 	jetzt := time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC).Unix()
 	h := int64(3600)
 	d, _ := anlagenDienst(t, e,
-		regel{"FROM ankunft_bahnhof", [][]any{{50.943, 6.958, uint64(145)}}},
+		regel{"FROM ankunft_bahnhof_aktuell", [][]any{{50.943, 6.958, uint64(145)}}},
 		regel{"lagInFrame", [][]any{
 			{"a1", jetzt - 30*h, int8(0), int8(-1)}, {"a1", jetzt - 10*h, int8(1), int8(0)}, {"a1", jetzt - 7*h, int8(0), int8(1)},
 			{"a2", jetzt - 5*h, int8(1), int8(0)}}},

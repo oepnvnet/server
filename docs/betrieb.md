@@ -1724,7 +1724,7 @@ den Tag (`stunden[].tag`), in zeitlicher Folge. Die übrigen Muster lehnen `stun
 
 ### Verdichtung je Runde
 
-Der Faktenschreiber schreibt alle 10 Minuten (`editor.schreibtakt`) die Fahrten nach `ankunft`, die inzwischen vorbei
+Der Faktenschreiber schreibt alle 5 Minuten (`editor.schreibtakt`) die Fahrten nach `ankunft`, die inzwischen vorbei
 sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer Runde mit demselben `geschrieben`.
 
 - Nach jeder Runde mit neuen Zeilen rechnet er nur diese Zeilen in die drei verdichteten Tabellen ein: je Tabelle ein
@@ -1753,6 +1753,27 @@ sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer
 - Erste Runde mit Zeilen nach einem Start oder Fehler: Sie prüft gegen `count() FINAL` (rund 0,5 s für einen Tag), denn
   eine abgebrochene Runde kann Fahrten geschrieben haben, die die nächste noch einmal schreibt.
 - Die CSP der öffentlichen Seiten erlaubt `cdn.jsdelivr.net`, `blob:` und `'wasm-unsafe-eval'` für Perspective.
+
+### Der laufende Tag
+
+Eine Fahrt steht erst in `ankunft`, wenn ihr Ende plus `auskunft.verspaetung_puffer` (3 h) vorbei ist. Bis dahin hält der
+Faktenschreiber sie seit Version @@VERSION@@ vorläufig bereit, damit „heute“ nur Minuten hinter der Tafel liegt:
+
+- `ankunft_offen`, `ankunft_linie_offen`, `ankunft_bahnhof_offen` und `ankunft_tag_offen` haben denselben Aufbau wie die
+  Tabellen ohne `_offen`. Darin stehen je offenem Tag alle Fahrten, die begonnen haben und noch nicht in `ankunft` stehen,
+  mit den Halten, deren Soll-Zeit erreicht ist. Ein verspäteter Halt zählt mit der gemeldeten Prognose.
+- Jede Runde (`editor.schreibtakt`) baut diese Zeilen neu und tauscht die Partition des Tages. Die Fahrten, die in
+  dieser Runde endgültig werden, fallen zuerst dort weg und kommen dann nach `ankunft`: keine zählt doppelt.
+- Auswertungen lesen `ankunft_aktuell`, `ankunft_linie_aktuell`, `ankunft_bahnhof_aktuell` und `ankunft_tag_aktuell`,
+  Merge-Tabellen über beide Teile ohne eigene Daten. Zug, Linie, Laufweg und die Strecken der Zahlen brauchen ganze
+  Fahrten und lesen weiter `ankunft`.
+- Nach jeder Runde verwirft die Auskunft gemerkte Antworten zu offenen Tagen.
+- Scheitert eine Runde an den vorläufigen Zeilen (Log „Vorläufige Fakten nicht geschrieben“), leert sie sie für den Tag
+  und schreibt die endgültigen; die nächste Runde baut sie wieder auf.
+- Kosten in der vollsten Stunde (Dienstag 15.12.2026, 17:30 Uhr, 3,5 Mio. vorläufige Zeilen, 44 MiB, lokales ClickHouse 25.8 mit
+  4 Kernen): je Runde rund 16 s Rechenzeit in ClickHouse, höchstens 1,2 GiB je Abfrage, und rund 20 s in der Auskunft.
+- Die Tabellen entstehen beim Start von selbst; ein Neuaufbau ist nicht nötig. Prüfen: `SELECT max(soll_an) FROM
+  ankunft_aktuell WHERE tag = today()`; Log „Vorläufige Fakten geschrieben“.
 
 ### Fahrten ohne Sollzeiten
 
@@ -1796,10 +1817,10 @@ Dimensionen der Frage; alle Dimensionen stehen dort als aufklappbare Ebenen. Des
 | Teil | Wo |
 |---|---|
 | Faktentabelle | `ankunft` (je Betriebstag, Fahrt und Halt eine Zeile), Stand je Tag in `ankunft_lauf` |
-| Faktenschreiber | im Dienst `auskunft`, Takt `editor.schreibtakt`; schreibt Fahrten, deren Ende plus `auskunft.verspaetung_puffer` vorbei ist; holt Tage ab `editor.ab_tag` nach |
+| Faktenschreiber | im Dienst `auskunft`, Takt `editor.schreibtakt`; schreibt Fahrten, deren Ende plus `auskunft.verspaetung_puffer` vorbei ist, die übrigen vorläufig (siehe „Der laufende Tag“); holt Tage ab `editor.ab_tag` nach |
 | Verzeichnis | `internal/abfrage/verzeichnis.toml` (Kennzahlen, Dimensionen, Vorlagen); eine neue Dimension ist ein neuer Eintrag |
 | Schnittstelle | `GET /editor/verzeichnis`, `POST /editor/werte` (Dimension, Suche, Frage: Zeitraum und übrige Bedingungen schränken die Vorschläge ein), `POST /editor/abfrage` |
-| Leser | ClickHouse-Benutzer `editor` (nur `SELECT` auf `ankunft`, `ankunft_lauf`), Profil `editor_profil` mit Zeit- und Speichergrenze; Kennwort `CLICKHOUSE_EDITOR_PASSWORT` in `.env`  |
+| Leser | ClickHouse-Benutzer `editor` (nur `SELECT` auf die Tabellen in `internal/datenbank/leser.go`), Profil `editor_profil` mit Zeit- und Speichergrenze; Kennwort `CLICKHOUSE_EDITOR_PASSWORT` in `.env`  |
 | Bundesland | aus der Koordinate der Station und den Landesgrenzen des BKG (VG2500, `editor.grenzen_url`) |
 | Kreis, Gemeinde | aus der Koordinate und den Gemeindegrenzen des BKG (VG250, `editor.gemeinden_url`, rund 40 MB), Kreisnamen aus VG1000 (`editor.kreise_url`); Spalten `landkreis`, `gemeinde`, `ags` (achtstelliger Gemeindeschlüssel). Abruf bei jedem Start der Auskunft im Hintergrund, bis zu `editor.grenzen_versuche` Mal; Log „Gemeinden geladen“ |
 | Tagesart, Feiertag, Ferien | je Halt aus dem Land des Gemeindeschlüssels und der OpenHolidays API (`editor.feiertage_url`, `editor.ferien_url`, je Jahr ein Abruf, im Speicher der Auskunft); Stufen Werktag Schulzeit, Werktag Schulferien, Samstag, Sonntag, Feiertag, ohne Kalender (Ausland). Feiertage nur für Teile eines Landes (etwa Augsburger Friedensfest) zählen nicht. Fehlt der Kalender, bleibt die Spalte leer und der Log meldet „Feiertage und Ferien nicht geladen“ |
