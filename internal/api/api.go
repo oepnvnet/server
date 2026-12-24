@@ -331,6 +331,7 @@ func (a *API) Routen(mux *frische.Mux) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Write(beschreibung)
 	})
+	a.mcpRouten(mux)
 	mux.HandleFunc("/api/", frische.Nie, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodOptions { // Anfrage des Browsers vor der eigentlichen Frage
 			offen(w)

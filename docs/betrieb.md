@@ -956,6 +956,10 @@ Die Seite `/api` der Oberfläche erklärt sie Besuchern.
 - **Beispiele** in der Beschreibung sind echte Antworten aus `internal/api/vertrag/beispiele`. Hat eine Antwort ein neues Feld,
   schlägt `TestBeispieleGelten` fehl, bis sie neu aufgenommen sind:
   `OEPNV_AUFNEHMEN=https://oepnv.net go test ./internal/api/vertrag -run Aufnehmen`.
+- **MCP-Server** unter `/mcp` (Streamable HTTP, nur `POST`) und mit `oepnv mcp` über stdio: dieselben Fragen als Werkzeuge für
+  KI-Programme (`internal/api/mcp`), nach der Spezifikation 2026-07-28 ohne Sitzung, dazu die Fassungen davor mit `initialize`.
+  Er teilt sich Grenzen und Plätze mit `/api/v1`. Antworten lassen Leeres und Koordinaten weg und zeigen zehn Einträge.
+- **`/llms.txt`** führt KI-Programme zu API und MCP-Server.
 - **`oepnv`** (`cmd/oepnv`) fragt die API auf der Kommandozeile. Veröffentlichen: Actions, „oepnv bauen“, „Run workflow“, ein Tag
   angeben (leer: das neueste). Der Lauf hängt sechs Dateien und ihre Prüfsummen an ein GitHub-Release, zunächst als Entwurf.
   Danach laden Verweise wie `https://github.com/oepnvnet/server/releases/latest/download/oepnv-linux-amd64` immer die neueste.

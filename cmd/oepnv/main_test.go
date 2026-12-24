@@ -133,3 +133,25 @@ func zerlege(s string) (aus []string) {
 	}
 	return aus
 }
+
+// oepnv mcp stellt die Fragen an dieselbe API; der Fehler einer Frage kommt beim KI-Programm an.
+func TestMCPFragtDieAPI(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("halt") != "Köln Hbf" || r.URL.Query().Get("anzahl") != "10" {
+			t.Errorf("gefragt: %s", r.URL)
+		}
+		io.WriteString(w, abfahrten)
+	}))
+	defer srv.Close()
+	ein := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"abfahrten","arguments":{"halt":"Köln Hbf"}}}` + "\n"
+	var aus, fehler bytes.Buffer
+	if ende := lauf(context.Background(), []string{"mcp"}, strings.NewReader(ein), &aus, &fehler, func(string) string { return srv.URL }); ende != 0 || !strings.Contains(aus.String(), "Hamburg-Altona") {
+		t.Errorf("%d %s %s", ende, aus.String(), fehler.String())
+	}
+	srv.Close()
+	aus.Reset()
+	lauf(context.Background(), []string{"mcp"}, strings.NewReader(ein), &aus, &fehler, func(string) string { return srv.URL })
+	if !strings.Contains(aus.String(), `"isError":true`) || !strings.Contains(aus.String(), "nicht erreichbar") {
+		t.Errorf("ohne Verbindung: %s", aus.String())
+	}
+}

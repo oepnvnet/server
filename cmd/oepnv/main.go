@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oepnvnet/server/internal/api/mcp"
 	"github.com/oepnvnet/server/internal/api/vertrag"
 	"github.com/oepnvnet/server/internal/version"
 )
@@ -53,6 +54,16 @@ func lauf(ctx context.Context, args []string, ein io.Reader, aus, fehler io.Writ
 	switch args[0] {
 	case "version", "--version", "-v":
 		fmt.Fprintln(aus, "oepnv", version.Version)
+		return 0
+	case "mcp":
+		if len(args) > 1 {
+			fmt.Fprint(aus, hilfeMCP)
+			return map[bool]int{true: 0, false: endeEingabe}[slices.Contains([]string{"--help", "-h", "--hilfe"}, args[1])]
+		}
+		if err := d.mcp(ctx, ein, aus); err != nil {
+			fmt.Fprintln(fehler, err)
+			return endeFehler
+		}
 		return 0
 	}
 	e := vertrag.Finde(args[0])
@@ -174,11 +185,21 @@ func beispiel(e *vertrag.Endpunkt) string {
 	return s
 }
 
+const hilfeMCP = `oepnv mcp ist ein MCP-Server: Ein KI-Programm startet ihn und stellt darüber dieselben Fragen wie die übrigen Befehle.
+Er liest nur und spricht über Ein- und Ausgabe, von Hand gibt es hier nichts einzugeben.
+
+In den Einstellungen des KI-Programms eintragen:
+  { "mcpServers": { "oepnv": { "command": "oepnv", "args": ["mcp"] } } }
+
+Ohne Programm geht es auch, mit der Adresse ` + vertrag.Seite + `/mcp
+`
+
 func hilfe(w io.Writer) {
 	fmt.Fprint(w, "oepnv sagt, was an einem Halt fährt und wie pünktlich Bus und Bahn in Deutschland sind.\nDie Daten kommen von "+vertrag.Seite+", ohne Anmeldung.\n\nBefehle:\n")
 	for _, e := range vertrag.Endpunkte {
 		fmt.Fprintf(w, "  %-15s %s\n", e.Name, e.Frage)
 	}
+	fmt.Fprintf(w, "  %-15s %s\n", "mcp", "Dieselben Fragen für KI-Programme (MCP-Server)")
 	fmt.Fprintf(w, "  %-15s %s\n", "version", "Fassung dieses Programms")
 	fmt.Fprint(w, "\nBeispiele:\n")
 	for _, e := range vertrag.Endpunkte {
@@ -214,34 +235,27 @@ type dienst struct {
 	melde   io.Writer // Fortschritt einer langen Rechnung
 }
 
-// ergebnis ist eine Antwort der API: Status, JSON und die Sekunden aus Retry-After.
-type ergebnis struct {
-	Status int
-	Roh    []byte
-	Warten int
-}
-
 // einmal stellt die Frage einmal und liefert Status, Antwort und die Sekunden aus Retry-After.
-func (d dienst) einmal(ctx context.Context, e *vertrag.Endpunkt, werte url.Values) (ergebnis, error) {
+func (d dienst) einmal(ctx context.Context, e *vertrag.Endpunkt, werte url.Values) (mcp.Ergebnis, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.adresse+e.Pfad()+"?"+strings.ReplaceAll(werte.Encode(), "+", "%20"), nil)
 	if err != nil {
-		return ergebnis{}, fmt.Errorf("Die Adresse %q in OEPNV_ADRESSE passt nicht: %w", d.adresse, err)
+		return mcp.Ergebnis{}, fmt.Errorf("Die Adresse %q in OEPNV_ADRESSE passt nicht: %w", d.adresse, err)
 	}
 	req.Header.Set("User-Agent", "oepnv/"+version.Version)
 	a, err := d.client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return ergebnis{}, errors.New("Abgebrochen.")
+			return mcp.Ergebnis{}, errors.New("Abgebrochen.")
 		}
-		return ergebnis{}, fmt.Errorf("%s ist nicht erreichbar (%w). Verbindung prüfen und noch einmal versuchen.", d.adresse, errors.Unwrap(err))
+		return mcp.Ergebnis{}, fmt.Errorf("%s ist nicht erreichbar (%w). Verbindung prüfen und noch einmal versuchen.", d.adresse, errors.Unwrap(err))
 	}
 	defer a.Body.Close()
 	roh, err := io.ReadAll(io.LimitReader(a.Body, 32<<20))
 	if err != nil {
-		return ergebnis{}, fmt.Errorf("Die Antwort brach ab (%w). Noch einmal versuchen.", err)
+		return mcp.Ergebnis{}, fmt.Errorf("Die Antwort brach ab (%w). Noch einmal versuchen.", err)
 	}
 	warten, _ := strconv.Atoi(a.Header.Get("Retry-After"))
-	return ergebnis{Status: a.StatusCode, Roh: bytes.TrimSpace(roh), Warten: warten}, nil
+	return mcp.Ergebnis{Status: a.StatusCode, Roh: bytes.TrimSpace(roh), Warten: warten}, nil
 }
 
 // frage stellt die Frage und wartet, wenn die Antwort noch rechnet.
@@ -275,5 +289,26 @@ func (d dienst) frage(ctx context.Context, e *vertrag.Endpunkt, werte url.Values
 			return nil, fmt.Errorf("%s antwortet mit Status %d statt mit Daten. In ein paar Minuten noch einmal versuchen.", d.adresse, x.Status)
 		}
 		return nil, f
+	}
+}
+
+// mcp stellt dieselben Fragen als Werkzeuge für ein KI-Programm bereit, das oepnv startet und über Ein- und Ausgabe mit ihm
+// spricht.
+func (d dienst) mcp(ctx context.Context, ein io.Reader, aus io.Writer) error {
+	s := &mcp.Server{Geduld: 100 * time.Second, Frage: func(ctx context.Context, e *vertrag.Endpunkt, q url.Values) mcp.Ergebnis {
+		x, err := d.einmal(ctx, e, q)
+		if err != nil {
+			roh, _ := json.Marshal(vertrag.Fehler{Fehler: err.Error(), Art: "intern"})
+			return mcp.Ergebnis{Status: http.StatusBadGateway, Roh: roh}
+		}
+		return x
+	}}
+	fertig := make(chan error, 1)
+	go func() { fertig <- s.Stdio(ctx, ein, aus, 10*time.Second) }()
+	select {
+	case err := <-fertig:
+		return err
+	case <-ctx.Done(): // Lesen von der Eingabe lässt sich nicht unterbrechen
+		return nil
 	}
 }
