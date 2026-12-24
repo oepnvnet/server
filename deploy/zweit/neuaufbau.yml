@@ -24,7 +24,8 @@ services:
     <<: *dienst
     command: ["verarbeiter", "-konfig", "/konfig/fahrtenschreiber.toml"]
     environment:
-      GOMEMLIMIT: ${NEU_VERARBEITER_GOMEMLIMIT:-4000MiB}
+      # bemessen am 24.12.2026 mit rund 9 GB frei: deploy-auskunft-1 und deploy-strassen-1 stehen. Laufen sie, 5g und 4000MiB
+      GOMEMLIMIT: ${NEU_VERARBEITER_GOMEMLIMIT:-6500MiB}
       FS__CLICKHOUSE__DATENBANK: ${NEU_DATENBANK:-fahrtenschreiber_neu}
     volumes:
       - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/roh:/daten/roh:ro
@@ -36,8 +37,8 @@ services:
       - /tmp:size=16m
     ports:
       - "127.0.0.1:${NEU_PORT_VERARBEITER:-18291}:8081"
-    cpus: ${NEU_VERARBEITER_CPUS:-3}
-    mem_limit: ${NEU_VERARBEITER_SPEICHER:-5g}
+    cpus: ${NEU_VERARBEITER_CPUS:-5}
+    mem_limit: ${NEU_VERARBEITER_SPEICHER:-8g}
     stop_grace_period: 60s
 
   # schreibt die Fakten: je Fahrplan ein Lauf mit NEU_FAHRPLAN_STAND, NEU_AB_TAG und NEU_BIS_TAG, zuletzt ohne sie. Keine

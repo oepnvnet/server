@@ -16,8 +16,8 @@
 #   reparieren   nach einem hart abgebrochenen Tausch (Neustart der VM) den Stand davor herstellen
 #   abbrechen    den Neuaufbau verwerfen: Dienste entfernen, fahrtenschreiber_neu löschen (nur mit --ja)
 #
-# Die laufenden Dienste merken bis „tauschen“ nichts außer der Last. Grenzen: NEU_VERARBEITER_CPUS (3), _SPEICHER (5g),
-# _GOMEMLIMIT (4000MiB), NEU_AUSKUNFT_SPEICHER (4608m), NEU_AUSKUNFT_GOMEMLIMIT (3500MiB) in der Umgebung.
+# Die laufenden Dienste merken bis „tauschen“ nichts außer der Last. Grenzen: NEU_VERARBEITER_CPUS (5), _SPEICHER (8g),
+# _GOMEMLIMIT (6500MiB), NEU_AUSKUNFT_SPEICHER (4608m), NEU_AUSKUNFT_GOMEMLIMIT (3500MiB) in der Umgebung.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 # shellcheck disable=SC1091
@@ -38,6 +38,7 @@ export NEU_DATENBANK=$NEU
 ORDNER="$ZWEIT_DATEN/neuaufbau"
 OFFENER_TAUSCH="$ORDNER/tausch.offen" # steht da, solange ein Tausch läuft: die Angaben von umstellen
 DIENSTE="verarbeiter auskunft"
+NOTWEG="Bis dahin die Seite des bisherigen Stapels: sudo docker start deploy-auskunft-1; sobald curl -s 127.0.0.1:8082/health bereit meldet (einige Minuten), sudo systemctl stop oepnv-proxy-eingang"
 
 dcn() {
   local abbild=()
@@ -339,7 +340,7 @@ rette() {
     frage "SELECT 1" >/dev/null 2>&1 && break
     [ "$n" != 1 ] || dc start clickhouse >/dev/null 2>&1
     if [ "$n" = 60 ]; then
-      echo "ALARM: ClickHouse antwortet nicht, nichts zurückgestellt. Sobald sie läuft: neuaufbau.sh reparieren. Bis dahin zeigt sudo systemctl stop oepnv-proxy-eingang die Seite des bisherigen Stapels." >&2
+      echo "ALARM: ClickHouse antwortet nicht, nichts zurückgestellt. Sobald sie läuft: neuaufbau.sh reparieren. $NOTWEG" >&2
       exit 1
     fi
     sleep 5
@@ -361,7 +362,7 @@ rette() {
     echo "$(date -u '+%F %T') Der Stapel läuft wieder wie vor dem Tausch." >&2
     exit "${1:-1}"
   else
-    echo "ALARM: Auch der Stand davor wird nicht bereit. Erneut versuchen: neuaufbau.sh reparieren. Bis dahin zeigt sudo systemctl stop oepnv-proxy-eingang die Seite des bisherigen Stapels." >&2
+    echo "ALARM: Auch der Stand davor wird nicht bereit. Erneut versuchen: neuaufbau.sh reparieren. $NOTWEG" >&2
   fi
   exit 1
 }

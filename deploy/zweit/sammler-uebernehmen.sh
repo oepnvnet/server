@@ -11,7 +11,8 @@
 # Zustandsdatei: Kein Anbieter wird doppelt gefragt, und beide Verarbeiter lesen weiter, wo sie sind. Die Lücke dauert so
 # lange wie Anhalten und Starten. Nie dürfen beide Sammler zugleich dort schreiben, sie zerstörten sich die Segmente.
 # Darum hält das Skript auch den Wächter des bisherigen Stapels an, der sonst dessen Sammler wieder startet
-# (/etc/fahrtenschreiber/wachter.aus). Gelingt eine Prüfung nach dem Start nicht, kehrt es von selbst zurück.
+# (/etc/fahrtenschreiber/wachter.aus); lag die Datei schon da, steht sie nach dem Rückweg wieder so. Quellen, die nur der
+# zweite Stapel abrief (Umweltdaten), ziehen mit ihrer Aufzeichnung um: Der Verarbeiter liest je Quelle nur einen Ordner. Gelingt eine Prüfung nach dem Start nicht, kehrt es von selbst zurück.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 # shellcheck disable=SC1091
@@ -23,6 +24,9 @@ cd "$(dirname "$(readlink -f "$0")")"
 : "${FRISCH_QUELLEN:=delfi_original_rt iris vbb_rt vbn_rt gbfs_de}" # jede davon muss nach dem Start neue Antworten ablegen
 : "${FRISCH_WARTEN:=420}"                                            # Sekunden; gbfs_de kommt alle fünf Minuten
 SCHLUESSEL="$ZWEIT_WURZEL/sammler.env"
+WACHTER_VORHER="$ZWEIT_WURZEL/wachter.aus.vorher" # Inhalt von WACHTER_AUS vor der Übernahme, falls es sie gab
+UMGEZOGEN="$ZWEIT_WURZEL/uebernahme.quellen"      # Quellen, deren Ordner umgezogen sind
+EIGEN="$ZWEIT_DATEN/daten"
 
 laeuft() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null || echo false)" = true ]; }
 segment() { echo "$QUELLE_DATEN/roh/$1/$(date -u +%Y)/$(date -u +%F).seg"; }
@@ -43,6 +47,37 @@ pruefen() {
   return $f
 }
 
+# quellen_umziehen: Ordner der Quellen, die nur dieser Stapel abrief, in den gemeinsamen Rohspeicher. Nachträge bleiben, der
+# Verarbeiter liest sie aus dem eigenen. Beide Sammler stehen dabei.
+quellen_umziehen() {
+  local o q
+  : > "$UMGEZOGEN"
+  for o in "$EIGEN"/roh/*/; do
+    q=$(basename "$o")
+    case "$q" in "*" | *.nachtrag) continue ;; esac
+    [ ! -e "$QUELLE_DATEN/roh/$q" ] || continue
+    echo "$q" >> "$UMGEZOGEN"
+    mv "$EIGEN/roh/$q" "$QUELLE_DATEN/roh/$q"
+  done
+  # Gedächtnis der Abrufe mitnehmen, sonst holte der Sammler dort alles noch einmal. Beide Dateien sind ein JSON-Objekt ohne
+  # Leerraum; steht ein Strom in beiden, gilt der zweite Eintrag, also der des gemeinsamen Rohspeichers.
+  local eigen="$EIGEN/zustand/abruf.json" ziel="$QUELLE_DATEN/zustand/abruf.json"
+  if [ -s "$UMGEZOGEN" ] && [ "$(head -c 2 "$eigen" 2>/dev/null)" = '{"' ] && [ "$(head -c 2 "$ziel")" = '{"' ] && [ "$(tail -c 1 "$eigen")" = '}' ]; then
+    { head -c -1 "$eigen"; printf ','; tail -c +2 "$ziel"; } > "$ziel.neu"
+    chown 65532:65532 "$ziel.neu"
+    mv "$ziel.neu" "$ziel"
+  fi
+}
+
+quellen_zurueck() {
+  local q
+  [ -e "$UMGEZOGEN" ] || return 0
+  while read -r q; do
+    if [ -d "$QUELLE_DATEN/roh/$q" ] && [ ! -e "$EIGEN/roh/$q" ]; then mv "$QUELLE_DATEN/roh/$q" "$EIGEN/roh/$q"; fi
+  done < "$UMGEZOGEN"
+  rm -f "$UMGEZOGEN"
+}
+
 uebernehmen() {
   pruefen || fehler "Voraussetzungen fehlen, nichts geändert."
   if [ ! -s "$SCHLUESSEL" ]; then
@@ -50,7 +85,8 @@ uebernehmen() {
     (umask 077 && { echo "# aus $ALT_ENV übernommen: Quellen mit Schlüssel"; grep -E '^(DB_CLIENT_ID|DB_API_KEY|FS__QUELLEN__[A-Z_]+)=' "$ALT_ENV"; } > "$SCHLUESSEL")
   fi
   install -d "$(dirname "$WACHTER_AUS")"
-  echo "sammler-uebernehmen.sh $(date -u '+%F %T UTC'): Der zweite Stapel zeichnet auf. Nicht löschen, sonst startet der Wächter den bisherigen Sammler." > "$WACHTER_AUS"
+  [ ! -e "$WACHTER_AUS" ] || cp -p "$WACHTER_AUS" "$WACHTER_VORHER"
+  echo "sammler-uebernehmen.sh $(date -u '+%F %T UTC'): Der zweite Stapel zeichnet auf. Nicht löschen, sonst startet der Wächter den bisherigen Sammler." >> "$WACHTER_AUS"
   # ein Lauf des Wächters, der schon begonnen hat, darf den Sammler nicht mehr starten
   while systemctl is-active --quiet fahrtenschreiber-wachter.service; do sleep 2; done
   trap 'echo "Abgebrochen, kehre zurück." >&2; zurueck' EXIT
@@ -58,6 +94,8 @@ uebernehmen() {
   beginn=$(date +%s)
   docker stop -t 90 "$ALT_SAMMLER" >/dev/null
   laeuft "$ALT_SAMMLER" && fehler "$ALT_SAMMLER lässt sich nicht anhalten."
+  dc stop sammler >/dev/null 2>&1
+  quellen_umziehen
   cat > "$ZWEIT_UEBERNAHME" <<UMGEBUNG
 # von sammler-uebernehmen.sh geschrieben: der Sammler dieses Stapels ruft alle Quellen ab
 ZWEIT_QUELLEN=./quellen-alle.env
@@ -90,8 +128,10 @@ zurueck() {
   dc stop sammler >/dev/null 2>&1 || true
   laeuft "$(dc ps -aq sammler)" && fehler "Der neue Sammler läuft noch; den bisherigen nicht gestartet."
   rm -f "$ZWEIT_UEBERNAHME" "$ZWEIT_WURZEL/.uebernahme-beginn"
+  quellen_zurueck
   docker start "$ALT_SAMMLER" >/dev/null
-  rm -f "$WACHTER_AUS"
+  # Hielt schon vorher jemand den Wächter an, bleibt er aus: Er startete sonst auch die Dienste, die dafür angehalten wurden
+  if [ -e "$WACHTER_VORHER" ]; then mv "$WACHTER_VORHER" "$WACHTER_AUS"; else rm -f "$WACHTER_AUS"; fi
   dc up -d sammler >/dev/null 2>&1
   echo "$(date -u '+%F %T UTC') Sammler zurück beim bisherigen Stapel" | tee -a "$ZWEIT_WURZEL/ausrollen.log"
 }
