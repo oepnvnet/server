@@ -1825,7 +1825,7 @@ sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer
 ### Fahrten mit unmöglichen Sollzeiten
 
 Fahrten, die laut Soll erst `auskunft.sollzeit_spaetester_beginn` (48 h) nach Beginn ihres Betriebstags abfahren, zählen
-seit Version @@VERSION@@ nirgends. Im DELFI-Fahrplan steht eine Buslinie mit Zeiten von 90:09 bis 90:55 Uhr; an jedem ihrer
+seit Version 0.14.27 nirgends. Im DELFI-Fahrplan steht eine Buslinie mit Zeiten von 90:09 bis 90:55 Uhr; an jedem ihrer
 Tage blieb die Faktentabelle fast vier Tage offen. Log: „Fahrten mit unmöglichen Sollzeiten ausgelassen“.
 
 ### Gleichnamige Halte
@@ -2187,7 +2187,7 @@ Daten von vorher.
 
 ### Geschichte
 
-Seit Version @@VERSION@@ hängt die Version eines Fahrplans (`gtfs_version.version`, `ankunft.fahrplan`) an Name, Prüfsumme und Länge
+Seit Version 0.14.27 hängt die Version eines Fahrplans (`gtfs_version.version`, `ankunft.fahrplan`) an Name, Prüfsumme und Länge
 der Dateien im ZIP, nicht mehr an den gepackten Bytes, und `groesse` ist die ungepackte Größe. Ein Neuaufbau aus dem
 Rohspeicher vergibt damit dieselben Versionen. Eine Datenbank von vorher liest jeden Fahrplan beim nächsten Abruf einmal
 unter seiner neuen Version ein.

@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.27 (24.12.2026)
+
 - Die Version eines Fahrplans hängt an seinem Inhalt, nicht am gepackten ZIP: Ein Neuaufbau aus dem Rohspeicher vergibt
   dieselben Versionen wie der laufende Betrieb. Nach dem Ausrollen liest der Verarbeiter jeden Fahrplan beim nächsten
   Abruf einmal neu ein. (#39)
