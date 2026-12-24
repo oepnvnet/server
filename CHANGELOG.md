@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.16.0 (24.12.2026)
+
 - Öffentliche API unter `/api/v1`, ohne Anmeldung und ohne Schlüssel: Halte, Orte, Linien und Züge suchen, Abfahrten jetzt
   oder früher, Pünktlichkeit je Stunde, Wochentag oder Tag, einzelne Fahrten, Reisen von A nach B, Aufzüge, dazu Zeitraum,
   Quellen und Lizenzen. Beschreibung als OpenAPI 3.1 unter `/api/v1/openapi.json`. Fehler sagen, was nicht stimmt und was hilft.
