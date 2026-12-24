@@ -5,6 +5,12 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zusammenhänge: Heimspiele werden je Haltestelle mit derselben Haltestelle am selben Wochentag verglichen, an Tagen ohne Spiel
+  in der Nähe. Ein Tag rechnet erst mit vollständigem Wetter und Spielplan und rechnet neu, wenn Werte berichtigt oder Spiele
+  verlegt werden.
+- Schnee: Gemeinden bekommen die nächste Station, die noch meldet. Bisher zeigten zwei Drittel auf Stationen, die keinen
+  Schnee messen.
+
 ## 0.18.0 (24.12.2026)
 
 - MCP-Server für KI-Programme unter `/mcp` und mit `oepnv mcp`: sieben Werkzeuge für dieselben Fragen wie die API, nur lesend

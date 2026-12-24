@@ -28,6 +28,8 @@ Mindestzahlen, Bestätigung an einem zweiten Zeitraum).
 | E77 | Unsicherheit | Ziehen ganzer Tage, bei Ferien ganzer Wochen | Halte eines Tages teilen Wetter und Störungen |
 | E78 | Regeln fest im Code | Mindestzahlen, Falscherkennungsrate und Echtzeit-Grenze sind keine Einstellungen; die Mindestzahlen kommen aus der Recherche, keine ist am Ergebnis nachgestellt | wer sie nach dem Ergebnis verschieben kann, findet immer etwas |
 | E79 | Streiks nicht | keine Frage dazu | Ausfälle ohne Meldung sehen aus wie fehlende Echtzeit |
+| E85 | Heimspiele je Haltestelle | jede Haltestelle gegen sich selbst, gleicher Wochentag, gleiche Stunde, ohne Heimspiel in 8 km (25.12.2026); vorher der Kilometerring an irgendeinem Werktag | die Seite verspricht dieselben Haltestellen und Wochentage; montags und freitags fahren andere Linien |
+| E86 | Tage rechnen neu | Fingerabdruck der Umweltdaten je Tag, gerechnet wird erst mit vollständigen Daten | Nachträge, Berichtigungen und verlegte Spiele kommen später |
 
 ## 17.12.2026 · Strecke je Gattung
 

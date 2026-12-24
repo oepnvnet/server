@@ -120,25 +120,49 @@ func (l *Lauf) Starte(ctx context.Context) {
 	}
 }
 
-// Runde holt fehlende Tage nach und rechnet die Aussagen neu, wenn sich etwas geändert hat.
+// Runde rechnet Tage, die fehlen oder deren Fakten oder Umweltdaten sich geändert haben, und danach die Aussagen.
 func (l *Lauf) Runde(ctx context.Context) error {
 	beginn, neu := l.jetzt(), 0
 	for _, f := range l.fragen {
-		tage, err := l.offen(ctx, f)
+		tage, err := l.tage(ctx, f)
+		if err != nil {
+			return err
+		}
+		if len(tage) == 0 {
+			continue
+		}
+		u, err := l.umwelt(ctx, f, tage[0].tag)
 		if err != nil {
 			return err
 		}
 		var da map[time.Time]bool
-		if len(tage) > 0 {
-			if da, err = l.vorhanden(ctx, f); err != nil {
-				return err
-			}
-		}
 		for _, t := range tage {
-			if err := l.rechneTag(ctx, f, t.tag, t.fakten, da[t.tag]); err != nil {
+			faktenNeu := !t.gerechnet || !t.faktenAlt.Equal(t.fakten)
+			geaendert := u.geaendert(t.tag)
+			if !faktenNeu && !geaendert.After(t.geprueft) {
+				continue
+			}
+			stand, vollstaendig, err := u.stand(ctx, t.tag)
+			if err != nil {
 				return err
 			}
-			neu++
+			if !vollstaendig {
+				continue
+			}
+			if faktenNeu || stand != t.umwelt {
+				if da == nil {
+					if da, err = l.vorhanden(ctx, f); err != nil {
+						return err
+					}
+				}
+				if err := l.rechneTag(ctx, f, t.tag, da[t.tag]); err != nil {
+					return err
+				}
+				neu++
+			}
+			if err := l.db.Schreibe(ctx, "zusammenhang_lauf", [][]any{{f.name, t.tag, l.fassung(f), t.fakten, sekunde(l.jetzt()), stand, sekunde(geaendert)}}); err != nil {
+				return err
+			}
 		}
 	}
 	if neu == 0 && l.gerechnet {
@@ -164,92 +188,38 @@ func (l *Lauf) Runde(ctx context.Context) error {
 	return nil
 }
 
+func sekunde(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
+
 func (l *Lauf) fassung(f frage) uint32 { return f.fassung*100_000 + uint32(l.tol) }
 
-type offenerTag struct{ tag, fakten time.Time }
-
-// offen liefert die abgeschlossenen Tage, die für f fehlen oder deren Fakten seitdem neu geschrieben wurden, sobald die
-// Umweltdaten des Tages vollständig sind.
-func (l *Lauf) offen(ctx context.Context, f frage) ([]offenerTag, error) {
-	rows, err := l.db.Zeilen(ctx, abfrageOffen, "SELECT a.tag, a.geschrieben FROM (SELECT tag, geschrieben FROM ankunft_lauf FINAL WHERE abgeschlossen = 1 AND tag >= toDate(?)) AS a"+
-		" LEFT JOIN (SELECT tag, fakten FROM zusammenhang_lauf FINAL WHERE frage = ? AND fassung = ?) AS z ON z.tag = a.tag WHERE z.fakten != a.geschrieben ORDER BY a.tag",
-		l.e.Umwelt.Ab, f.name, l.fassung(f))
-	if err != nil {
-		return nil, fmt.Errorf("Offene Tage lassen sich nicht lesen: %w", err)
-	}
-	defer rows.Close()
-	var tage []offenerTag
-	for rows.Next() {
-		var t offenerTag
-		if err := rows.Scan(&t.tag, &t.fakten); err != nil {
-			return nil, err
-		}
-		tage = append(tage, t)
-	}
-	if err := rows.Err(); err != nil || len(tage) == 0 {
-		return nil, err
-	}
-	bereit, err := l.bereit(ctx, f, tage[0].tag)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(tage, func(t offenerTag) bool { return !bereit(t.tag) }), nil
+// tagesstand ist ein abgeschlossener Tag und was für ihn schon gerechnet ist.
+type tagesstand struct {
+	tag, fakten time.Time // fakten: wann seine Fakten geschrieben wurden
+	gerechnet   bool
+	faktenAlt   time.Time // Stand der Fakten bei der letzten Rechnung
+	umwelt      uint64    // Fingerabdruck der Umweltdaten bei der letzten Rechnung
+	geprueft    time.Time // neuester Abruf, der darin steckt
 }
 
-// bereit sagt je Tag ab von, ob die Umweltdaten der Frage da sind.
-func (l *Lauf) bereit(ctx context.Context, f frage, von time.Time) (func(time.Time) bool, error) {
-	zaehle := func(sql string, werte ...any) (map[string]uint64, error) {
-		rows, err := l.db.Zeilen(ctx, abfrageMessnetz, sql+sparsam, werte...)
-		if err != nil {
-			return nil, fmt.Errorf("Umweltdaten der Frage %s lassen sich nicht zählen: %w", f.name, err)
-		}
-		defer rows.Close()
-		m := map[string]uint64{}
-		for rows.Next() {
-			var k string
-			var n uint64
-			if err := rows.Scan(&k, &n); err != nil {
-				return nil, err
-			}
-			m[k] = n
-		}
-		return m, rows.Err()
+// tage liefert die abgeschlossenen Tage in ihrer Reihenfolge.
+func (l *Lauf) tage(ctx context.Context, f frage) ([]tagesstand, error) {
+	rows, err := l.db.Zeilen(ctx, abfrageOffen, "SELECT a.tag, a.geschrieben, z.fassung = ?, z.fakten, z.umwelt, z.geprueft FROM (SELECT tag, geschrieben FROM ankunft_lauf FINAL WHERE abgeschlossen = 1 AND tag >= toDate(?)) AS a"+
+		" LEFT JOIN (SELECT * FROM zusammenhang_lauf FINAL WHERE frage = ?) AS z ON z.tag = a.tag ORDER BY a.tag", l.fassung(f), l.e.Umwelt.Ab, f.name)
+	if err != nil {
+		return nil, fmt.Errorf("Tage der Frage %s lassen sich nicht lesen: %w", f.name, err)
 	}
-	var pruefe []func(time.Time) bool
-	for _, q := range f.quellen {
-		n, ok := messnetze[q]
-		if !ok {
-			continue
-		}
-		bezug, err := zaehle("SELECT quelle, count() FROM umwelt_bezug WHERE quelle = ? GROUP BY quelle", q)
-		if err != nil {
+	defer rows.Close()
+	var tage []tagesstand
+	for rows.Next() {
+		var t tagesstand
+		var gleich uint8
+		if err := rows.Scan(&t.tag, &t.fakten, &gleich, &t.faktenAlt, &t.umwelt, &t.geprueft); err != nil {
 			return nil, err
 		}
-		orte, err := zaehle("SELECT toString(toDate(zeit)), uniqExact(ort) FROM umwelt_punkt WHERE quelle = ? AND groesse = ? AND zeit >= toDateTime(toDate(?), 'UTC') GROUP BY 1", q, n.groesse, von.Format(time.DateOnly))
-		if err != nil {
-			return nil, err
-		}
-		pruefe = append(pruefe, func(t time.Time) bool {
-			genug := func(t time.Time) bool { return orte[t.Format(time.DateOnly)] >= uint64(l.netze[q]) }
-			// die Nacht danach gehört zum Betriebstag; Schnee gibt es einmal am Tag
-			return bezug[q] > 0 && genug(t) && (q == "dwd_schnee" || genug(t.AddDate(0, 0, 1)))
-		})
+		t.gerechnet = gleich == 1
+		tage = append(tage, t)
 	}
-	if slices.Contains(f.quellen, "openligadb") {
-		spiele, err := zaehle("SELECT 'spiele', count() FROM umwelt_ereignis WHERE quelle = 'openligadb' AND art = 'spiel' AND beginn >= toDateTime(toDate(?), 'UTC')", von.Format(time.DateOnly))
-		if err != nil {
-			return nil, err
-		}
-		pruefe = append(pruefe, func(time.Time) bool { return spiele["spiele"] > 0 })
-	}
-	return func(t time.Time) bool {
-		for _, p := range pruefe {
-			if !p(t) {
-				return false
-			}
-		}
-		return true
-	}, nil
+	return tage, rows.Err()
 }
 
 // vorhanden liefert die Tage, von denen schon Zeilen da sind: Reste eines Abbruchs oder einer älteren Rechnung.
@@ -271,9 +241,11 @@ func (l *Lauf) vorhanden(ctx context.Context, f frage) (map[time.Time]bool, erro
 }
 
 // rechneTag schreibt die Tageswerte einer Frage für einen Tag; ersetze: vorher die alten Zeilen löschen.
-func (l *Lauf) rechneTag(ctx context.Context, f frage, tag, fakten time.Time, ersetze bool) error {
+func (l *Lauf) rechneTag(ctx context.Context, f frage, tag time.Time, ersetze bool) error {
 	t := tag.Format(time.DateOnly)
-	rows, err := l.db.Zeilen(ctx, abfrageTag, f.sql+sparsam, clickhouse.Named("tag", t), clickhouse.Named("tol", l.tol))
+	von, bis := abschnittGrenzen(tag)
+	rows, err := l.db.Zeilen(ctx, abfrageTag, f.sql+sparsam, clickhouse.Named("tag", t), clickhouse.Named("tol", l.tol),
+		clickhouse.Named("von", von.Format(time.DateOnly)), clickhouse.Named("bis", bis.Format(time.DateOnly)))
 	if err != nil {
 		return fmt.Errorf("Frage %s am %s: %w", f.name, t, err)
 	}
@@ -297,10 +269,7 @@ func (l *Lauf) rechneTag(ctx context.Context, f frage, tag, fakten time.Time, er
 			return err
 		}
 	}
-	if err := l.db.Schreibe(ctx, "zusammenhang_tag", zeilen); err != nil {
-		return err
-	}
-	return l.db.Schreibe(ctx, "zusammenhang_lauf", [][]any{{f.name, tag, l.fassung(f), fakten, l.jetzt().UTC().Truncate(time.Second)}})
+	return l.db.Schreibe(ctx, "zusammenhang_tag", zeilen)
 }
 
 var arten = []string{"bus", "stadtbahn", "sbahn", "zug"}
