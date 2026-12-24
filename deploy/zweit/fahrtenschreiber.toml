@@ -22,10 +22,10 @@ weitere_rohspeicher = ["/daten/eigen"]
 # Änderungserkennung je Quelle sichern (compose.yml bindet ${ZWEIT_DATEN}/verarbeiter dort ein)
 gedaechtnis_pfad = "/gedaechtnis"
 
-# Umweltdaten (docs/betrieb.md „Umweltdaten“): alle Quellen aus, bis der Betreiber sie einschaltet. Einschalten hier
-# mit [quellen.<name>] aktiv = true je Quelle und umwelt.aktiv = true für Kalender, Tageslicht, Zuordnung und Tabellen.
+# Umweltdaten (docs/betrieb.md „Umweltdaten“): Kalender, Tageslicht, Zuordnung und Tabellen von Hand; die Quellen dazu
+# stehen unten. Die Geschichte seit dem 06.10.2026 bringt umwelt-nachtrag.sh in den Rohspeicher.
 [umwelt]
-aktiv = false
+aktiv = true
 
 [auskunft]
 # wie beim laufenden Stapel
@@ -50,6 +50,38 @@ aktiv = true
 [quellen.openstation_netex]
 aktiv = true
 [quellen.openstation_siri]
+aktiv = true
+
+# Umweltdaten: offene Quellen ohne Schlüssel, die der bisherige Stapel nicht kennt. rki zeichnet nur auf, keine Seite zeigt es
+[quellen.pegelonline]
+aktiv = true
+[quellen.dwd_zehn_tu]
+aktiv = true
+[quellen.dwd_zehn_rr]
+aktiv = true
+[quellen.dwd_zehn_ff]
+aktiv = true
+[quellen.dwd_zehn_fx]
+aktiv = true
+[quellen.dwd_schnee]
+aktiv = true
+[quellen.dwd_sicht]
+aktiv = true
+[quellen.dwd_radolan]
+aktiv = true
+[quellen.dwd_warnwetter]
+aktiv = true
+[quellen.dwd_phaenologie]
+aktiv = true
+[quellen.openligadb]
+aktiv = true
+[quellen.smard]
+aktiv = true
+[quellen.destatis_gemeinden]
+aktiv = true
+[quellen.rki]
+aktiv = true
+[quellen.rki_gisd]
 aktiv = true
 
 # Wiedergabe aus der Aufzeichnung des laufenden Stapels

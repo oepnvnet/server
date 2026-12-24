@@ -10,12 +10,16 @@ import (
 type UmweltKontext struct {
 	// Ab: Werte vor diesem Tag verwerfen (umwelt.ab, Beginn der Fakten); Nullzeit: alle
 	Ab time.Time
-	// Zellen liefert die RADOLAN-Zellen mit Haltestelle; nil oder eine leere Menge: alle Zellen über Deutschland
+	// Zellen liefert die RADOLAN-Zellen mit Haltestelle; nil: alle Zellen über Deutschland. Solange die Menge leer ist,
+	// wartet die Quelle (wartender)
 	Zellen func(ctx context.Context) (map[int]struct{}, error)
 }
 
 // umweltParser nimmt den UmweltKontext entgegen (vom Verarbeiter vor dem ersten Datensatz gesetzt).
 type umweltParser interface{ setzeUmwelt(UmweltKontext) }
+
+// wartender ist ein Parser, der etwas aus der Datenbank braucht, bevor er den ersten Datensatz versteht.
+type wartender interface{ bereit() bool }
 
 // zellenLeser liefert die RADOLAN-Zellen mit Haltestelle aus der Datenbank (ClickHouse).
 type zellenLeser interface {

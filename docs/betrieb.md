@@ -2060,8 +2060,9 @@ Quelle, deren Ordner dort liegt, ob sie in `deploy/zweit/fahrtenschreiber.toml` 
 bekommt dadurch keinen einzigen Abruf mehr. `aktiv` gilt nur für den eigenen Sammler. Er ruft nur Quellen ab, deren
 Anbieter einen zweiten Abrufer ausdrücklich zulassen (ohne Schlüssel, ohne genannte Grenze, große öffentliche Stelle,
 klare Bedingungen): `callabike`, `callabike_stammdaten` (MobiData BW), `dwd_warnungen` (DWD), `openstation_netex`,
-`openstation_siri` (DB InfraGO über die Mobilithek). Er schreibt in einen eigenen Rohspeicher, den niemand verarbeitet;
-der Vergleich zählt seine Antworten gegen die des laufenden Stapels. Er meldet sich als `oepnv.net-zweit/0.1`.
+`openstation_siri` (DB InfraGO über die Mobilithek), dazu die Umweltdaten, die der laufende Stapel nicht kennt. Er schreibt
+in einen eigenen Rohspeicher. Verarbeitet werden daraus nur die Umweltdaten; bei den übrigen zählt der Vergleich die
+Antworten gegen die des laufenden Stapels. Er meldet sich als `oepnv.net-zweit/0.1`.
 
 Alle anderen Quellen spielt der Stapel ab: Schlüssel und Kontingente (DB API Marketplace), Grenzen je Adresse
 (VBB: 7 Abrufe je Minute), kleine oder private Anbieter (MOTIS-Spiegel, gtfs.de, Verbünde, connect-info.net),
@@ -2442,8 +2443,8 @@ ihn ganz verarbeitet haben.
 
 ## Umweltdaten
 
-Wetter, Wasser, Kalender, Ereignisse, Gesundheit und Ortsprofil, um Verspätungen später mit ihnen zu vergleichen. Alle
-Quellen sind aus, bis der Betreiber sie einschaltet; nichts davon ändert die Fakten (`ankunft*`) oder eine Seite.
+Wetter, Wasser, Kalender, Ereignisse, Gesundheit und Ortsprofil, um Verspätungen mit ihnen zu vergleichen. In den Vorgaben
+sind alle Quellen aus; der zweite Stapel (oepnv.net) schaltet sie ein. Nichts davon ändert die Fakten (`ankunft*`).
 Die Entscheidungen stehen in `docs/entscheidungen.md` (E60 bis E68).
 
 ### Einschalten
@@ -2467,13 +2468,21 @@ die Zeilen tragen beide den Namen der Quelle, Überschneidungen fallen in den Re
 Rohspeicher unter `/daten/eigen` ein (`deploy/zweit/compose.yml`); Quellen, die auch der laufende Stapel hat, liest er
 weiter von dort. Parser verwerfen Werte vor `umwelt.ab` (Vorgabe 06.10.2026, Beginn der Fakten).
 
-Die Geschichte von Pegelonline (die API hält nur 31 Tage) ist am 17.12.2026 gesichert: 835 Abrufe, 873 MB geladen,
-28,8 MB abgelegt, 16.11. bis 17.12.2026, auf der VM unter `/daten/oepnv/umwelt-nachtrag/roh/pegelonline.nachtrag/`
-(SHA-256 des Segments `3f42c8a6…e533`). Vor dem Einschalten nach `<rohspeicher.pfad>/pegelonline.nachtrag/` des
-Stapels verschieben, der die Quelle verarbeitet. Der erste eigene Abruf holt wieder 31 Tage; liegen zwischen Sicherung
-und Einschalten mehr als 31 Tage, bleibt dazwischen eine Lücke. Die Nachträge aller anderen Quellen (06.10. bis 16.12.2026, zusammen 276 MB) liegen
-daneben im selben Ordner und gehen ebenso in den Rohspeicher des Stapels; den Rest bis zum Einschalten holt ein zweiter
-`nachtrag` mit `-von 2026-12-17`.
+**Auf oepnv.net.** `deploy/zweit/fahrtenschreiber.toml` schaltet alle Quellen und den Umweltlauf ein. Die Geschichte seit dem
+06.10.2026 kommt einmal dazu, nach dem ersten Ausrollen:
+
+```sh
+sudo bash /opt/oepnv-zweit/repo/deploy/zweit/umwelt-nachtrag.sh
+```
+
+Das Skript hängt die am 17.12.2026 gesicherten Nachträge (06.10. bis 16.12.2026, 276 MB unter
+`/daten/oepnv/umwelt-nachtrag/roh/`) in den eigenen Rohspeicher ein und holt die Tage ab dem 17.12. nach (rund 90
+Minuten, ein Abruf je Sekunde); ein zweiter Aufruf setzt fort. Der Verarbeiter nimmt die Ordner von selbst auf, der eines Neuaufbaus ebenso.
+Pegelonline (16.11. bis 17.12.2026 gesichert, 28,8 MB) braucht keinen Nachtrag: Der erste eigene Abruf holt 31 Tage.
+Liegen zwischen Sicherung und Einschalten mehr als 31 Tage (ab dem 17.01.2027), fehlen die Tage dazwischen für immer.
+
+`dwd_radolan` wartet in einer leeren Datenbank, bis Haltestellen eines Fahrplans da sind; sonst schriebe die Quelle alle
+Rasterzellen statt der mit Halt.
 
 ### Zeitplan statt Intervall
 
