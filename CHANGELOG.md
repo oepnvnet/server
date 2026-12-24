@@ -9,6 +9,12 @@ in Konfiguration, Datenformat oder API.
   mindestens drei Stunden: Fahrten, die noch unterwegs sind oder gerade ankamen, zählen vorläufig mit, bis sie endgültig
   feststehen. Der Faktenschreiber läuft dafür alle 5 statt 10 Minuten (`editor.schreibtakt`). (#41)
 
+## 0.14.14 (24.12.2026)
+
+- Sammler: Der nächtliche Lauf packt und prüft Datensätze Stück für Stück, statt sie mehrfach ganz zu entpacken. Mit der
+  NeTEx-Datei von OpenStation (300 MB) sinkt sein Speicher von 1,3 GiB auf 0,1 GiB, bei gleichem Ergebnis und gleicher
+  Dauer (#28).
+
 ## 0.14.13 (24.12.2026)
 
 - Zweiter Stapel: `ausrollen.sh` und `zurueck.sh` starten die Go-Dienste über die ID des Abbilds

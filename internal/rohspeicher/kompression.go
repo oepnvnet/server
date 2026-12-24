@@ -1,6 +1,7 @@
 package rohspeicher
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -65,7 +66,8 @@ func (k *Kompressor) schreiberFuer(w io.Writer) io.WriteCloser {
 // Dekompressor entpackt Rahmen und kennt alle Wörterbücher, mit denen je geschrieben wurde.
 type Dekompressor struct {
 	dec            *zstd.Decoder
-	antwortFenster int // MiB, Grenze für Antworten im Antwort-Abgleich (0: Grenzen der Bibliothek)
+	opts           []zstd.DOption // für stromLeser
+	antwortFenster int            // MiB, Grenze für Antworten im Antwort-Abgleich (0: Grenzen der Bibliothek)
 }
 
 // MitAntwortFenster begrenzt das zstd-Fenster beim Lesen von Antworten im Antwort-Abgleich
@@ -73,14 +75,39 @@ type Dekompressor struct {
 func (d *Dekompressor) MitAntwortFenster(mib int) *Dekompressor { d.antwortFenster = mib; return d }
 
 func NeuerDekompressor(woerterbuecher [][]byte) (*Dekompressor, error) {
-	dec, err := zstd.NewReader(nil,
-		zstd.WithDecoderDicts(woerterbuecher...),
-		zstd.WithDecoderConcurrency(1),
-		zstd.WithDecoderMaxMemory(8<<30))
+	opts := []zstd.DOption{zstd.WithDecoderDicts(woerterbuecher...), zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(8 << 30)}
+	dec, err := zstd.NewReader(nil, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("zstd-Dekompressor lässt sich nicht anlegen: %w. Wörterbücher in rohspeicher.woerterbuch_pfad prüfen.", err)
 	}
-	return &Dekompressor{dec: dec}, nil
+	return &Dekompressor{dec: dec, opts: opts}, nil
+}
+
+// stromLeser entpackt Rahmen Stück für Stück, ohne einen Datensatz ganz im Speicher zu halten. Nicht nebenläufig
+// nutzbar; nach Gebrauch schliesse aufrufen.
+type stromLeser struct{ dec *zstd.Decoder }
+
+func (d *Dekompressor) stromLeser() (*stromLeser, error) {
+	dec, err := zstd.NewReader(nil, d.opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &stromLeser{dec}, nil
+}
+
+func (s *stromLeser) schliesse() { s.dec.Close() }
+
+// nach schreibt den entpackten Datensatz eines Rahmens nach w; unkomprimierte Rahmen gehen unverändert hinaus.
+func (s *stromLeser) nach(w io.Writer, rahmen []byte) error {
+	if len(rahmen) < 4 || binary.LittleEndian.Uint32(rahmen) != zstdKennung {
+		_, err := w.Write(rahmen)
+		return err
+	}
+	if err := s.dec.Reset(bytes.NewReader(rahmen)); err != nil {
+		return err
+	}
+	_, err := s.dec.WriteTo(w)
+	return err
 }
 
 // Entpacke liefert den Datensatz eines Rahmens; unkomprimierte Rahmen kommen unverändert zurück.
