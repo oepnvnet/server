@@ -1285,7 +1285,7 @@ in `zeitleiste.go`). Der DELFI-Feed wechselt bei manchen Fahrten zwischen einem 
 die Bestätigung galt der Halt mit der alten Zeit als passiert und die echte Verspätung danach als anderer Lauf (#100).
 Das gilt für Fakten, Tafel, Karte und Reise, auch für Tage aus den Tagesdateien.
 
-Seit Version @@VERSION@@ erkennt `Zeitleiste.laufVon` drei weitere Fälle (#108):
+Seit Version 0.14.21 erkennt `Zeitleiste.laufVon` drei weitere Fälle (#108):
 
 - Voriger Lauf: Liegen alle Halte eines Abrufs vor dem letzten mindestens 8 Minuten vor dem Soll, zählt der Abruf nicht
   (SWU Ulm, Linie 5 am 14.12.2026: um 06:46 die Zeiten des Laufs von 06:20 unter der Fahrt von 06:40). Meldet der nächste
