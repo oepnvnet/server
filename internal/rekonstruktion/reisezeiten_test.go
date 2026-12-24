@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -136,6 +137,35 @@ func TestReisezeitenSchnellereFahrtNachDemFenster(t *testing.T) {
 	}
 	if f := z.Abfahrten[0].Fahrten[0]; f.SollMin == nil || *f.SollMin != 91 {
 		t.Fatalf("07:00: %v Minuten, erwartet 91 (an 08:31)", deref(f.SollMin))
+	}
+}
+
+// Fahren zwischen zwei Abfahrten des Rasters weitere, sagt die Antwort, wie viele, und dass sie eine Stichprobe ist.
+func TestReisezeitenZaehltWeitereAbfahrten(t *testing.T) {
+	p := testPlan(t)
+	for i, m := range []int{2, 7, 12} {
+		z := []int32{uhr(9, m), uhr(9, m+30)}
+		p.FuegeFahrt(Fahrt{ID: fmt.Sprint("T", i), Linie: 2, Ziel: "Dorf", Nummer: "77"}, []int32{0, 4}, []uint32{1, 2}, z, z)
+	}
+	p.Indexe(make([]uint64, len(p.Fahrten)))
+	e := testEinstellungen()
+	e.ReiseZeitenRasterMin, e.ReiseZeitenMaxTage = 15, 1
+	a, _ := NeueAuskunft(e, &testQuelle{p: p}, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
+	if err := a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	z, err := a.Reisezeiten(context.Background(), "halt:A", "halt:D", 9, 10, "alle", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := z.Abfahrten[0].Fahrten[0]
+	if f.ZugAb != "09:02" || f.Weitere == nil || *f.Weitere != 2 || !z.Stichprobe || f.Zug != "S3" {
+		t.Errorf("09:00: ab %s, weitere %v, Stichprobe %v, Zug %q; erwartet 09:02 und zwei weitere (09:07, 09:12)", f.ZugAb, deref(f.Weitere), z.Stichprobe, f.Zug)
+	}
+	z, err = a.Reisezeiten(context.Background(), "halt:C", "halt:B2", 8, 9, "alle", nil) // nur eine Fahrt
+	if err != nil || z.Stichprobe {
+		t.Errorf("eine Fahrt in der Stunde ist keine Stichprobe: %+v %v", z, err)
 	}
 }
 

@@ -60,7 +60,7 @@ var koordinate = regexp.MustCompile(`^\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(
 var adressMerkmal = regexp.MustCompile(`[0-9,]`)
 
 // Finde löst einen Ort auf. Namen ohne Ziffern und Komma sucht zuerst unter den Haltestellen
-// (suche), Adressen über Photon. Fehler nennen die Ursache und was zu tun ist.
+// (suche), Adressen über Photon. Mit Ziffer oder Komma gilt ein Halt nur, wenn er genau so heißt („Düren, Bf“). Fehler nennen die Ursache und was zu tun ist.
 func (g *Geo) Finde(ctx context.Context, text string, p *Fahrplan, suche func(string) (int32, bool)) (Ort, error) {
 	text = strings.TrimSpace(text)
 	o := Ort{Eingabe: text, Halt: -1}
@@ -84,8 +84,8 @@ func (g *Geo) Finde(ctx context.Context, text string, p *Fahrplan, suche func(st
 		o.Name, o.Lat, o.Lon, o.Herkunft = text, lat, lon, "koordinate"
 		return o, nil
 	}
-	if suche != nil && !adressMerkmal.MatchString(text) {
-		if h, ok := suche(text); ok {
+	if suche != nil {
+		if h, ok := suche(text); ok && (!adressMerkmal.MatchString(text) || slices.Equal(woerter(p.Halte[h].Name), woerter(text))) {
 			o.Halt, o.Name, o.Lat, o.Lon, o.Herkunft = h, p.Halte[h].Name, p.Halte[h].Lat, p.Halte[h].Lon, "haltestelle"
 			return o, nil
 		}

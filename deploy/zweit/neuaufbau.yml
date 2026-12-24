@@ -53,12 +53,14 @@ services:
       FS__AUSKUNFT__SPERR_LAENDER: ""
       FS__AUSKUNFT__REISE_ZEITEN_NACHT_STUNDE: "-1"
       FS__AUSKUNFT__VORLADEN: ${NEU_VORLADEN:-false}
+      # alte Tage kommen der Reihe nach und bleiben nicht liegen; vor dem Tausch neun wie im Betrieb (Tagesdateien)
+      FS__AUSKUNFT__TAGE_IM_SPEICHER: ${NEU_TAGE:-3}
       FS__AUSKUNFT__FAHRPLAN_STAND: ${NEU_FAHRPLAN_STAND:-}
       FS__STATISTIK__AKTIV: "false"
       FS__EDITOR__AB_TAG: ${NEU_AB_TAG:-2026-10-06}
       FS__EDITOR__BIS_TAG: ${NEU_BIS_TAG:-}
       FS__EDITOR__NACHHOLEN_JE_RUNDE: "31"
-      FS__EDITOR__SCHREIBTAKT: "1m"
+      FS__EDITOR__SCHREIBTAKT: ${NEU_TAKT:-1m}
     volumes:
       - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
       - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/gleise:/gleise:ro

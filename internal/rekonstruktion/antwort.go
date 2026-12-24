@@ -54,6 +54,8 @@ type AbschnittAusgabe struct {
 	Verkehrsmittel string           `json:"verkehrsmittel,omitempty"`
 	Richtung       string           `json:"richtung,omitempty"`
 	Nummer         string           `json:"nummer,omitempty"`
+	Zug            string           `json:"zug,omitempty"`       // wie auf der Anzeige: „ICE 556“, im Nahverkehr die Linie
+	ZielName       string           `json:"ziel_name,omitempty"` // letzter Halt der Fahrt, ausgeschrieben
 	Betreiber      string           `json:"betreiber,omitempty"`
 	FahrtID        string           `json:"fahrt_id,omitempty"`
 	Betriebstag    string           `json:"betriebstag,omitempty"`
@@ -162,6 +164,8 @@ func (b antwortBauer) abschnitt(a Abschnitt) AbschnittAusgabe {
 		richtung = b.p.Halte[b.p.HaltIdx[e-1]].Name
 	}
 	x.Art, x.Linie, x.Verkehrsmittel, x.Richtung, x.Nummer, x.FahrtID = "fahrt", l.Name, Verkehrsmittel(l.Typ), richtung, f.Nummer, f.ID
+	_, ende := b.p.Positionen(a.Fahrt)
+	x.Zug, x.ZielName = b.a.zugname(b.p, a.Fahrt), b.a.zielName(b.p, b.p.HaltIdx[ende-1])
 	x.Betriebstag, x.SollAb, x.SollAn, x.Betreiber = a.Datum.String(), &sollAb, &sollAn, betreiberAnzeige(l.Betreiber)
 	x.Echtzeit = b.zeitleiste(a.Datum).HatEchtzeit(a.Fahrt)
 	x.Halte, x.Ausgefallen = b.halteZeiten(a, basis, s)
