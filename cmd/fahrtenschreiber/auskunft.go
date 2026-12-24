@@ -146,10 +146,6 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 				fs := rekonstruktion.NeuerFaktenschreiber(ak, quelle, ed, g, kal)
 				fs.BeiLoeschen(dienst.VergissTag) // fakten-neu: feste Antworten des Zwischenspeichers verwerfen
 				fs.NachRunde(dienst.NeueFakten)   // neue Zeilen: Antworten zu offenen Tagen verwerfen
-				if !ed.FaktenSchreiben {
-					log.Info("Diese Auskunft schreibt keine Fakten (editor.fakten_schreiben = false)")
-					return
-				}
 				schreiber.Store(fs)
 				fs.Lauf(ctx)
 			}
@@ -162,32 +158,14 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 	srv := &http.Server{Handler: ak.Handler(), ReadHeaderTimeout: e.Status.KopfFrist.D()}
 	go srv.Serve(l)
 	var oeff *http.Server
-	var oeffHoerer atomic.Pointer[net.TCPListener]
 	if a.OeffentlichAdresse != "" {
+		lo, err := net.Listen("tcp", a.OeffentlichAdresse)
+		if err != nil {
+			return fmt.Errorf("Die öffentlichen Seiten der Auskunft können %s nicht belegen: %w. auskunft.oeffentlich_adresse ändern oder leer lassen.", a.OeffentlichAdresse, err)
+		}
 		oeff = &http.Server{Handler: ak.OeffentlicherHandler(), ReadHeaderTimeout: e.Status.KopfFrist.D()}
-		oeffne := func() error {
-			lo, err := net.Listen("tcp", a.OeffentlichAdresse)
-			if err != nil {
-				return fmt.Errorf("Die öffentlichen Seiten der Auskunft können %s nicht belegen: %w. auskunft.oeffentlich_adresse ändern oder leer lassen.", a.OeffentlichAdresse, err)
-			}
-			oeffHoerer.Store(lo.(*net.TCPListener))
-			go oeff.Serve(lo)
-			log.Info("Öffentliche Seiten laufen", "adresse", lo.Addr().String())
-			return nil
-		}
-		if a.OeffentlichAb == "start" {
-			if err := oeffne(); err != nil {
-				return err
-			}
-		} else {
-			go func() {
-				if ak.WarteOeffentlich(ctx) {
-					if err := oeffne(); err != nil {
-						brichAb(err)
-					}
-				}
-			}()
-		}
+		go oeff.Serve(lo)
+		log.Info("Öffentliche Seiten laufen", "adresse", lo.Addr().String())
 	}
 	go func() { // die ersten Besucher nach dem Start sollen nicht auf die teuersten Zahlen warten
 		for _, f := range vorab {
@@ -210,11 +188,6 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 	abschalt, stop2 := context.WithTimeout(context.Background(), e.Status.Abschaltfrist.D())
 	defer stop2()
 	if oeff != nil {
-		// Erst nichts mehr annehmen, dann beenden: Eine Verbindung, die im selben Augenblick ankam, kennt Shutdown noch nicht
-		if l := oeffHoerer.Load(); l != nil {
-			l.Close()
-			time.Sleep(500 * time.Millisecond)
-		}
 		oeff.Shutdown(abschalt)
 	}
 	return errors.Join(abbruch, srv.Shutdown(abschalt))

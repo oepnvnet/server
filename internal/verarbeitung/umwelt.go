@@ -1,7 +1,6 @@
 package verarbeitung
 
 import (
-	"context"
 	"strings"
 	"time"
 )
@@ -10,30 +9,15 @@ import (
 type UmweltKontext struct {
 	// Ab: Werte vor diesem Tag verwerfen (umwelt.ab, Beginn der Fakten); Nullzeit: alle
 	Ab time.Time
-	// Zellen liefert die RADOLAN-Zellen mit Haltestelle; nil: alle Zellen über Deutschland. Solange die Menge leer ist,
-	// wartet die Quelle (wartender)
-	Zellen func(ctx context.Context) (map[int]struct{}, error)
 }
 
 // umweltParser nimmt den UmweltKontext entgegen (vom Verarbeiter vor dem ersten Datensatz gesetzt).
 type umweltParser interface{ setzeUmwelt(UmweltKontext) }
 
-// wartender ist ein Parser, der etwas aus der Datenbank braucht, bevor er den ersten Datensatz versteht.
-type wartender interface{ bereit() bool }
-
-// zellenLeser liefert die RADOLAN-Zellen mit Haltestelle aus der Datenbank (ClickHouse).
-type zellenLeser interface {
-	RadolanZellen(ctx context.Context, tage int) (map[int]struct{}, error)
-}
-
 func (v *Verarbeiter) umweltKontext() UmweltKontext {
 	k := UmweltKontext{}
 	if t, err := time.Parse(time.DateOnly, v.e.Umwelt.Ab); err == nil {
 		k.Ab = t
-	}
-	if l, ok := v.ziel.(zellenLeser); ok {
-		tage := v.e.Umwelt.BezugTage
-		k.Zellen = func(ctx context.Context) (map[int]struct{}, error) { return l.RadolanZellen(ctx, tage) }
 	}
 	return k
 }

@@ -74,56 +74,15 @@ func (rs *Reisender) startAn(h int32, zeit int64, kamMitFahrt bool) []Startpunkt
 	return s
 }
 
-// eineMinute ist die Genauigkeit der Quellen, die Zeiten in ganzen Minuten melden.
-const eineMinute = 60
-
-// erreicht meldet, ob jemand, der ab bereit am Halt steht, eine Fahrt mit Abfahrt ab bekommt. erster: der erste Einstieg
-// der Reise. Dort steht er zur Planzeit schon am Gleis, und „eine Minute zu früh“ in ganzen Minuten ist keine Aussage über
-// ihn: 07:44 kann 07:44:59 heißen. Züge meldet jeder Feed in ganzen Minuten; 0,7 bis 0,9 % ihrer Abfahrten am 14. und
-// 15.12.2026 standen genau eine Minute zu früh da, 0,1 % zwei Minuten. Wer sekundengenau früher abfährt oder zwei Minuten zu
-// früh, ist weg. An Umstiegen zählt die gemeldete Zeit.
-func erreicht(bereit, soll, ab int64, erster bool) bool {
-	return ab >= bereit || erster && bereit <= soll && soll-ab <= eineMinute && ab%eineMinute == 0
-}
-
-// erstePlanfahrt meldet, ob der erste Zug des Plans nach dem Wissen von wissen knapp vor der Bereitschaft abfährt und nach
-// erreicht trotzdem zu bekommen ist. Die Suche mit diesem Wissen böte ihn nicht mehr an.
-func (rs *Reisender) erstePlanfahrt(plan Weg, jetzt int64, wissen uint32) bool {
-	bereit := jetzt
-	for _, a := range plan.Abschnitte {
-		if a.Fuss {
-			bereit += a.An - a.Ab
-			continue
-		}
-		var l Lage
-		basis := a.Datum.Basis(rs.r.p.Zone)
-		rs.zeitleiste(a.Datum).Lage(rs.r.p, a.Fahrt, basis, wissen, &l)
-		ab := l.Ab[a.PosVon]
-		return !l.Ausgefallen && !l.AbAus[a.PosVon] && ab < bereit && erreicht(bereit, basis+int64(rs.r.p.Ab[rs.r.p.Start[a.Fahrt]+int32(a.PosVon)]), ab, true)
-	}
-	return false
-}
-
 // Reise simuliert die Reise ab einem Zeitpunkt. start sind die Halte um den Startort mit
-// Bereit = ab + Gehzeit, direkt die Gehzeit zum Ziel (-1 ohne), soll der Plan nach Fahrplan.
-func (rs *Reisender) Reise(ab int64, start []Startpunkt, direkt int32, soll Weg) Verlauf {
+// Bereit = ab + Gehzeit, direkt die Gehzeit zum Ziel (-1 ohne).
+func (rs *Reisender) Reise(ab int64, start []Startpunkt, direkt int32) Verlauf {
 	v := Verlauf{Halt: -1}
 	gesperrt := map[FahrtAmTag]bool{}
 	jetzt := ab
 	art := "geplant"
 	for {
 		plan := rs.r.Suche(Suche{Ab: jetzt, Start: start, Ziel: rs.ziel, Direkt: direkt, Bis: uint32(jetzt), Tage: rs.tage, Gesperrt: gesperrt, Kontext: rs.ctx})
-		if art == "geplant" && soll.Gefunden && rs.erstePlanfahrt(soll, ab, uint32(ab)) {
-			// Der Zug nach Plan ist noch zu bekommen: dieselbe Suche eine Minute früher findet ihn und den Weg danach
-			frueher := make([]Startpunkt, len(start))
-			for i, s := range start {
-				frueher[i] = Startpunkt{Halt: s.Halt, Bereit: s.Bereit - eineMinute, Gehen: s.Gehen}
-			}
-			w := rs.r.Suche(Suche{Ab: ab - eineMinute, Start: frueher, Ziel: rs.ziel, Direkt: -1, Bis: uint32(ab), Tage: rs.tage, Kontext: rs.ctx})
-			if w.Gefunden && (!plan.Gefunden || w.Ankunft < plan.Ankunft) && rs.erstePlanfahrt(w, ab, uint32(ab)) {
-				plan = w
-			}
-		}
 		if !plan.Gefunden {
 			v.Ereignisse = append(v.Ereignisse, Ereignis{Zeit: jetzt, Art: "nicht_erreicht", Halt: v.Halt, Fahrt: -1, Text: "Nach damaligem Wissen gab es keine Verbindung mehr zum Ziel."})
 			return v
@@ -157,7 +116,6 @@ func (rs *Reisender) fahre(v *Verlauf, plan Weg, jetzt int64, gesperrt map[Fahrt
 	zeit := jetzt
 	ort := int32(-1)
 	kamMitFahrt := false
-	erster := v.Neuplanungen == 0 // bis zum ersten Einstieg der Reise
 	var stand, ist Lage
 	for _, a := range plan.Abschnitte {
 		if a.Fuss {
@@ -189,8 +147,7 @@ func (rs *Reisender) fahre(v *Verlauf, plan Weg, jetzt int64, gesperrt map[Fahrt
 			ereignis(zeit, "anschluss_unerreichbar", fmt.Sprintf("%s fällt nach damaligem Wissen in %s aus.", name, rs.text(h)))
 			return false, rs.startAn(h, zeit, kamMitFahrt), zeit, h
 		}
-		soll := basis + int64(p.Ab[p.Start[a.Fahrt]+int32(i)])
-		if !erreicht(bereit, soll, stand.Ab[i], erster) {
+		if stand.Ab[i] < bereit {
 			ereignis(zeit, "anschluss_unerreichbar", fmt.Sprintf("%s fährt nach damaligem Wissen um %s, zu früh für den Umstieg.", name, uhrzeit(p, stand.Ab[i])))
 			return false, rs.startAn(h, zeit, kamMitFahrt), zeit, h
 		}
@@ -207,14 +164,13 @@ func (rs *Reisender) fahre(v *Verlauf, plan Weg, jetzt int64, gesperrt map[Fahrt
 			gesperrt[fa] = true
 			return false, rs.startAn(h, t, false), t, h
 		}
-		if !erreicht(bereit, soll, ist.Ab[i], erster) {
+		if ist.Ab[i] < bereit {
 			ereignis(bereit, "verpasst", fmt.Sprintf("%s ist um %s abgefahren, vor der eigenen Bereitschaft um %s.", name, uhrzeit(p, ist.Ab[i]), uhrzeit(p, bereit)))
 			v.Verpasst++
 			gesperrt[fa] = true
 			return false, rs.startAn(h, bereit, false), bereit, h
 		}
-		ereignis(ist.Ab[i], "eingestiegen", fmt.Sprintf("In %s eingestiegen (Soll %s).", name, uhrzeit(p, soll)))
-		erster = false
+		ereignis(ist.Ab[i], "eingestiegen", fmt.Sprintf("In %s eingestiegen (Soll %s).", name, uhrzeit(p, basis+int64(p.Ab[p.Start[a.Fahrt]+int32(i)]))))
 		// Ausstieg: geplanter Halt, sonst der letzte bediente davor, sonst der nächste danach
 		j := a.PosNach
 		raus := -1

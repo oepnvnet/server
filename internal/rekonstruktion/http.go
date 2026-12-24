@@ -370,7 +370,7 @@ func (a *Auskunft) reisezeitenHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// tafelHTTP beantwortet GET /karte/tafel?bahnhof=&art=ab|an&zeit=&bis=&wissen=; zeit leer: jetzt.
+// tafelHTTP beantwortet GET /karte/tafel?bahnhof=&art=ab|an&zeit=&wissen=; zeit leer: jetzt.
 func (a *Auskunft) tafelHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("bahnhof") == "" {
@@ -381,14 +381,6 @@ func (a *Auskunft) tafelHTTP(w http.ResponseWriter, r *http.Request) {
 	if s := q.Get("zeit"); s != "" {
 		var err error
 		if t, err = a.ParseZeit(s); err != nil {
-			schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})
-			return
-		}
-	}
-	var bis time.Time
-	if s := q.Get("bis"); s != "" {
-		var err error
-		if bis, err = a.ParseZeit(s); err != nil {
 			schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})
 			return
 		}
@@ -407,7 +399,7 @@ func (a *Auskunft) tafelHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	tafel, err := a.Bahntafel(r.Context(), q.Get("bahnhof"), t, bis, art, q.Get("wissen"), verkehr)
+	tafel, err := a.Bahntafel(r.Context(), q.Get("bahnhof"), t, art, q.Get("wissen"), verkehr)
 	var ein EingabeFehler
 	switch {
 	case err == nil:

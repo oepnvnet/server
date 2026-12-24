@@ -261,7 +261,7 @@ func TestTafelAusfallNurIRIS(t *testing.T) {
 	}
 	melde("delfi_original_rt", 0, 0, false)
 	zeile := func() string {
-		tafel, err := a.Bahntafel(context.Background(), "Bahnhof", time.Unix(zeit(p, 8, 5), 0), time.Time{}, "ab", "", nil)
+		tafel, err := a.Bahntafel(context.Background(), "Bahnhof", time.Unix(zeit(p, 8, 5), 0), "ab", "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
