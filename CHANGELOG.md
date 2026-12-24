@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.37 (24.12.2026)
+
 - Zweiter Stapel: `sammler-uebernehmen.sh` nimmt Quellen, die nur er abrief (Umweltdaten), mit in den gemeinsamen Rohspeicher
   und beim Rückweg zurück. Ein schon angehaltener Wächter des bisherigen Stapels bleibt angehalten.
 - Neuaufbau der Geschichte: Vorgaben für den freien Speicher seit dem Anhalten von `deploy-auskunft-1` und
