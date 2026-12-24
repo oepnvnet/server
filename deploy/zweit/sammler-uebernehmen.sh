@@ -64,17 +64,26 @@ quellen_umziehen() {
   local eigen="$EIGEN/zustand/abruf.json" ziel="$QUELLE_DATEN/zustand/abruf.json"
   if [ -s "$UMGEZOGEN" ] && [ "$(head -c 2 "$eigen" 2>/dev/null)" = '{"' ] && [ "$(head -c 2 "$ziel")" = '{"' ] && [ "$(tail -c 1 "$eigen")" = '}' ]; then
     { head -c -1 "$eigen"; printf ','; tail -c +2 "$ziel"; } > "$ziel.neu"
+    python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$ziel.neu" 2>/dev/null || fehler "Die Zustandsdateien lassen sich nicht zusammenführen ($ziel.neu)."
     chown 65532:65532 "$ziel.neu"
     mv "$ziel.neu" "$ziel"
+  elif [ -s "$UMGEZOGEN" ]; then
+    echo "Hinweis: $eigen oder $ziel ist leer oder anders aufgebaut; der Sammler holt die umgezogenen Quellen einmal ganz." >&2
   fi
 }
 
 quellen_zurueck() {
-  local q
+  local q rest=""
   [ -e "$UMGEZOGEN" ] || return 0
   while read -r q; do
-    if [ -d "$QUELLE_DATEN/roh/$q" ] && [ ! -e "$EIGEN/roh/$q" ]; then mv "$QUELLE_DATEN/roh/$q" "$EIGEN/roh/$q"; fi
+    if [ -d "$EIGEN/roh/$q" ] && [ ! -e "$QUELLE_DATEN/roh/$q" ]; then continue; fi # nie umgezogen oder schon zurück
+    if [ -e "$EIGEN/roh/$q" ] || ! mv "$QUELLE_DATEN/roh/$q" "$EIGEN/roh/$q"; then rest="$rest $q"; fi
   done < "$UMGEZOGEN"
+  if [ -n "$rest" ]; then
+    echo "FEHLER: Diese Quellen ließen sich nicht zurückziehen:$rest. Ordner in $QUELLE_DATEN/roh und $EIGEN/roh vergleichen." >&2
+    printf '%s\n' $rest > "$UMGEZOGEN"
+    return 1
+  fi
   rm -f "$UMGEZOGEN"
 }
 
@@ -88,13 +97,21 @@ uebernehmen() {
   [ ! -e "$WACHTER_AUS" ] || cp -p "$WACHTER_AUS" "$WACHTER_VORHER"
   echo "sammler-uebernehmen.sh $(date -u '+%F %T UTC'): Der zweite Stapel zeichnet auf. Nicht löschen, sonst startet der Wächter den bisherigen Sammler." >> "$WACHTER_AUS"
   # ein Lauf des Wächters, der schon begonnen hat, darf den Sammler nicht mehr starten
-  while systemctl is-active --quiet fahrtenschreiber-wachter.service; do sleep 2; done
+  # (sein Dienst ist oneshot: Er heißt „activating“, solange er arbeitet, und is-active sagt dann nein)
+  local n lauf
+  for ((n = 0; ; n++)); do
+    lauf=$(systemctl show -p ActiveState --value fahrtenschreiber-wachter.service) || lauf=unbekannt
+    case "$lauf" in inactive | failed) break ;; esac
+    [ "$n" -lt 150 ] || { zurueck_wachter; fehler "Der Wächter (fahrtenschreiber-wachter.service) wird nicht fertig: $lauf. Nichts geändert."; }
+    sleep 2
+  done
   trap 'echo "Abgebrochen, kehre zurück." >&2; zurueck' EXIT
-  local beginn q rest ende
+  local beginn q rest ende aus
   beginn=$(date +%s)
   docker stop -t 90 "$ALT_SAMMLER" >/dev/null
-  laeuft "$ALT_SAMMLER" && fehler "$ALT_SAMMLER lässt sich nicht anhalten."
+  steht "$ALT_SAMMLER" || fehler "$ALT_SAMMLER lässt sich nicht anhalten."
   dc stop sammler >/dev/null 2>&1
+  steht oepnv-zweit-sammler-1 || fehler "Der Sammler dieses Stapels lässt sich nicht anhalten."
   quellen_umziehen
   cat > "$ZWEIT_UEBERNAHME" <<UMGEBUNG
 # von sammler-uebernehmen.sh geschrieben: der Sammler dieses Stapels ruft alle Quellen ab
@@ -105,7 +122,8 @@ ZWEIT_SAMMLER_SPEICHER=${ZWEIT_SAMMLER_ALLE_SPEICHER:-4g}
 ZWEIT_SAMMLER_GOMEMLIMIT=${ZWEIT_SAMMLER_ALLE_GOMEMLIMIT:-2800MiB}
 ZWEIT_SAMMLER_ARBEIT=512m
 UMGEBUNG
-  dc up -d sammler >/dev/null 2>&1
+  aus=$(dc up -d sammler 2>&1) || { printf '%s\n' "$aus" | tail -5 >&2; fehler "Der neue Sammler startet nicht."; }
+  steht "$ALT_SAMMLER" || fehler "$ALT_SAMMLER läuft wieder."
   echo "Neuer Sammler gestartet, Lücke $(($(date +%s) - beginn)) s. Warte auf frische Antworten."
   touch -d "@$(date +%s)" "$ZWEIT_WURZEL/.uebernahme-beginn"
   ende=$(($(date +%s) + FRISCH_WARTEN))
@@ -123,17 +141,25 @@ UMGEBUNG
   echo "Zurück: sammler-uebernehmen.sh zurueck. $ALT_SAMMLER bleibt angehalten, auch nach einem Neustart der VM."
 }
 
+# zurueck_wachter: Hielt schon vor der Übernahme jemand den Wächter an, bleibt er aus. Er startete sonst auch die Dienste, die
+# dafür angehalten wurden
+zurueck_wachter() { if [ -e "$WACHTER_VORHER" ]; then mv "$WACHTER_VORHER" "$WACHTER_AUS"; else rm -f "$WACHTER_AUS"; fi; }
+
 zurueck() {
   trap - EXIT
+  local f=0 n
   dc stop sammler >/dev/null 2>&1 || true
-  laeuft "$(dc ps -aq sammler)" && fehler "Der neue Sammler läuft noch; den bisherigen nicht gestartet."
+  steht oepnv-zweit-sammler-1 || fehler "Der neue Sammler läuft noch (oder Docker antwortet nicht); den bisherigen nicht gestartet. Erst: docker stop oepnv-zweit-sammler-1, dann erneut „zurueck“."
   rm -f "$ZWEIT_UEBERNAHME" "$ZWEIT_WURZEL/.uebernahme-beginn"
-  quellen_zurueck
-  docker start "$ALT_SAMMLER" >/dev/null
-  # Hielt schon vorher jemand den Wächter an, bleibt er aus: Er startete sonst auch die Dienste, die dafür angehalten wurden
-  if [ -e "$WACHTER_VORHER" ]; then mv "$WACHTER_VORHER" "$WACHTER_AUS"; else rm -f "$WACHTER_AUS"; fi
-  dc up -d sammler >/dev/null 2>&1
-  echo "$(date -u '+%F %T UTC') Sammler zurück beim bisherigen Stapel" | tee -a "$ZWEIT_WURZEL/ausrollen.log"
+  quellen_zurueck || f=1
+  for n in 1 2 3; do
+    if docker start "$ALT_SAMMLER" >/dev/null && sleep 5 && laeuft "$ALT_SAMMLER"; then break; fi
+    [ "$n" -lt 3 ] || fehler "$ALT_SAMMLER startet nicht, es zeichnet NIEMAND auf. Ursache: docker logs --tail 50 $ALT_SAMMLER; dann erneut „zurueck“. Der Wächter bleibt so lange aus."
+  done
+  zurueck_wachter
+  dc up -d sammler >/dev/null 2>&1 || { echo "FEHLER: Der Sammler dieses Stapels (Umweltdaten) startet nicht: docker logs --tail 50 oepnv-zweit-sammler-1" >&2; f=1; }
+  echo "$(date -u '+%F %T UTC') Sammler zurück beim bisherigen Stapel$([ "$f" = 0 ] || echo ", mit Fehlern")" | tee -a "$ZWEIT_WURZEL/ausrollen.log"
+  return "$f"
 }
 
 [ "$(id -u)" = 0 ] || fehler "Mit sudo aufrufen."

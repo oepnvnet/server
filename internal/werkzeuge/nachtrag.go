@@ -97,6 +97,10 @@ func Nachtrag(ctx context.Context, aus io.Writer, e einstellungen.Einstellungen,
 	f.Close()
 	defer os.Remove(sperre)
 
+	if len(anfragen) == 0 {
+		return fmt.Errorf("%s nennt für %s bis %s nichts zum Abrufen. Zeitraum und Verzeichnis des Anbieters prüfen.", o.Quelle, o.Von.Format(time.DateOnly), o.Bis.Format(time.DateOnly))
+	}
+
 	fertig, err := nachtragStroeme(e.Rohspeicher, ordner)
 	if err != nil {
 		return err
@@ -183,6 +187,9 @@ func Nachtrag(ctx context.Context, aus io.Writer, e einstellungen.Einstellungen,
 	}
 	fmt.Fprintf(aus, "Nachtrag %s fertig: %d Abrufe, %d Fehler, %.1f MB geladen, %.1f MB abgelegt. Der Verarbeiter liest den Ordner %s beim nächsten Durchgang.\n",
 		o.Quelle, n, fehler, float64(bytesRoh)/1e6, float64(bytesGespeichert)/1e6, ordner)
+	if fehler > 0 {
+		return fmt.Errorf("%d von %d Abrufen für %s sind fehlgeschlagen. Erneut aufrufen holt nur diese; bleiben es dieselben, hat der Anbieter sie nicht (Adressen im Protokoll).", fehler, n, o.Quelle)
+	}
 	return nil
 }
 

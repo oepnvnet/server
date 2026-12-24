@@ -31,15 +31,21 @@ haupt() {
   exec 9>"$ZWEIT_SPERRE"
   flock -w 900 9 || fehler "Ein Ausrollen des zweiten Stapels läuft (Sperre $ZWEIT_SPERRE)."
   ein_sammler
+  kein_offener_tausch
   echo "Zurück: ${jetzt:0:12} -> ${vorher:0:12} ($(date -u '+%F %T UTC'))"
 
   g checkout --quiet --force --detach "$vorher"
   id=$(abbild_id oepnv-zweit:vorher)
+  # Datei und Abbild müssen denselben Stand meinen
+  if docker image inspect "oepnv-zweit:${vorher:0:12}" >/dev/null 2>&1 && [ "$(abbild_id "oepnv-zweit:${vorher:0:12}")" != "$id" ]; then
+    g checkout --quiet --force --detach "$jetzt"
+    fehler "stand.vorher (${vorher:0:12}) und oepnv-zweit:vorher meinen verschiedene Stände. Gezielt: ausrollen.sh <Commit>. Nichts geändert."
+  fi
   # shellcheck disable=SC2064
   trap "umstellung_verwerfen '$jetzt'" EXIT
   umstellung_planen "$vorher" "$id"
   clickhouse_vorab || f=1
-  auskunft_umstellen || rc=$?
+  auskunft_umstellen "$id" || rc=$?
   if [ "$rc" = 1 ]; then
     umstellung_verwerfen "$jetzt"
     fehler "Der vorige Stand wird nicht bereit. Alle Dienste laufen unverändert mit ${jetzt:0:12}."

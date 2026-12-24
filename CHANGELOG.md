@@ -5,6 +5,12 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Neuaufbau: Der Rückweg nach einem gescheiterten Tausch meldet Erfolg erst, wenn Datenbanken und Ordner nachweislich wieder die
+  von vorher sind; sonst sagt er, wie es weitergeht. „Aufgeholt“ prüft den gespeicherten Stand jeder Quelle, und eine Prüfung,
+  die selbst scheitert, gilt nicht mehr als bestanden.
+- Dasselbe beim Ausrollen, bei der Übernahme des Sammlers (sie wartet jetzt wirklich auf den Wächter) und beim Nachtrag der
+  Umweltdaten, der fehlgeschlagene Abrufe als Fehler meldet. Beim ersten Aufbau startet der Verarbeiter vor der Auskunft.
+
 ## 0.15.18 (24.12.2026)
 
 - Auskunft: Nach einem neuen Fahrplan wird der alte frei (gut 1 GB). Zwischenspeicher der Karte, der Linien, der Reisen und der
