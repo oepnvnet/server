@@ -128,10 +128,14 @@ func (d *Dienst) frei() { <-d.platz }
 
 // grenzen setzt Zeit- und Speichergrenze je Abfrage (der Benutzer editor erlaubt höchstens diese Werte).
 func (d *Dienst) grenzen(ctx context.Context) context.Context {
-	return clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
+	s := clickhouse.Settings{
 		"max_execution_time": int(d.e.MaxDauer.D().Seconds()),
 		"max_memory_usage":   d.e.MaxSpeicher,
-	}))
+	}
+	if n, ok := ctx.Value(kerneSchluessel{}).(int); ok { // Fragen der API (MitKernen)
+		s["max_threads"] = n
+	}
+	return clickhouse.Context(ctx, clickhouse.WithSettings(s))
 }
 
 // uebersetze macht aus Fehlern der Datenbank verständliche Meldungen.

@@ -36,6 +36,7 @@ type Einstellungen struct {
 	Verarbeiter      Verarbeiter       `toml:"verarbeiter"`
 	Auskunft         Auskunft          `toml:"auskunft"`
 	Editor           Editor            `toml:"editor"`
+	API              API               `toml:"api"`
 	Statistik        Statistik         `toml:"statistik"`
 	Gleise           Gleise            `toml:"gleise"`
 	Strassen         Gleise            `toml:"strassen"` // wie gleise, für Busse auf dem Straßennetz (Dienst strassen)
@@ -58,6 +59,25 @@ type Umwelt struct {
 	BezugUmkreis map[string]int `toml:"bezug_umkreis"`
 	// Tabellen: Ordner mit den Tabellen von Hand (CSV); leer: die im Programm eingebauten Tabellen
 	Tabellen string `toml:"tabellen"`
+}
+
+// API sind die Grenzen der öffentlichen API unter /api/v1 und des MCP-Servers unter /mcp. Sie schützen die Seite: Ein
+// Programm darf fragen, aber nie einen Besucher warten lassen.
+type API struct {
+	Aktiv              bool   `toml:"aktiv"`               // API und MCP-Server antworten
+	IPKopf             string `toml:"ip_kopf"`             // Kopfzeile mit der Adresse des Besuchers (die erste zählt); leer: Adresse der Verbindung
+	JeMinute           int    `toml:"je_minute"`           // Fragen je Besucher und Minute
+	TeuerJeMinute      int    `toml:"teuer_je_minute"`     // davon Fragen an die Datenbank oder nach Tagen, die nicht im Speicher liegen
+	ReisenJeStunde     int    `toml:"reisen_je_stunde"`    // neue Rechnungen von /api/v1/reise je Besucher und Stunde
+	Gleichzeitig       int    `toml:"gleichzeitig"`        // so viele leichte Fragen beantwortet die API zugleich, über alle Besucher
+	TeuerGleichzeitig  int    `toml:"teuer_gleichzeitig"`  // so viele teure dazu
+	ReisenGleichzeitig int    `toml:"reisen_gleichzeitig"` // so viele Reisen der API rechnen zugleich; die der Seite gehen vor
+	Warten             Dauer  `toml:"warten"`              // so lange wartet eine Frage auf einen Platz, dann 429
+	ReiseWarten        Dauer  `toml:"reise_warten"`        // so lange wartet /api/v1/reise auf das Ergebnis, dann 202
+	Besucher           int    `toml:"besucher"`            // so viele Besucher merkt sich die API (nur im Arbeitsspeicher, ohne Adresse)
+	MaxTage            int    `toml:"max_tage"`            // längster Zeitraum von /api/v1/puenktlichkeit
+	Kerne              int    `toml:"kerne"`               // so viele Kerne nutzt ClickHouse für eine Frage der API
+	SpeicherMB         int    `toml:"speicher_mb"`         // Antworten im Zwischenspeicher der API, höchstens so viele MB; 0: aus
 }
 
 // Statistik steuert, wie die öffentlichen Seiten gezählt und ausgewertet werden (Paket nutzung): Besucher, Suchen, gefragte

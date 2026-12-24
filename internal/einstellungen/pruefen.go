@@ -158,6 +158,7 @@ func (e Einstellungen) Pruefe() error {
 	p := &pruefer{}
 
 	pruefeStatistik(p, e.Statistik)
+	pruefeAPI(p, e.API)
 
 	if e.Rohspeicher.Pfad == "" {
 		p.melde("rohspeicher.pfad ist leer. Verzeichnis für die Rohdaten angeben, etwa /daten/roh.")
@@ -970,6 +971,25 @@ func pruefeNetzdienst(p *pruefer, n string, g Gleise) {
 			}
 		}
 	}
+}
+
+// pruefeAPI prüft [api].
+func pruefeAPI(p *pruefer, a API) {
+	if a.IPKopf != "" && !regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`).MatchString(a.IPKopf) {
+		p.melde("api.ip_kopf = %q ist kein Name einer Kopfzeile. Etwa \"X-Forwarded-For\" oder leer lassen (Adresse der Verbindung).", a.IPKopf)
+	}
+	p.zahl("api.je_minute", int64(a.JeMinute), 1, 100_000)
+	p.zahl("api.teuer_je_minute", int64(a.TeuerJeMinute), 1, 100_000)
+	p.zahl("api.reisen_je_stunde", int64(a.ReisenJeStunde), 1, 100_000)
+	p.zahl("api.gleichzeitig", int64(a.Gleichzeitig), 1, 1000)
+	p.zahl("api.teuer_gleichzeitig", int64(a.TeuerGleichzeitig), 1, 1000)
+	p.zahl("api.reisen_gleichzeitig", int64(a.ReisenGleichzeitig), 1, 100)
+	p.dauer("api.warten", a.Warten, 0, time.Minute)
+	p.dauer("api.reise_warten", a.ReiseWarten, time.Second, 5*time.Minute)
+	p.zahl("api.besucher", int64(a.Besucher), 100, 10_000_000)
+	p.zahl("api.max_tage", int64(a.MaxTage), 1, 3660)
+	p.zahl("api.kerne", int64(a.Kerne), 1, 256)
+	p.zahl("api.speicher_mb", int64(a.SpeicherMB), 0, 10_000)
 }
 
 // pruefeStatistik prüft [statistik].

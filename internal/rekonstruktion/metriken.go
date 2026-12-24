@@ -57,10 +57,14 @@ var (
 	reiseTageWartend atomic.Int64 // Tage von /reise/zeiten, die auf einen Platz unter reise_zeiten_gleichzeitig warten
 )
 
+// MitMetriken meldet weitere Werte unter /metrics an (öffentliche API). Vor dem Start aufrufen.
+func (a *Auskunft) MitMetriken(c ...prometheus.Collector) { a.sammler = append(a.sammler, c...) }
+
 // registriereMetriken meldet die Metriken der Auskunft bei reg an, die Messgrößen des Zustands mit Lesern auf a.
 func (a *Auskunft) registriereMetriken(reg prometheus.Registerer) {
 	reg.MustRegister(metrikAnfrageDauer, metrikAntwortGroesse, metrikLaufend, metrikTagLaden, metrikReiseAbgewiesen, metrikDatenstand, fahrzeugStandSekunden, fahrzeugeImStand)
 	zwischenspeicher.Registriere(reg)
+	reg.MustRegister(a.sammler...)
 	reg.MustRegister(
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "fahrtenschreiber_tage_im_speicher", Help: "Tage mit Echtzeit im Arbeitsspeicher"}, func() float64 {
 			a.mu.RLock()

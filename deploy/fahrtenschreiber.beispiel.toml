@@ -255,6 +255,22 @@ nina_max = 300                              # höchstens so viele Warnflächen
 baustellen_dienste = ["roadworks", "closure", "warning"] # Autobahn-API (bund.dev), aus der Aufzeichnung
 baustellen_linien_ab_zoom = 9               # ab dieser Zoomstufe Baustellen als Linie (0 bis 22), darunter nur Punkte
 
+[api]                                       # öffentliche API unter /api/v1 und MCP-Server unter /mcp (docs/betrieb.md „Öffentliche API“)
+aktiv = true                                # false: beide antworten mit 404
+ip_kopf = "X-Forwarded-For"                 # Kopfzeile mit der Adresse des Besuchers, die erste zählt; leer: Adresse der Verbindung
+je_minute = 60                              # Fragen je Besucher und Minute, danach 429 (1 bis 100000)
+teuer_je_minute = 20                        # davon Fragen an die Datenbank oder nach Tagen, die nicht im Speicher liegen (1 bis 100000)
+reisen_je_stunde = 20                       # neue Rechnungen von /api/v1/reise je Besucher und Stunde (1 bis 100000)
+gleichzeitig = 2                            # so viele leichte Fragen beantwortet die API zugleich, über alle Besucher (1 bis 1000)
+teuer_gleichzeitig = 1                      # so viele teure dazu (1 bis 1000)
+reisen_gleichzeitig = 1                     # so viele Reisen der API rechnen zugleich; die der Seite gehen vor (1 bis 100)
+warten = "3s"                               # so lange wartet eine Frage auf einen Platz, dann 429 (0s bis 1m)
+reise_warten = "20s"                        # so lange wartet /api/v1/reise auf das Ergebnis, dann 202 (1s bis 5m)
+besucher = 20000                            # so viele Besucher merkt sich die API, nur im Arbeitsspeicher und ohne Adresse (100 bis 10000000)
+max_tage = 92                               # längster Zeitraum von /api/v1/puenktlichkeit (1 bis 3660)
+kerne = 2                                   # so viele Kerne nutzt ClickHouse für eine Frage der API (1 bis 256)
+speicher_mb = 16                            # Antworten im Zwischenspeicher der API (0: aus)
+
 [statistik]                                 # Nutzung der öffentlichen Seiten zählen (Besucher, Suchen, Verbindungen) und in „Zahlen“ zeigen
 # Gezählt wird ohne Cookies und ohne gespeicherte Adressen: ein Besucher ist ein Kurzzeichen aus Adresse und Browserkennung,
 # gemischt mit einem Zufallswert, der nur im Arbeitsspeicher steht und mit dem Tag wechselt. In die Datenbank gehen nur Summen.
@@ -273,7 +289,7 @@ tage = 30                                   # Zeitraum der Auswertung in „Zahl
 top = 10                                    # Zeilen je Rangliste (1 bis 100)
 min_besucher = 3                            # ein Name erscheint erst, wenn so viele verschiedene Besucher ihn nutzten (1 bis 1000)
 dauer_stufen = [1, 5, 20]                   # Antwortzeiten in Sekunden: Grenzen der Klassen bis 1 s, 1 bis 5 s, 5 bis 20 s, darüber (1 bis 8 Werte)
-ohne_dauer = ["/", "GET /assets/", "GET /{datei}", "GET /vorschau.png", "GET /teilen/", "GET /robots.txt", "GET /sitemap.xml", "GET /karte/strecken-odbl.json.gz", "GET /reise/zeiten", "POST /statistik/ereignis", "GET /{$}", "GET /ort/", "GET /verbindung", "GET /zahlen"]  # Anfragen ohne Antwortzeit (Anfang des Musters; „/“ sind unbekannte Adressen)
+ohne_dauer = ["/", "GET /assets/", "GET /{datei}", "GET /vorschau.png", "GET /teilen/", "GET /robots.txt", "GET /sitemap.xml", "GET /karte/strecken-odbl.json.gz", "GET /reise/zeiten", "GET /api/", "POST /mcp", "POST /statistik/ereignis", "GET /{$}", "GET /ort/", "GET /verbindung", "GET /zahlen"]  # Anfragen ohne Antwortzeit (Anfang des Musters; „/“ sind unbekannte Adressen)
 verteilungen = ["stunde", "wochentag", "sprache", "antwort"]  # Arten, die „Zahlen“ vollständig zeigt statt als Rangliste
 
 [gleise]                                    # Dienst gleise: Strecken der Karte auf den Gleisen von OpenStreetMap (ODbL)

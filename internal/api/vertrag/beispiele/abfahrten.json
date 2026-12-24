@@ -1,0 +1,75 @@
+{
+  "halt": {
+    "name": "Köln Hbf",
+    "ort": "Köln",
+    "lat": 50.94303,
+    "lon": 6.95873
+  },
+  "richtung": "abfahrt",
+  "ab": "2026-12-18T08:00:00+01:00",
+  "bis": "2026-12-18T10:00:00+01:00",
+  "abfahrten": [
+    {
+      "geplant": "2026-12-18T07:46:00+01:00",
+      "tatsaechlich": "2026-12-18T08:26:00+01:00",
+      "verspaetung_min": 40,
+      "status": "faehrt",
+      "zug": "IC 2206",
+      "linie": "IC 35 · DB Fernverkehr AG",
+      "verkehrsmittel": "zug",
+      "ziel": "Norddeich(Norden) Mole",
+      "endet_in": null,
+      "beginnt_in": null,
+      "ueber": [
+        "Düsseldorf Hbf",
+        "Duisburg Hbf",
+        "Oberhausen Hbf"
+      ],
+      "gleis": "3 A-C",
+      "gleis_neu": null,
+      "fahrt": "20261218-1gcxdu9z6ji76"
+    },
+    {
+      "geplant": "2026-12-18T07:49:00+01:00",
+      "tatsaechlich": "2026-12-18T08:59:00+01:00",
+      "verspaetung_min": 70,
+      "status": "faehrt",
+      "zug": "RE1",
+      "linie": "RE1 · National Express",
+      "verkehrsmittel": "zug",
+      "ziel": "Hamm (Westf), Hauptbahnhof",
+      "endet_in": null,
+      "beginnt_in": null,
+      "ueber": [
+        "Köln Messe/Deutz Bf",
+        "Köln Mülheim Bf Mülheim",
+        "Wiesdorf Leverkusen Mitte Bf"
+      ],
+      "gleis": "4 A-C",
+      "gleis_neu": null,
+      "fahrt": "20261218-1mxyelmvwb3a0"
+    },
+    {
+      "geplant": "2026-12-18T07:53:00+01:00",
+      "tatsaechlich": "2026-12-18T08:36:00+01:00",
+      "verspaetung_min": 43,
+      "status": "faehrt",
+      "zug": "ICE 1525",
+      "linie": "ICE 91 · DB Fernverkehr AG",
+      "verkehrsmittel": "zug",
+      "ziel": "Nürnberg Hbf",
+      "endet_in": null,
+      "beginnt_in": null,
+      "ueber": [
+        "Bonn Hbf",
+        "Koblenz Hauptbahnhof",
+        "Mainz, Hauptbahnhof"
+      ],
+      "gleis": "7",
+      "gleis_neu": null,
+      "fahrt": "20261218-fhlf0zmo0gqr"
+    }
+  ],
+  "weiter": "/api/v1/abfahrten?halt=K%C3%B6ln%20Hbf&zeit=2026-12-18T08%3A00%3A00%2B01%3A00&verkehrsmittel=zug&anzahl=3&ab_eintrag=3",
+  "hinweise": []
+}

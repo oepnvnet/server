@@ -49,7 +49,7 @@ func TestGeo(t *testing.T) {
 func TestSucheHalt(t *testing.T) {
 	p := testPlan(t)
 	n := NeuesNetz(p, testEinstellungen())
-	for text, id := range map[string]string{"Christusplatz": "C", "christ": "C", "Bahnhof Gleis 2": "B2", "Dorf Bf": "D", "Ecke": "E"} {
+	for text, id := range map[string]string{"Christusplatz": "C", "christ": "C", "Bahnhof Gleis 2": "B2", "Dorf Bf": "D", "Ecke": "E", "Anfang": "A"} { // A ist Halt 0
 		if h, ok := n.SucheHalt(text); !ok || p.Halte[h].ID != id {
 			t.Errorf("%q: %v %v", text, h, ok)
 		}
@@ -107,7 +107,7 @@ func TestSucheAngefangenerHauptbahnhof(t *testing.T) {
 			t.Errorf("Reise %q → %q, erwartet %s", text, p.Halte[h].Name, id)
 		}
 		aus := &KartenTreffer{}
-		a.sucheKartenHalte(p, a.n, woerter(text), aus)
+		a.sucheKartenHalte(p, a.n, woerter(text), aus, 6)
 		if len(aus.Halte) == 0 || aus.Halte[0].ID != id {
 			t.Errorf("Karte %q → %+v, erwartet zuerst %s", text, aus.Halte, id)
 		}

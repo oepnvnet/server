@@ -127,6 +127,9 @@ func (o *Oberflaeche) meta(r *http.Request) Meta {
 	case "erkunden":
 		m.Titel = "Erkunden: Pünktlichkeit nach Ort, Linie und Zeit"
 		m.Beschreibung = "Pünktlichkeit von Bus und Bahn nach Bahnhof, Linie, Gattung und Stunde, aus der Aufzeichnung jeder Fahrt."
+	case "api":
+		m.Titel = "API: Daten zu Bus und Bahn für eigene Programme"
+		m.Beschreibung = "Abfahrten, Pünktlichkeit, Fahrten, Reisen und Aufzüge in Deutschland als JSON, mit einem Programm für die Kommandozeile und einem MCP-Server. Ohne Anmeldung."
 	case "abfrage":
 		m.Titel = "Abfrage: eigene Auswertungen der Pünktlichkeit"
 		m.Beschreibung = "Eigene Auswertungen der Pünktlichkeit von Bus und Bahn, aufgeteilt nach den gewählten Merkmalen."

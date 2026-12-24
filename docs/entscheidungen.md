@@ -3,6 +3,19 @@
 Fortlaufendes Protokoll der Entscheidungen des Maintainers, neueste oben. Jede
 Entscheidung nennt Datum, Frage, Wahl und Begründung.
 
+## 24.12.2026 · Öffentliche API
+
+Anlass: Auftrag des Maintainers, die Daten für Entwickler, Redaktionen, Verkehrsunternehmen und KI-Programme zu öffnen, ohne
+Konto und ohne Schlüssel.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E80 | Sprache | deutsche Namen ohne Umlaute, mit Einheit am Ende (`verspaetung_min`) | die Adressen der Seite und alle Schnittstellen davor sind deutsch; eine Sprache statt zwei |
+| E81 | Eine Beschreibung | Endpunkte und Antworten stehen einmal in Go (`internal/api/vertrag`); OpenAPI, Prüfung der Angaben und weitere Zugänge entstehen daraus | nichts davon kann veralten |
+| E82 | Schutz der Seite | eigene, wenige Plätze, die nach jeder Antwort ruhen; Reisen der API weichen denen der Seite; Tage, die nur die API braucht, verlassen den Speicher zuerst | Grenzen je Adresse allein halten viele Adressen nicht auf, und Reisen hatten die Seite schon lahmgelegt |
+| E83 | Adressen von Besuchern | nur als Kurzzeichen im Arbeitsspeicher, aus der ersten Adresse in `X-Forwarded-For` | keine Adresse speichern; der Eingang ersetzt die Kopfzeile, ein Programm kann sie nicht fälschen |
+| E84 | Lizenz der Antworten | CC BY-SA 4.0 | die Echtzeit von DELFI, VBN und gtfs.de steht unter CC BY-SA und verlangt für Bearbeitungen dieselbe Lizenz |
+
 ## 24.12.2026 · Zusammenhänge auswerten
 
 Anlass: die Seite „Zusammenhänge“. Regeln aus der Recherche vom 17.12.2026 (Einheit ist der Tag, Gleiches mit Gleichem,

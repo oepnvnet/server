@@ -1,0 +1,69 @@
+{
+  "fahrt": "20261218-em1eyqc4gtip",
+  "tag": "2026-12-18",
+  "zug": "ICE 618",
+  "linie": "ICE 42 · DB Fernverkehr AG",
+  "verkehrsmittel": "zug",
+  "von": "München Hbf",
+  "nach": "Hamburg-Altona",
+  "faellt_aus": false,
+  "echtzeit": true,
+  "halte": [
+    {
+      "name": "München Hbf",
+      "lat": 48.14029,
+      "lon": 11.5596,
+      "ankunft": null,
+      "abfahrt": {
+        "geplant": "2026-12-18T00:17:00+01:00",
+        "tatsaechlich": "2026-12-18T00:17:00+01:00",
+        "verspaetung_min": 0,
+        "entfaellt": false
+      },
+      "haelt_nicht": false,
+      "gleis": "15",
+      "gleis_neu": null
+    },
+    {
+      "name": "Pasing",
+      "lat": 48.14933,
+      "lon": 11.4589,
+      "ankunft": {
+        "geplant": "2026-12-18T00:24:00+01:00",
+        "tatsaechlich": "2026-12-18T00:24:00+01:00",
+        "verspaetung_min": 0,
+        "entfaellt": false
+      },
+      "abfahrt": {
+        "geplant": "2026-12-18T00:26:00+01:00",
+        "tatsaechlich": "2026-12-18T00:26:00+01:00",
+        "verspaetung_min": 0,
+        "entfaellt": false
+      },
+      "haelt_nicht": false,
+      "gleis": "10",
+      "gleis_neu": null
+    },
+    {
+      "name": "Augsburg Hbf",
+      "lat": 48.36544,
+      "lon": 10.88557,
+      "ankunft": {
+        "geplant": "2026-12-18T00:50:00+01:00",
+        "tatsaechlich": "2026-12-18T00:47:00+01:00",
+        "verspaetung_min": -3,
+        "entfaellt": false
+      },
+      "abfahrt": {
+        "geplant": "2026-12-18T00:52:00+01:00",
+        "tatsaechlich": "2026-12-18T00:52:00+01:00",
+        "verspaetung_min": 0,
+        "entfaellt": false
+      },
+      "haelt_nicht": false,
+      "gleis": "3",
+      "gleis_neu": null
+    }
+  ],
+  "weitere": []
+}

@@ -1,0 +1,68 @@
+{
+  "fertig": true,
+  "anteil": 1,
+  "von": "Köln Hbf",
+  "nach": "Bonn Hbf",
+  "tage": [
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16",
+    "2026-12-17",
+    "2026-12-18",
+    "2026-12-21"
+  ],
+  "verbindungen": [
+    {
+      "ab": "07:08",
+      "zuege": [
+        "RB48"
+      ],
+      "umstieg_in": [],
+      "dauer_geplant_min": 36,
+      "dauer_meist_min": 38,
+      "dauer_hoechstens_min": 64,
+      "tage": 3,
+      "puenktlich_tage": 2,
+      "anschluss_verpasst_tage": 0,
+      "nicht_angekommen_tage": 0,
+      "rang": 2
+    },
+    {
+      "ab": "07:15",
+      "zuege": [
+        "RB24",
+        "RE5"
+      ],
+      "umstieg_in": [
+        "Köln Messe/Deutz Bf"
+      ],
+      "dauer_geplant_min": 40,
+      "dauer_meist_min": 65,
+      "dauer_hoechstens_min": 70,
+      "tage": 3,
+      "puenktlich_tage": 1,
+      "anschluss_verpasst_tage": 1,
+      "nicht_angekommen_tage": 0,
+      "rang": 4
+    },
+    {
+      "ab": "07:32",
+      "zuege": [
+        "RE5"
+      ],
+      "umstieg_in": [],
+      "dauer_geplant_min": 23,
+      "dauer_meist_min": 24,
+      "dauer_hoechstens_min": 48,
+      "tage": 3,
+      "puenktlich_tage": 2,
+      "anschluss_verpasst_tage": 0,
+      "nicht_angekommen_tage": 0,
+      "rang": 1
+    }
+  ],
+  "hinweise": [
+    "Die Aussage beruht auf 6 Tagen. Belastbar wird sie ab etwa 10 Tagen derselben Art.",
+    "Zwischen diesen Abfahrten fahren weitere; wir rechnen eine je Viertelstunde."
+  ]
+}

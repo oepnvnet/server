@@ -34,6 +34,15 @@ type reiseAuftrag struct {
 	hoerer    int         // Anfragen, die gerade auf den Auftrag warten
 	verlassen *time.Timer // läuft, solange niemand wartet, und beendet dann die Rechnung
 	abbruch   func()      // beendet die Rechnung
+
+	nachrang *nachrang // Rechnung der API, nil: der Seite
+	anteil   float64   // so viel ist gerechnet, 0 bis 1
+}
+
+// apiReise sind die Grenzen einer Reise, die über die API kommt.
+type apiReise struct {
+	hoechstens int          // so viele Reisen der API rechnen zugleich
+	darf       func() error // fragt vor einer neuen Rechnung, ob der Besucher noch eine darf
 }
 
 // hoere meldet eine Anfrage an, die auf den Auftrag wartet; die Rückgabe meldet sie ab. Wartet danach frist lang niemand,
@@ -85,6 +94,13 @@ func (x *reiseAuftrag) zeile(v any) {
 	x.neu = make(chan struct{})
 }
 
+func (x *reiseAuftrag) schritt(s ReiseSchritt) {
+	x.mu.Lock()
+	x.anteil = max(x.anteil, s.Anteil)
+	x.mu.Unlock()
+	x.zeile(s)
+}
+
 // stand liefert die Zeilen ab i, ob der Auftrag fertig ist, und den Kanal für die nächste Zeile.
 func (x *reiseAuftrag) stand(i int) ([][]byte, bool, <-chan struct{}) {
 	x.mu.Lock()
@@ -126,6 +142,12 @@ func (x *reiseAuftrag) warte(ctx context.Context) (*Reisezeiten, error) {
 // reiseAuftragFuer findet den laufenden oder kürzlich fertigen Auftrag der Anfrage oder startet einen neuen.
 // neu verlangt einen frischen Auftrag, falls der vorhandene mit einem Fehler endete.
 func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string, neu bool, besucher string) (*reiseAuftrag, error) {
+	return a.reiseAuftragMit(von, nach, vonH, bisH, art, neu, besucher, nil)
+}
+
+// reiseAuftragMit ist reiseAuftragFuer auch für die API: Ihre Rechnungen zählen getrennt von denen der Seite, machen ihnen
+// Platz (vorfahrt) und merken die Strecke nicht für das nächtliche Ergänzen.
+func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string, neu bool, besucher string, api *apiReise) (*reiseAuftrag, error) {
 	k := strings.ToLower(strings.TrimSpace(von)) + "|" + strings.ToLower(strings.TrimSpace(nach)) + "|" + strconv.Itoa(vonH) + "|" + strconv.Itoa(bisH) + "|" + art
 	s := &a.auftraege
 	s.mu.Lock()
@@ -137,7 +159,7 @@ func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string
 	for schl, x := range s.m {
 		x.mu.Lock()
 		weg := x.fertig && jetzt.Sub(x.ende) > a.e.ReiseZeitenNachlauf.D()
-		if !x.fertig {
+		if !x.fertig && (x.nachrang != nil) == (api != nil) {
 			laufend++
 		}
 		x.mu.Unlock()
@@ -151,21 +173,37 @@ func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string
 		beendet := x.fertig && errors.Is(x.err, context.Canceled) // niemand hat mehr gefragt; wer jetzt fragt, braucht eine neue Rechnung
 		x.mu.Unlock()
 		if !(neu && gescheitert) && !beendet {
+			if api == nil && x.nachrang != nil {
+				a.vorfahrt.hebe(x.nachrang)
+			}
 			return x, nil
 		}
 	}
-	if laufend >= a.e.ReiseZeitenAuftraege {
+	hoechstens := a.e.ReiseZeitenAuftraege
+	if api != nil {
+		hoechstens = api.hoechstens
+	}
+	if laufend >= hoechstens {
 		metrikReiseAbgewiesen.Inc()
 		return nil, ErrAusgelastet
+	}
+	if api != nil {
+		if err := api.darf(); err != nil {
+			return nil, err
+		}
 	}
 	s.n++
 	ctx, stop := context.WithTimeout(context.Background(), a.e.ReiseZeitenFrist.D())
 	x := &reiseAuftrag{id: auftragVorsatz + strconv.Itoa(s.n), neu: make(chan struct{}), abbruch: stop}
 	s.m[k] = x
+	if api != nil {
+		x.nachrang = &nachrang{}
+		ctx = mitNachrang(ctx, x.nachrang)
+	}
 	go func() {
 		defer stop()
 		ctx = nutzung.MitBesucher(ctx, besucher) // zählt die Verbindung unter dem Besucher, der sie fragte
-		ant, err := a.Reisezeiten(ctx, von, nach, vonH, bisH, art, func(s ReiseSchritt) { x.zeile(s) })
+		ant, err := a.reisezeiten(ctx, von, nach, vonH, bisH, art, func(s ReiseSchritt) { x.schritt(s) }, api == nil)
 		var f *fehlerAntwort
 		if err != nil {
 			_, fa := a.reiseFehler(err, von, nach)

@@ -222,7 +222,7 @@ func TestTeilenSeiteUndBild(t *testing.T) {
 	if _, b = hole("/sitemap.xml"); !strings.Contains(string(b), "<loc>https://fahrtenschreiber.test/</loc>") || !strings.Contains(string(b), "<lastmod>2026-10-07</lastmod>") {
 		t.Fatalf("sitemap.xml: %s", b)
 	}
-	for _, loc := range []string{"/lage", "/karte", "/aufzuege", "/erkunden", "/abfrage", "/verbindung", "/zahlen", "/ort/Hamburg", "/ort/K%C3%B6ln", "/ort/M%C3%BCnchen"} {
+	for _, loc := range []string{"/lage", "/karte", "/aufzuege", "/erkunden", "/abfrage", "/api", "/verbindung", "/zahlen", "/ort/Hamburg", "/ort/K%C3%B6ln", "/ort/M%C3%BCnchen"} {
 		if !strings.Contains(string(b), "<loc>https://fahrtenschreiber.test"+loc+"</loc>") {
 			t.Fatalf("sitemap.xml ohne %s: %s", loc, b)
 		}

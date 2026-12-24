@@ -5,6 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Öffentliche API unter `/api/v1`, ohne Anmeldung und ohne Schlüssel: Halte, Orte, Linien und Züge suchen, Abfahrten jetzt
+  oder früher, Pünktlichkeit je Stunde, Wochentag oder Tag, einzelne Fahrten, Reisen von A nach B, Aufzüge, dazu Zeitraum,
+  Quellen und Lizenzen. Beschreibung als OpenAPI 3.1 unter `/api/v1/openapi.json`. Fehler sagen, was nicht stimmt und was hilft.
+- Grenzen der API je Besucher und für alle zusammen (`[api]`), danach 429 mit `Retry-After`. Reisen der API machen denen der
+  Seite Platz. Adressen von Besuchern speichert sie nicht.
+- Suche: Absturz behoben, wenn der erste Halt des Fahrplans gemeint war, bevor die Gemeinden geladen sind.
+
 ## 0.15.23 (24.12.2026)
 
 - „Zahlen“ antwortet in rund einer statt in 4 bis 9 Sekunden, Gleiswechsel über vier Wochen in unter einer statt in 18, auch

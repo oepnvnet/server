@@ -1,0 +1,26 @@
+{
+  "treffer": [
+    {
+      "art": "halt",
+      "name": "Köln Hbf",
+      "ort": "Köln",
+      "lat": 50.94303,
+      "lon": 6.95873
+    },
+    {
+      "art": "halt",
+      "name": "Köln Dom/Hbf",
+      "ort": "Köln",
+      "lat": 50.94178,
+      "lon": 6.95669
+    },
+    {
+      "art": "halt",
+      "name": "Köln Breslauer Platz/Hbf",
+      "ort": "Köln",
+      "lat": 50.94438,
+      "lon": 6.95867
+    }
+  ],
+  "weiter": "/api/v1/suche?text=koeln%20h&anzahl=3&ab_eintrag=3"
+}

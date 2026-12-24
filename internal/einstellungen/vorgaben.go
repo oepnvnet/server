@@ -331,6 +331,13 @@ func Vorgaben() Einstellungen {
 			MaxAntwortGroesse: 2 << 30,
 			Nutzeragent:       "fahrtenschreiber/0.1 (+https://github.com/oepnvnet/server)",
 		},
+		API: API{
+			Aktiv: true, IPKopf: "X-Forwarded-For",
+			JeMinute: 60, TeuerJeMinute: 20, ReisenJeStunde: 20,
+			Gleichzeitig: 2, TeuerGleichzeitig: 1, ReisenGleichzeitig: 1,
+			Warten: Dauer(3 * time.Second), ReiseWarten: Dauer(20 * time.Second),
+			Besucher: 20000, MaxTage: 92, Kerne: 2, SpeicherMB: 16,
+		},
 		Statistik: Statistik{
 			Aktiv:  true,
 			Takt:   Dauer(time.Minute),
@@ -349,7 +356,7 @@ func Vorgaben() Einstellungen {
 			MinBesucher:     3,
 			DauerStufen:     []int{1, 5, 20},
 			// Dateien, Vorschaubilder und die Rechnung der Reise (läuft absichtlich lange) haben keine Antwortzeit im Sinn der Auswertung
-			OhneDauer:    []string{"/", "GET /assets/", "GET /{datei}", "GET /vorschau.png", "GET /teilen/", "GET /robots.txt", "GET /sitemap.xml", "GET /karte/strecken-odbl.json.gz", "GET /reise/zeiten", "POST /statistik/ereignis", "GET /{$}", "GET /ort/", "GET /verbindung", "GET /zahlen"},
+			OhneDauer:    []string{"/", "GET /assets/", "GET /{datei}", "GET /vorschau.png", "GET /teilen/", "GET /robots.txt", "GET /sitemap.xml", "GET /karte/strecken-odbl.json.gz", "GET /reise/zeiten", "GET /api/", "POST /mcp", "POST /statistik/ereignis", "GET /{$}", "GET /ort/", "GET /verbindung", "GET /zahlen"},
 			Verteilungen: []string{"stunde", "wochentag", "sprache", "antwort"},
 		},
 		Status: Status{

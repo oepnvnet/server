@@ -22,6 +22,7 @@ import (
 	"github.com/cespare/xxhash/v2"
 
 	"github.com/oepnvnet/server/internal/abfrage"
+	"github.com/oepnvnet/server/internal/api"
 	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/gattung"
@@ -126,6 +127,11 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		vorab = append(vorab, dienst.Aufwaermen)
 		ak.MitRouten(dienst.Routen)
 		ak.MitEbenen(abfrage.KartenEbenen())
+		if e.API.Aktiv {
+			offen := api.Neu(e.API, ed.SeoAdresse, ak, dienst, dienstLog("api"))
+			ak.MitRouten(offen.Routen)
+			ak.MitMetriken(offen.Metriken())
+		}
 		var schreiber atomic.Pointer[rekonstruktion.Faktenschreiber]
 		ak.MitInternenRouten(rekonstruktion.FaktenNeuRoute(&schreiber, ed.NeuSchreibenMaxTage))
 		go func() {

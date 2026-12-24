@@ -1,0 +1,194 @@
+package rekonstruktion
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+)
+
+// Die API nennt je Abfahrt eine Kennung, unter der /fahrt dieselbe Fahrt mit allen Halten liefert.
+func TestAPIAbfahrtUndFahrt(t *testing.T) {
+	a := testAuskunft(t) // 8:15; F4 (Bus 4, E 8:16 → D 8:35) fällt aus
+	a.p.Fahrten[3].Nummer = "0044"
+	ctx := context.Background()
+	ab, _, err := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, 10), 0), time.Hour, false, "")
+	if err != nil || len(ab) != 2 || ab[0].Status != "faellt_aus" || ab[1].Status != "unbekannt" || ab[1].Tatsaechlich != nil {
+		t.Fatalf("Abfahrten an der Ecke: %+v %v", ab, err)
+	}
+	if z, _, _ := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, 10), 0), time.Hour, false, "zug"); len(z) != 0 {
+		t.Errorf("verkehrsmittel=zug nennt Busse: %+v", z)
+	}
+	f, err := a.APIFahrt(ctx, ab[0].Fahrt, "", "")
+	if err != nil || f == nil || !f.FaelltAus || f.Von != "Ecke" || f.Nach != "Dorf" || len(f.Halte) != 2 {
+		t.Fatalf("Fahrt %s: %+v %v", ab[0].Fahrt, f, err)
+	}
+	if h := f.Halte; h[0].Ankunft != nil || h[1].Abfahrt != nil || !h[0].HaeltNicht || !h[0].Abfahrt.Entfaellt || h[0].Abfahrt.Geplant.Unix() != zeit(a.p, 8, 16) || h[0].Abfahrt.Tatsaechlich != nil {
+		t.Errorf("Halte: %+v %+v", h[0], h[1])
+	}
+	tag := testTag.Zeit().Format(time.DateOnly)
+	for _, zug := range []string{"Bus 4 44", "bus4 44", "44"} { // Linie und Nummer, ohne Leerzeichen, nur die Nummer
+		if g, err := a.APIFahrt(ctx, "", zug, tag); err != nil || g == nil || g.Fahrt != ab[0].Fahrt {
+			t.Errorf("%q: %+v %v", zug, g, err)
+		}
+	}
+	for _, zug := range []string{"Bus 6 44", "Bus 4", "4"} {
+		if g, err := a.APIFahrt(ctx, "", zug, tag); g != nil || err != nil {
+			t.Errorf("%q ist kein Zug: %+v %v", zug, g, err)
+		}
+	}
+	// F6 (Plan 8:30) fährt 20 min später: Ab 8:40 steht er noch da, ab 8:55 nicht mehr
+	fuegeEchtzeit(t, a, 5, 1200, 1200, 0)
+	for minute, n := range map[int]int{40: 1, 55: 0} {
+		if z, _, err := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, minute), 0), 10*time.Minute, false, ""); err != nil || len(z) != n || n == 1 && (*z[0].VerspaetungMin != 20 || z[0].Status != "faehrt") {
+			t.Errorf("ab 8:%d: %+v %v", minute, z, err)
+		}
+	}
+	// Tage außerhalb des Fahrplans sind ein eigener Fehler, der den Zeitraum nennt
+	var ohne ErrOhneFahrplan
+	if _, _, err := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, 10), 0).AddDate(1, 0, 0), time.Hour, false, ""); !errors.As(err, &ohne) {
+		t.Errorf("in einem Jahr: %v", err)
+	}
+}
+
+// Beginnt auf der Seite eine Reise, bricht der laufende Tag der API ab, wartet bis zum Ende der Seite und beginnt von vorn.
+func TestVorfahrtDerSeite(t *testing.T) {
+	var v vorfahrt
+	begonnen := make(chan int, 10)
+	n := 0
+	fertig := make(chan []ReiseFahrt)
+	go func() {
+		f, err := v.mitNachrang(mitNachrang(context.Background(), &nachrang{}), func(ctx context.Context) ([]ReiseFahrt, error) {
+			n++
+			begonnen <- n
+			if n == 1 {
+				<-ctx.Done()
+				return []ReiseFahrt{{Tag: "halb"}}, nil // abgebrochen, aber ohne Fehler: darf nicht gelten
+			}
+			return []ReiseFahrt{{Tag: "ganz"}}, nil
+		})
+		if err != nil {
+			t.Error(err)
+		}
+		fertig <- f
+	}()
+	<-begonnen
+	ende := v.seite()
+	select {
+	case <-begonnen:
+		t.Fatal("die API rechnet neben der Seite")
+	case <-time.After(30 * time.Millisecond):
+	}
+	ende()
+	if f := <-fertig; len(f) != 1 || f[0].Tag != "ganz" {
+		t.Errorf("Ergebnis: %+v", f)
+	}
+}
+
+// Fragen der API nach vielen alten Tagen verdrängen nicht die Tage, mit denen die Seite arbeitet.
+func TestAPIVerdraengtKeineTageDerSeite(t *testing.T) {
+	a := testAuskunft(t)
+	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0), 0).AddDate(0, 0, 20) }
+	a.e.TageImSpeicher = 5
+	seite, api := context.Background(), mitNachrang(context.Background(), &nachrang{})
+	lade := func(ctx context.Context, d Datum) {
+		t.Helper()
+		if _, err := a.tag(ctx, a.p, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.tage, a.genutzt = map[Datum]*Zeitleiste{}, map[Datum]time.Time{}
+	for d := testTag + 1; d <= testTag+3; d++ {
+		lade(seite, d)
+	}
+	lade(api, testTag+10)
+	lade(seite, testTag+10) // die Seite braucht ihn jetzt auch
+	for d := testTag + 11; d <= testTag+17; d++ {
+		lade(api, d)
+	}
+	for _, d := range []Datum{testTag + 1, testTag + 2, testTag + 3, testTag + 10} {
+		if a.tage[d] == nil {
+			t.Errorf("%s fehlt, im Speicher: %v", d, len(a.tage))
+		}
+	}
+	if len(a.tage) > 5 {
+		t.Errorf("%d Tage im Speicher", len(a.tage))
+	}
+}
+
+// Fragt die Seite nach einer Reise, die gerade für die API rechnet, wartet sie nicht hinter anderen Reisen der Seite.
+func TestVorfahrtGehoben(t *testing.T) {
+	var v vorfahrt
+	defer v.seite()()
+	n := &nachrang{}
+	fertig := make(chan bool)
+	go func() {
+		v.mitNachrang(mitNachrang(context.Background(), n), func(context.Context) ([]ReiseFahrt, error) { return nil, nil })
+		close(fertig)
+	}()
+	select {
+	case <-fertig:
+		t.Fatal("rechnet, obwohl die Seite rechnet")
+	case <-time.After(20 * time.Millisecond):
+	}
+	v.hebe(n)
+	select {
+	case <-fertig:
+	case <-time.After(2 * time.Second):
+		t.Fatal("gehoben und wartet trotzdem")
+	}
+}
+
+// Dieselben Regeln wie die Seite: Verbindung über die Tage, Tage ohne Echtzeit zählen nicht, ein verpasster Anschluss
+// steht hinten.
+func TestFasseZusammen(t *testing.T) {
+	m := func(i int) *int { return &i }
+	direkt := func(tag, ab string, soll, ist int) ReiseFahrt {
+		return ReiseFahrt{Tag: tag, ZugAb: ab, Linie: "RE5", Zug: "RE5", SollMin: m(soll), IstMin: m(ist), Abschnitte: []ReiseAbschnitt{{Linie: "RE5", Zug: "RE5"}}}
+	}
+	mitUmstieg := func(tag string, ist *int, riss string) ReiseFahrt {
+		return ReiseFahrt{Tag: tag, ZugAb: "07:10", Linie: "ICE 19", SollMin: m(30), IstMin: ist, Gerissen: riss != "", Riss: riss, Umstiege: 1,
+			Abschnitte: []ReiseAbschnitt{{Linie: "ICE 19", Zug: "ICE 556", Nach: "Siegburg"}, {Linie: "S12", Zug: "S12"}}}
+	}
+	ohne := direkt("2026-12-16", "07:06", 20, 0)
+	ohne.IstMin, ohne.OhneEchtzeit = nil, true
+	aus := fasseZusammen([]ReiseAbfahrt{
+		{Ab: "07:00", Fahrten: []ReiseFahrt{direkt("2026-12-14", "07:05", 25, 27), direkt("2026-12-15", "07:06", 26, 40), ohne}},
+		{Ab: "07:05", Fahrten: []ReiseFahrt{mitUmstieg("2026-12-14", m(30), ""), mitUmstieg("2026-12-15", nil, "Siegburg"), {Tag: "2026-12-16"}}},
+	})
+	if len(aus) != 2 {
+		t.Fatalf("%d Verbindungen: %+v", len(aus), aus)
+	}
+	re, ice := aus[0], aus[1]
+	if re.Ab != "07:06" && re.Ab != "07:05" || !reflect.DeepEqual(re.Zuege, []string{"RE5"}) || re.Tage != 2 || re.PuenktlichTage != 1 || re.DauerGeplantMin != 20 || *re.DauerMeistMin != 28 || *re.DauerHoechstensMin != 34 || re.Rang != 1 {
+		t.Errorf("RE5: %+v, meist %d, höchstens %d", re, *re.DauerMeistMin, *re.DauerHoechstensMin)
+	}
+	if ice.Ab != "07:10" || !reflect.DeepEqual(ice.Zuege, []string{"ICE 556", "S12"}) || !reflect.DeepEqual(ice.UmstiegIn, []string{"Siegburg"}) || ice.AnschlussVerpasstTage != 1 || ice.NichtAngekommenTage != 1 || ice.Rang != 2 {
+		t.Errorf("mit Umstieg: %+v", ice)
+	}
+}
+
+// Eine Reise über die API kommt ganz durch die echte Rechnung; Adressen lehnt sie ab, statt die Adresssuche zu fragen, und
+// merkt nichts für das nächtliche Ergänzen.
+func TestAPIReise(t *testing.T) {
+	a := testAuskunft(t)
+	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+86400, 0) }
+	darf := 0
+	g := APIReisegrenzen{Hoechstens: 1, Warten: 10 * time.Second, Darf: func() error { darf++; return nil }, Wartet: func() {}}
+	r, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 9, "alle", g)
+	if err != nil || !r.Fertig || r.Von != "Anfang" || r.Nach != "Christusplatz" || len(r.Tage) == 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 9, "alle", g); err != nil || darf != 1 {
+		t.Errorf("die zweite gleiche Frage rechnet neu: %d %v", darf, err)
+	}
+	var u UnbekannterHalt
+	if _, err := a.APIReise(context.Background(), "Anfang", "Hauptstraße 5, Berlin", 7, 9, "alle", g); !errors.As(err, &u) || u.Rolle != "Ziel" {
+		t.Errorf("Adresse: %v", err)
+	}
+	g.Darf = func() error { return errors.New("genug") }
+	if _, err := a.APIReise(context.Background(), "Anfang", "Dorf", 7, 9, "alle", g); err == nil || err.Error() != "genug" {
+		t.Errorf("ohne Erlaubnis gerechnet: %v", err)
+	}
+}
