@@ -59,7 +59,7 @@ func TestNetzEinerLinie(t *testing.T) {
 		t.Fatalf("Ort: nur die Halte mit Ankünften: %v %+v", err, n)
 	}
 	for _, s := range l.sqls {
-		if strings.Contains(s, "FROM gtfs_fahrtinhalt AS i") && !strings.Contains(s, "FROM ankunft WHERE") {
+		if strings.Contains(s, "FROM gtfs_fahrtinhalt AS i") && !strings.Contains(s, "FROM ankunft_aktuell WHERE") {
 			t.Fatalf("Ort: Fahrten aus den Ankünften erwartet: %s", s)
 		}
 	}
@@ -71,7 +71,7 @@ func TestNetzEinerLinie(t *testing.T) {
 // Mit Bahnhof zählen nur die Begründungen seiner IRIS-Stationen; ohne IRIS-Station ein Hinweis statt Zahlen.
 func TestUrsachenAmBahnhof(t *testing.T) {
 	d, l := anlagenDienst(t, einstellungen.Vorgaben().Editor,
-		regel{"FROM ankunft_bahnhof", [][]any{{53.9, 11.4, uint64(100)}}},
+		regel{"FROM ankunft_bahnhof_aktuell", [][]any{{53.9, 11.4, uint64(100)}}},
 		regel{"FROM netex_bahnhof", [][]any{{uint32(8010381)}}},
 		regel{"FROM iris_meldung", [][]any{{uint16(80), uint64(5)}}})
 	a, err := d.Ursachen(context.Background(), Musterfrage{Von: "2026-10-07", Bahnhof: "Wismar Hbf"})
@@ -87,7 +87,7 @@ func TestUrsachenAmBahnhof(t *testing.T) {
 	if a.Bahnhof != "Wismar Hbf" || a.Nennung != 5 || !strings.Contains(a.Hinweis, "Wismar Hbf") || !strings.Contains(iris, "eva IN (@evas)") {
 		t.Fatalf("Ursachen: %+v\n%s", a, iris)
 	}
-	d, _ = anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"FROM ankunft_bahnhof", [][]any{{53.9, 11.4, uint64(100)}}})
+	d, _ = anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"FROM ankunft_bahnhof_aktuell", [][]any{{53.9, 11.4, uint64(100)}}})
 	a, err = d.Ursachen(context.Background(), Musterfrage{Von: "2026-10-07", Bahnhof: "Busbahnhof Wismar"})
 	if err != nil || len(a.Gruppen) != 0 || !strings.Contains(a.Hinweis, "nur für Bahnhöfe der DB") {
 		t.Fatalf("ohne IRIS: %v %+v", err, a)
@@ -102,7 +102,7 @@ func TestEntstehungMitAuswahl(t *testing.T) {
 		t.Fatalf("Entstehung: %v %+v", err, a)
 	}
 	s := l.sqls[0]
-	if !strings.Contains(s, "(tag, fahrt) IN (SELECT tag, fahrt FROM ankunft WHERE tag BETWEEN @von AND @bis AND toString(station_name) IN (@f0))") ||
+	if !strings.Contains(s, "(tag, fahrt) IN (SELECT tag, fahrt FROM ankunft_aktuell WHERE tag BETWEEN @von AND @bis AND toString(station_name) IN (@f0))") ||
 		strings.Count(s, "toString(station_name) IN (@f0)") != 2 || strings.Contains(s, "verkehrsmittel IN") {
 		t.Fatalf("SQL der Auswahl:\n%s", s)
 	}

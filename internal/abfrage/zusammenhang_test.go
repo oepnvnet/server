@@ -51,11 +51,11 @@ func TestZusammenhangQuelle(t *testing.T) {
 		tolMin    string
 		sollQuell string
 	}{
-		{"verdichtet, Vorgabe", true, 0, "", "FROM ankunft_linie WHERE"},
-		{"verdichtet, 10 Minuten", true, 10 * time.Minute, "{tol_min 10}", "FROM ankunft_linie WHERE"},
-		{"verdichtet, 90 Sekunden zählen als 1 Minute", true, 90 * time.Second, "{tol_min 1}", "FROM ankunft_linie WHERE"},
-		{"verdichtet, über 60 Minuten", true, 3 * time.Hour, "{tol_min 60}", "FROM ankunft_linie WHERE"},
-		{"unverdichtet", false, 5 * time.Minute, "{tol 300}", "FROM ankunft WHERE"},
+		{"verdichtet, Vorgabe", true, 0, "", "FROM ankunft_linie_aktuell WHERE"},
+		{"verdichtet, 10 Minuten", true, 10 * time.Minute, "{tol_min 10}", "FROM ankunft_linie_aktuell WHERE"},
+		{"verdichtet, 90 Sekunden zählen als 1 Minute", true, 90 * time.Second, "{tol_min 1}", "FROM ankunft_linie_aktuell WHERE"},
+		{"verdichtet, über 60 Minuten", true, 3 * time.Hour, "{tol_min 60}", "FROM ankunft_linie_aktuell WHERE"},
+		{"unverdichtet", false, 5 * time.Minute, "{tol 300}", "FROM ankunft_aktuell WHERE"},
 	}
 	for _, f := range faelle {
 		t.Run(f.name, func(t *testing.T) {
@@ -75,7 +75,7 @@ func TestZusammenhangQuelle(t *testing.T) {
 			if !strings.Contains(sql, f.sollQuell) {
 				t.Fatalf("Quelle %q fehlt:\n%s", f.sollQuell, sql)
 			}
-			if f.verdicht && strings.Contains(sql, "FROM ankunft WHERE") {
+			if f.verdicht && strings.Contains(sql, "FROM ankunft_aktuell WHERE") {
 				t.Fatalf("verdichtet, aber ankunft gelesen:\n%s", sql)
 			}
 			if f.verdicht && !strings.Contains(sql, "@tol_min + 1") {

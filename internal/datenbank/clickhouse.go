@@ -75,12 +75,22 @@ func Verbinde(ctx context.Context, e einstellungen.ClickHouse, passwort string) 
 			return nil, fmt.Errorf("Schema lässt sich nicht anlegen (%s): %w", kopf, err)
 		}
 	}
-	return &ClickHouse{conn: conn}, nil
+	c := &ClickHouse{conn: conn}
+	if err := c.legeOffeneAn(ctx); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return c, nil
 }
 
 func (c *ClickHouse) Schliesse() error { return c.conn.Close() }
 
 func (c *ClickHouse) Schreibe(ctx context.Context, tabelle string, zeilen [][]any) error {
+	return c.schreibeNach(ctx, tabelle, tabelle, zeilen)
+}
+
+// schreibeNach schreibt Zeilen mit den Spalten von tabelle in ziel, eine Tabelle mit demselben Aufbau.
+func (c *ClickHouse) schreibeNach(ctx context.Context, tabelle, ziel string, zeilen [][]any) error {
 	spalten, ok := Spalten[tabelle]
 	if !ok {
 		return fmt.Errorf("Tabelle %s ist unbekannt", tabelle)
@@ -88,9 +98,13 @@ func (c *ClickHouse) Schreibe(ctx context.Context, tabelle string, zeilen [][]an
 	if len(zeilen) == 0 {
 		return nil
 	}
-	m := einfuegenFuer(tabelle)
+	kennung := tabelle // Name in den Metriken: vorläufige Zeilen getrennt von den endgültigen
+	if ziel != tabelle {
+		kennung = Offen(tabelle)
+	}
+	m := einfuegenFuer(kennung)
 	beginn := time.Now()
-	b, err := c.conn.roh.PrepareBatch(ctx, "INSERT INTO "+tabelle+" ("+strings.Join(spalten, ", ")+")")
+	b, err := c.conn.roh.PrepareBatch(ctx, "INSERT INTO "+ziel+" ("+strings.Join(spalten, ", ")+")")
 	if err != nil {
 		return fmt.Errorf("Einfügen in %s lässt sich nicht vorbereiten: %w", tabelle, err)
 	}

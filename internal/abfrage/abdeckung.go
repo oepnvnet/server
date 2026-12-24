@@ -39,7 +39,7 @@ func (d *Dienst) zahlenQuellen(ctx context.Context, z *Zahlen) error {
 		return je[q]
 	}
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageAbdeckungAnkunft, "SELECT toString(echtzeit_quelle), count(), countIf(verspaetung_s < -@frueh), countIf(verspaetung_s > @spitze_max)"+
-		" FROM ankunft WHERE tag = @tag AND echtzeit = 1 GROUP BY 1", par...)
+		" FROM ankunft_aktuell WHERE tag = @tag AND echtzeit = 1 GROUP BY 1", par...)
 	if err != nil {
 		return uebersetze(err)
 	}

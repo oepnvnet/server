@@ -122,6 +122,7 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 				}
 				fs := rekonstruktion.NeuerFaktenschreiber(ak, rekonstruktion.CHQuelle{CH: ch}, ed, g, kal)
 				fs.BeiLoeschen(dienst.VergissTag) // fakten-neu: feste Antworten des Zwischenspeichers verwerfen
+				fs.NachRunde(dienst.NeueFakten)   // neue Zeilen: Antworten zu offenen Tagen verwerfen
 				schreiber.Store(fs)
 				fs.Lauf(ctx)
 			}

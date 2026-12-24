@@ -118,10 +118,10 @@ func TestZahlenVerlaufQuelle(t *testing.T) {
 		if verlauf == "" {
 			t.Fatalf("verdichten=%v: keine Abfrage für den Verlauf in %v", verdichten, l.sqls)
 		}
-		if verdichten && (!strings.Contains(verlauf, "FROM ankunft_tag") || strings.Contains(verlauf, "uniqExact(fahrt)") || !strings.Contains(verlauf, "sum(fahrten_ausgefallen)")) {
+		if verdichten && (!strings.Contains(verlauf, "FROM ankunft_tag_aktuell") || strings.Contains(verlauf, "uniqExact(fahrt)") || !strings.Contains(verlauf, "sum(fahrten_ausgefallen)")) {
 			t.Fatalf("verdichtet: Verlauf soll aus ankunft_tag kommen:\n%s", verlauf)
 		}
-		if !verdichten && (!strings.Contains(verlauf, "FROM ankunft WHERE") || !strings.Contains(verlauf, "uniqExact(fahrt)")) {
+		if !verdichten && (!strings.Contains(verlauf, "FROM ankunft_aktuell WHERE") || !strings.Contains(verlauf, "uniqExact(fahrt)")) {
 			t.Fatalf("unverdichtet: Verlauf soll aus ankunft kommen:\n%s", verlauf)
 		}
 		if !strings.Contains(fmt.Sprint(l.par), "{zahlen_tage 7}") {

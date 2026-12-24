@@ -137,7 +137,7 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 		" toString(arrayElement(topK(1)("+bereich.Ausdruck+"), 1)), uniqExact(tag, fahrt) AS f, "+
 		alsZahl(rohTabelle.ausdruck(a.k))+", "+alsZahl(rohTabelle.ausdruck(mittel))+", "+alsZahl(rohTabelle.ausdruck(ausfall))+
 		", "+haeufigste(3, "richtung")+", ifNull(min(formatDateTime(soll_an, '%H:%i', @zone)), ''), ifNull(max(formatDateTime(soll_an, '%H:%i', @zone)), '')"+
-		" FROM ankunft WHERE "+bedingung+" GROUP BY l ORDER BY f DESC LIMIT @anzahl_mehr", par...)
+		" FROM ankunft_aktuell WHERE "+bedingung+" GROUP BY l ORDER BY f DESC LIMIT @anzahl_mehr", par...)
 	if err != nil {
 		return nil, uebersetze(err)
 	}
@@ -199,7 +199,7 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 
 	// 3. Werte an den Halten: Ankünfte dieser Linien im Zeitraum auf Fahrten über den Bahnhof; Laufwege: alle Fahrten
 	// dieser Linien über den Bahnhof laut Fahrplan
-	werte, err := d.netzWerte(ctx, "tag BETWEEN @von AND @bis AND (tag, fahrt) IN (SELECT tag, fahrt FROM ankunft WHERE "+bedingung+" AND "+l+" IN (@linien))", a, mittel, par)
+	werte, err := d.netzWerte(ctx, "tag BETWEEN @von AND @bis AND (tag, fahrt) IN (SELECT tag, fahrt FROM ankunft_aktuell WHERE "+bedingung+" AND "+l+" IN (@linien))", a, mittel, par)
 	if err != nil {
 		return nil, err
 	}

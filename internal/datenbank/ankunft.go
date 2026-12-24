@@ -40,7 +40,7 @@ func (c *ClickHouse) TeileAnkunftNachTagen(ctx context.Context, log *slog.Logger
 		}
 	}
 	log.Info("Faktentabelle ankunft umgestellt", "sekunden", int(time.Since(beginn).Seconds()))
-	return nil
+	return c.legeOffeneAn(ctx)
 }
 
 // LoescheAnkunftTag entfernt die Zeilen eines Tages aus ankunft und den verdichteten Tabellen (DROP PARTITION, sofort von der Platte) und
@@ -62,6 +62,9 @@ func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error
 		if err := c.conn.Exec(ctx, abfrageAnkunftTagLoeschen, "ALTER TABLE "+v.Tabelle+" DROP PARTITION '"+d+"'"); err != nil {
 			return fmt.Errorf("Der %s lässt sich nicht aus %s löschen: %w", d, v.Tabelle, err)
 		}
+	}
+	if err := c.LeereOffene(ctx, tag); err != nil {
+		return err
 	}
 	c.vergissBasis(tag)
 	// Stand zurück auf 0; geschrieben mindestens eine Sekunde nach dem letzten Stand, sonst entschiede argMax zufällig

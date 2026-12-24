@@ -114,19 +114,21 @@ func (d *Dienst) ausschnitt(kennzahl string, toleranzMin int, von, bis string, f
 	return a, nil
 }
 
-// tabelle ist die Quelle einer Teilabfrage: ankunft oder eine verdichtete Tabelle (datenbank.Verdichtungen).
+// tabelle ist die Quelle einer Teilabfrage: ankunft oder eine verdichtete Tabelle (datenbank.Verdichtungen), jeweils
+// samt den vorläufigen Zeilen des laufenden Tages (datenbank.Aktuell). Von einer Fahrt, die noch unterwegs ist, stehen
+// dort nur die Halte bis jetzt: Wer die ganze Fahrt braucht (Ziel, Lage des Halts in der Fahrt), liest ankunft.
 type tabelle struct {
 	name       string
 	spalten    []string // nil: alle Spalten von ankunft
 	halte, mit string   // Ausdrücke für Halte und Halte mit Echtzeit
 }
 
-var rohTabelle = tabelle{"ankunft", nil, "count()", "countIf(echtzeit = 1)"}
+var rohTabelle = tabelle{datenbank.Aktuell("ankunft"), nil, "count()", "countIf(echtzeit = 1)"}
 
 // verdichteteTabellen in Reihenfolge der Größe, die kleinste zuerst.
 var verdichteteTabellen = []tabelle{
-	{"ankunft_linie", []string{"tag", "stunde", "wochentag", "linie", "betreiber", "route_type", "verkehrsmittel", "bundesland", "landkreis", "tagesart", "feiertag", "ferien", "wetter", "wetter_ereignis", "echtzeit_quelle", "echtzeit"}, "sum(halte)", "sum(mit)"},
-	{"ankunft_bahnhof", []string{"tag", "wochentag", "station", "station_name", "bundesland", "landkreis", "gemeinde", "tagesart", "feiertag", "ferien", "wetter", "wetter_ereignis", "linie", "betreiber", "route_type", "verkehrsmittel", "echtzeit_quelle", "echtzeit", "lat", "lon"}, "sum(halte)", "sum(mit)"},
+	{datenbank.Aktuell("ankunft_linie"), []string{"tag", "stunde", "wochentag", "linie", "betreiber", "route_type", "verkehrsmittel", "bundesland", "landkreis", "tagesart", "feiertag", "ferien", "wetter", "wetter_ereignis", "echtzeit_quelle", "echtzeit"}, "sum(halte)", "sum(mit)"},
+	{datenbank.Aktuell("ankunft_bahnhof"), []string{"tag", "wochentag", "station", "station_name", "bundesland", "landkreis", "gemeinde", "tagesart", "feiertag", "ferien", "wetter", "wetter_ereignis", "linie", "betreiber", "route_type", "verkehrsmittel", "echtzeit_quelle", "echtzeit", "lat", "lon"}, "sum(halte)", "sum(mit)"},
 }
 
 // tabelleFuer wählt die kleinste Tabelle, die alle Spalten der Filter, der Dimensionen und der übrigen Teile
@@ -445,7 +447,7 @@ func (d *Dienst) zusaetze(ctx context.Context, dim *Dimension, wo []string, par 
 	for i, x := range e {
 		werte[i] = x.Wert
 	}
-	rows, err := d.l.Zeilen(ctx, abfrageZusaetze, "SELECT toString("+dim.Ausdruck+") AS w, "+dim.Zusatz+" FROM ankunft WHERE "+strings.Join(wo, " AND ")+
+	rows, err := d.l.Zeilen(ctx, abfrageZusaetze, "SELECT toString("+dim.Ausdruck+") AS w, "+dim.Zusatz+" FROM ankunft_aktuell WHERE "+strings.Join(wo, " AND ")+
 		" AND toString("+dim.Ausdruck+") IN (@gezeigt) GROUP BY w", append(slices.Clone(par), clickhouse.Named("gezeigt", werte))...)
 	if err != nil {
 		return err
@@ -836,6 +838,19 @@ func (d *Dienst) VergissTag(tag string) {
 	d.vergissFeste()
 	delete(d.fertig, tag)
 	d.fertigBis = time.Time{}
+}
+
+// NeueFakten verwirft alle Antworten, die nicht fest sind; der Faktenschreiber meldet so jede Runde. Ohne das zeigte
+// der laufende Tag bis zu editor.zwischenspeicher lang den Stand der Runde davor.
+func (d *Dienst) NeueFakten() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for k, s := range d.allgemein {
+		if !s.fest {
+			d.belegt -= s.groesse
+			delete(d.allgemein, k)
+		}
+	}
 }
 
 // vergissFeste entfernt alle festen Antworten. Aufruf mit gehaltenem d.mu.

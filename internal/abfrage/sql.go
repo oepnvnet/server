@@ -149,7 +149,7 @@ func (v *Verzeichnis) Baue(f Frage, e einstellungen.Editor, heute time.Time) (*G
 		gruppen = append(gruppen, fmt.Sprintf("d%d", i))
 	}
 	sql := "SELECT " + strings.Join(append(spalten, k.Ausdruck+" AS wert", "count() AS halte", "countIf(echtzeit = 1) AS mit_echtzeit"), ", ") +
-		"\nFROM ankunft\nWHERE " + strings.Join(wo, "\n  AND ")
+		"\nFROM ankunft_aktuell\nWHERE " + strings.Join(wo, "\n  AND ")
 	if len(gruppen) > 0 {
 		sql += "\nGROUP BY " + strings.Join(gruppen, ", ") + " WITH TOTALS\nORDER BY " + strings.Join(gruppen, ", ")
 	}

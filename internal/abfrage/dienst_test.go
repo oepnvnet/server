@@ -203,7 +203,7 @@ func TestWerteMitBedingungenUndZusatz(t *testing.T) {
 		t.Fatal("Wert im SQL-Text")
 	}
 	// Bahnhof mit Linienfilter: alle Spalten (auch Gemeinde und Bundesland des Zusatzes) stehen in ankunft_bahnhof
-	if !strings.Contains(l.sqls[0], "sum(halte) AS n FROM ankunft_bahnhof") || !strings.Contains(l.sqls[len(l.sqls)-1], "FROM ankunft_bahnhof") {
+	if !strings.Contains(l.sqls[0], "sum(halte) AS n FROM ankunft_bahnhof_aktuell") || !strings.Contains(l.sqls[len(l.sqls)-1], "FROM ankunft_bahnhof_aktuell") {
 		t.Fatalf("verdichtete Tabelle erwartet: %s", alle)
 	}
 	// ohne Verdichtung (editor.verdichten = false) bleibt ankunft
@@ -212,7 +212,7 @@ func TestWerteMitBedingungenUndZusatz(t *testing.T) {
 	if _, err := NeuerDienst(v, l, e).Werte(context.Background(), WerteFrage{Dimension: "bahnhof", Suche: "Kassel", Frage: Frage{Von: "2026-10-06", Bis: "2026-10-06"}}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(l.sqls[0], "count() AS n FROM ankunft WHERE") {
+	if !strings.Contains(l.sqls[0], "count() AS n FROM ankunft_aktuell WHERE") {
 		t.Fatalf("ohne Verdichtung: %s", l.sqls[0])
 	}
 	if dim, _ := v.Dimension("linie"); !strings.Contains(dim.Ausdruck, "betreiber") || dim.Zusatz == "" {
@@ -274,7 +274,7 @@ func TestWerteSucheUeberHalte(t *testing.T) {
 		t.Fatal("Suchtext im SQL-Text")
 	}
 	// Linie mit Suche über Halt und Gemeinde: ankunft_bahnhof; der Zusatz liest die Richtung und bleibt bei ankunft
-	if !strings.Contains(l.sqls[0], "FROM ankunft_bahnhof") || !strings.Contains(l.sqls[0], "SELECT DISTINCT toString(concat(linie, ' · ', betreiber)) FROM ankunft_bahnhof") {
+	if !strings.Contains(l.sqls[0], "FROM ankunft_bahnhof_aktuell") || !strings.Contains(l.sqls[0], "SELECT DISTINCT toString(concat(linie, ' · ', betreiber)) FROM ankunft_bahnhof_aktuell") {
 		t.Fatalf("verdichtete Tabelle erwartet: %s", l.sqls[0])
 	}
 	// Werte, dann Halte für den über einen Halt gefundenen Wert, dann der Zusatz der gezeigten Werte

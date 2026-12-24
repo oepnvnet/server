@@ -31,7 +31,7 @@ func TestAnlagenAmBahnhof(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	e.AnlagenUmkreis = 250 // anderer Wert als die Vorgabe
 	d, l := anlagenDienst(t, e,
-		regel{"FROM ankunft_bahnhof", [][]any{{50.943, 6.958, uint64(145)}}},
+		regel{"FROM ankunft_bahnhof_aktuell", [][]any{{50.943, 6.958, uint64(145)}}},
 		regel{"lagInFrame", [][]any{{"a1", 0.0, uint64(0), "ACTIVE", "", false}, {"a2", 3.5, uint64(1), "INACTIVE", "2026-10-07 05:12:00.000", false}, {"r1", 24.0, uint64(1), "UNKNOWN", "", false}}},
 		regel{"FROM anlage WHERE", [][]any{
 			{"a1", "ELEVATOR", "zu Gleis 1", 50.943, 6.957, "Köln Hbf"},
@@ -78,7 +78,7 @@ func TestAnlagenBundesweit(t *testing.T) {
 }
 
 func TestAnlagenBahnhofUnbekannt(t *testing.T) {
-	d, _ := anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"FROM ankunft_bahnhof", [][]any{{0.0, 0.0, uint64(0)}}})
+	d, _ := anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"FROM ankunft_bahnhof_aktuell", [][]any{{0.0, 0.0, uint64(0)}}})
 	_, err := d.AnlagenIm(context.Background(), Musterfrage{Von: "2026-10-07", Bahnhof: "Nirgendwo"})
 	if err == nil || !strings.Contains(err.Error(), "Nirgendwo") || !strings.Contains(err.Error(), "Suche") {
 		t.Fatalf("verständlicher Fehler erwartet: %v", err)

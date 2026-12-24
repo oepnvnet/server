@@ -46,7 +46,7 @@ func (d *Dienst) WetterZu(ctx context.Context, f Wetterfrage) ([]WetterOrt, erro
 	von, bis := zeit.Add(-halb), zeit.Add(halb)
 	// tag ist der Betriebstag in Ortszeit: einen Tag Rand auf jeder Seite, damit der Schlüssel der Tabelle greift
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageWetterZu, "SELECT any(gemeinde), avg(lat), avg(lon), argMax(wetter, s), argMax(wetter_ereignis, s), count()"+
-		" FROM (SELECT ags, gemeinde, lat, lon, wetter, wetter_ereignis, indexOf(@schwere, wetter) AS s FROM ankunft"+
+		" FROM (SELECT ags, gemeinde, lat, lon, wetter, wetter_ereignis, indexOf(@schwere, wetter) AS s FROM ankunft_aktuell"+
 		" WHERE tag BETWEEN toDate(@tag_von) AND toDate(@tag_bis) AND soll_an BETWEEN toDateTime(@von, 'UTC') AND toDateTime(@bis, 'UTC') AND s > 0 AND ags != '')"+
 		" GROUP BY ags",
 		clickhouse.Named("schwere", d.e.WetterSchwere),

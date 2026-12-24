@@ -82,7 +82,7 @@ func TestLeihAmBahnhof(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	e.LeihStunden = []int{7, 12, 18} // jetzt ist 08.10. 11:00 UTC, also 13:00 in Berlin
 	d, l := anlagenDienst(t, e,
-		regel{"FROM ankunft_bahnhof", [][]any{{50.943, 6.958, uint64(145)}}},
+		regel{"FROM ankunft_bahnhof_aktuell", [][]any{{50.943, 6.958, uint64(145)}}},
 		regel{"FROM gbfs_fahrzeug", [][]any{{0.0, 0.0, "https://gbfs.api.ridedott.com/public/v2/cologne", "dott_scooter", uint64(5)}}})
 	b, err := d.LeihAmBahnhof(context.Background(), Leihfrage{Von: "2026-10-08", Bis: "2026-10-08", Bahnhof: "Köln Hbf"})
 	if err != nil {

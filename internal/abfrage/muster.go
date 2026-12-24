@@ -312,7 +312,7 @@ FROM (
   SELECT station_name, lat, lon, soll_an, verspaetung_s - lagInFrame(verspaetung_s, 1) OVER w AS z,
     lagInFrame(station_name, 1) OVER w AS vorher, lagInFrame(lat, 1) OVER w AS vlat, lagInFrame(lon, 1) OVER w AS vlon,
     row_number() OVER w2 AS nr
-  FROM ankunft
+  FROM ankunft_aktuell
   WHERE tag BETWEEN toDate(@von) AND toDate(@bis) AND echtzeit = 1 AND status = 'gefahren' AND %s
   WINDOW w AS (PARTITION BY tag, fahrt ORDER BY pos ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), w2 AS (PARTITION BY tag, fahrt ORDER BY pos)
 )
@@ -370,8 +370,8 @@ FROM (
   SELECT *, verspaetung_s - lagInFrame(verspaetung_s, 1) OVER w AS z,
     lagInFrame(station_name, 1) OVER w AS vorher, lagInFrame(lat, 1) OVER w AS vlat, lagInFrame(lon, 1) OVER w AS vlon,
     row_number() OVER w2 AS nr
-  FROM ankunft
-  WHERE tag BETWEEN @von AND @bis AND echtzeit = 1 AND status = 'gefahren' AND (tag, fahrt) IN (SELECT tag, fahrt FROM ankunft WHERE %s)
+  FROM ankunft_aktuell
+  WHERE tag BETWEEN @von AND @bis AND echtzeit = 1 AND status = 'gefahren' AND (tag, fahrt) IN (SELECT tag, fahrt FROM ankunft_aktuell WHERE %s)
   WINDOW w AS (PARTITION BY tag, fahrt ORDER BY pos ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), w2 AS (PARTITION BY tag, fahrt ORDER BY pos)
 )
 WHERE nr > 1 AND z >= @schwelle AND vorher != station_name AND %s
@@ -405,7 +405,7 @@ func (d *Dienst) PufferAm(ctx context.Context, f Musterfrage) (*Puffer, error) {
 	defer d.frei()
 	anteil := float64(d.e.PufferProzent) / 100
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfragePufferAm, "SELECT countIf(status = 'gefahren'), quantilesExactIf(0.5, @anteil, 0.95)(toFloat64(greatest(verspaetung_s, 0)), status = 'gefahren'),"+
-		" countIf(status IN ('ausgefallen', 'ausgelassen')) FROM ankunft WHERE tag BETWEEN toDate(@von) AND toDate(@bis) AND station_name = @bahnhof"+
+		" countIf(status IN ('ausgefallen', 'ausgelassen')) FROM ankunft_aktuell WHERE tag BETWEEN toDate(@von) AND toDate(@bis) AND station_name = @bahnhof"+
 		" AND echtzeit = 1 AND verkehrsmittel IN (@vm)",
 		clickhouse.Named("anteil", anteil), clickhouse.Named("von", von), clickhouse.Named("bis", bis), clickhouse.Named("bahnhof", f.Bahnhof),
 		clickhouse.Named("vm", d.e.MusterVerkehrsmittel))

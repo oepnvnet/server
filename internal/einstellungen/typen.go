@@ -117,7 +117,7 @@ type Gleise struct {
 // Editor steuert Faktenschreiber und Abfrage-Editor (Teilprojekt 3).
 type Editor struct {
 	Aktiv                    bool     `toml:"aktiv"`                     // Faktenschreiber und /editor an
-	Schreibtakt              Dauer    `toml:"schreibtakt"`               // abgeschlossene Fahrten so oft nach ankunft schreiben
+	Schreibtakt              Dauer    `toml:"schreibtakt"`               // Fakten so oft schreiben: abgeschlossene Fahrten endgültig, laufende vorläufig
 	ClickHouseBenutzer       string   `toml:"clickhouse_benutzer"`       // nur lesender Benutzer für Abfragen (Kennwort CLICKHOUSE_EDITOR_PASSWORT)
 	MaxDauer                 Dauer    `toml:"max_dauer"`                 // Zeitgrenze je Abfrage in ClickHouse
 	MaxSpeicher              int64    `toml:"max_speicher"`              // Speichergrenze je Abfrage in Byte

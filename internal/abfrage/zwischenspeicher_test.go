@@ -73,3 +73,16 @@ func TestZwischenspeicherFestUndGrenze(t *testing.T) {
 		t.Fatalf("Grenze: belegt %d Byte, g1 %v, g4 vorhanden %v", d.belegt, d.ausSpeicher("g1") != nil, d.ausSpeicher("g4") != nil)
 	}
 }
+
+// Nach einer Runde des Faktenschreibers gilt keine Antwort zu einem offenen Tag weiter, feste bleiben (#41).
+func TestZwischenspeicherNeueFakten(t *testing.T) {
+	d, _ := anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"HAVING argMax(abgeschlossen", [][]any{{"2026-10-07"}}})
+	d.jetzt = func() time.Time { return time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC) }
+	d.inSpeicher("gestern", "fest", "2026-10-07")
+	fest := d.belegt
+	d.inSpeicher("heute", "offen", "2026-10-08")
+	d.NeueFakten()
+	if d.ausSpeicher("heute") != nil || d.ausSpeicher("gestern") != "fest" || d.belegt != fest {
+		t.Fatalf("heute %v, gestern %v, belegt %d statt %d", d.ausSpeicher("heute"), d.ausSpeicher("gestern"), d.belegt, fest)
+	}
+}

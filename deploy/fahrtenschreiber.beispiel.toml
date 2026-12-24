@@ -331,7 +331,7 @@ kerne = 4
 bericht = "ohne_strecke.csv"
 [editor]                                    # Abfrage-Editor (Teilprojekt 3) und Faktentabelle ankunft
 aktiv = true
-schreibtakt = "10m"                         # abgeschlossene Fahrten so oft schreiben (1m bis 24h)
+schreibtakt = "5m"                          # Fakten so oft schreiben, so alt ist „heute“ höchstens (1m bis 24h)
 clickhouse_benutzer = "editor"              # nur lesender Benutzer; Kennwort CLICKHOUSE_EDITOR_PASSWORT in .env
 max_dauer = "20s"                           # Zeitgrenze je Abfrage (1s bis 10m)
 max_speicher = 2147483648                   # Speichergrenze je Abfrage in Byte (64 MiB bis 64 GiB)

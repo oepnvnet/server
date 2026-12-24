@@ -174,7 +174,7 @@ type zusammenhangSQL struct {
 // brauchen 0,1 bis 0,2 s statt 6 bis 13 s.
 func (d *Dienst) zusammenhangQuellen() zusammenhangSQL {
 	if !d.e.Verdichten {
-		const quelle = " FROM (SELECT *, echtzeit = 1 AND status = 'gefahren' AS g FROM ankunft WHERE tag BETWEEN toDate(@von) AND toDate(@bis) AND toString(tagesart) NOT LIKE 'ohne Kalender%')"
+		const quelle = " FROM (SELECT *, echtzeit = 1 AND status = 'gefahren' AS g FROM ankunft_aktuell WHERE tag BETWEEN toDate(@von) AND toDate(@bis) AND toString(tagesart) NOT LIKE 'ohne Kalender%')"
 		return zusammenhangSQL{
 			werte: "count(), if(countIf(g) = 0, NULL, 100 * countIf(g AND verspaetung_s <= @tol) / countIf(g)), if(countIf(g) = 0, NULL, avgIf(verspaetung_s, g) / 60)," +
 				" if(countIf(echtzeit = 1) = 0, NULL, 100 * countIf(echtzeit = 1 AND status IN ('ausgefallen', 'ausgelassen')) / countIf(echtzeit = 1))",
@@ -188,7 +188,7 @@ func (d *Dienst) zusammenhangQuellen() zusammenhangSQL {
 				quelle + " GROUP BY wochentag, stunde ORDER BY wochentag, stunde",
 		}
 	}
-	const wo = " FROM ankunft_linie WHERE tag BETWEEN toDate(@von) AND toDate(@bis) AND toString(tagesart) NOT LIKE 'ohne Kalender%'"
+	const wo = " FROM ankunft_linie_aktuell WHERE tag BETWEEN toDate(@von) AND toDate(@bis) AND toString(tagesart) NOT LIKE 'ohne Kalender%'"
 	const puenktlich = "arraySum(arraySlice(sumForEach(verteilung), 1, @tol_min + 1))"
 	return zusammenhangSQL{
 		werte: "sum(halte), if(sum(gefahren) = 0, NULL, 100 * " + puenktlich + " / sum(gefahren)), if(sum(gefahren) = 0, NULL, sum(verspaetung_summe) / sum(gefahren) / 60)," +

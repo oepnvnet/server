@@ -349,7 +349,7 @@ func (c *ClickHouse) vergissBasis(tag time.Time) {
 // raeumeBautabellenAuf löscht Bautabellen, die ein Abbruch zwischen Bauen und Tausch liegen ließ (Start des
 // Faktenschreibers, bevor er baut).
 func (c *ClickHouse) raeumeBautabellenAuf(ctx context.Context) error {
-	rows, err := c.conn.Query(ctx, abfrageVerdichtungBau, "SELECT name FROM system.tables WHERE database = currentDatabase() AND match(name, '^ankunft_[a-z]+_bau(_[0-9]{8})?$')")
+	rows, err := c.conn.Query(ctx, abfrageVerdichtungBau, "SELECT name FROM system.tables WHERE database = currentDatabase() AND match(name, '^ankunft_[a-z_]+_bau(_[0-9]{8})?$')")
 	if err != nil {
 		return fmt.Errorf("Bautabellen der Verdichtung lassen sich nicht lesen: %w", err)
 	}

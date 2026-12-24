@@ -93,7 +93,7 @@ func (d *Dienst) Netz(ctx context.Context, kf Kartenfrage) (*Netz, error) {
 		par = append(par, clickhouse.Named("pv", pv), clickhouse.Named("netz_werte", f.Werte), clickhouse.Named("namen_von", d.namenVon(a.bis)))
 		// Fahrten, die in den Ankünften so heißen, und die übrigen Fahrten ihrer Linien (auch künftige); dazu Fahrten,
 		// die laut Fahrplan so heißen
-		inAnkunft := "SELECT fahrt FROM ankunft WHERE tag BETWEEN @namen_von AND @bis AND quelle = @plan AND toString(" + ausdruck.Ausdruck + ") IN (@netz_werte)"
+		inAnkunft := "SELECT fahrt FROM ankunft_aktuell WHERE tag BETWEEN @namen_von AND @bis AND quelle = @plan AND toString(" + ausdruck.Ausdruck + ") IN (@netz_werte)"
 		l := "toString(" + linie.Ausdruck + ")"
 		if dim == "linie" {
 			// Name erst umbenennen: ClickHouse sähe in WHERE sonst den Alias '' AS l
@@ -164,7 +164,7 @@ var abfrageNetzWerte = datenbank.Benenne("netz_werte")
 func (d *Dienst) netzWerte(ctx context.Context, bedingung string, a *ausschnitt, mittel *Kennzahl, par []any) (map[string]NetzHalt, error) {
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageNetzWerte, "SELECT "+netzHalt+" AS h, toFloat64(avg(lat)), toFloat64(avg(lon)), count() AS n, "+
 		alsZahl(rohTabelle.ausdruck(a.k))+", "+alsZahl(rohTabelle.ausdruck(mittel))+
-		" FROM ankunft WHERE "+bedingung+" AND lat != 0 GROUP BY h ORDER BY n DESC LIMIT @netz_halte",
+		" FROM ankunft_aktuell WHERE "+bedingung+" AND lat != 0 GROUP BY h ORDER BY n DESC LIMIT @netz_halte",
 		append(par, clickhouse.Named("netz_halte", d.e.NetzMaxHalte))...)
 	if err != nil {
 		return nil, uebersetze(err)
@@ -248,7 +248,7 @@ LIMIT @netz_planzeilen`
 
 // ankunftFahrten wählt die Fahrten, deren Ankünfte bedingung erfüllen, mit der Linie l (Ausdruck auf ankunft).
 func ankunftFahrten(l, bedingung string) string {
-	return "SELECT DISTINCT fahrt, " + l + " AS l FROM ankunft WHERE " + bedingung + " AND quelle = @plan"
+	return "SELECT DISTINCT fahrt, " + l + " AS l FROM ankunft_aktuell WHERE " + bedingung + " AND quelle = @plan"
 }
 
 // planLinie und planZug bilden Linie und Zug aus dem Fahrplan wie die Auskunft sie in ankunft schreibt (Kurzname,
@@ -281,7 +281,7 @@ func planFahrten(bedingung, vorab, ankunftL string) string {
 	}
 	innen := "SELECT t.trip_id AS fahrt, t.route_id AS route, " + planLinie + " AS pl, ta.l AS al, t.headsign AS headsign, r.route_type AS route_type" +
 		planVerbund +
-		" LEFT JOIN (SELECT fahrt AS id, any(" + ankunftL + ") AS l FROM ankunft WHERE tag BETWEEN @namen_von AND @bis AND quelle = @plan" +
+		" LEFT JOIN (SELECT fahrt AS id, any(" + ankunftL + ") AS l FROM ankunft_aktuell WHERE tag BETWEEN @namen_von AND @bis AND quelle = @plan" +
 		" AND fahrt IN (" + planKandidaten(vorab) + ") GROUP BY fahrt) AS ta ON ta.id = t.trip_id" + wo
 	return "SELECT DISTINCT fahrt, l, arrayElement(splitByString(' · ', l), 1) AS linie, route_type, headsign FROM (" +
 		"SELECT fahrt, if(al != '', al, if(lm != '', lm, pl)) AS l, route_type, headsign FROM (" +

@@ -347,3 +347,118 @@ func TestFaktenVerdichtungNachAbbruch(t *testing.T) {
 		t.Fatalf("nach dem Abbruch erwartet genaue Prüfung der nächsten Runde mit Zeilen: %v", ziel.aufrufe)
 	}
 }
+
+// offenerSpeicher nimmt neben den endgültigen auch die vorläufigen Zeilen auf und merkt sich, ob je eine Fahrt in
+// beiden stand.
+type offenerSpeicher struct {
+	*faktenSpeicher
+	offen, bau map[Datum][][]any
+	doppelt    []string
+	tauschFehl bool
+}
+
+func (o *offenerSpeicher) BeginneOffene(_ context.Context, d Datum) error {
+	o.bau[d] = nil
+	return nil
+}
+
+func (o *offenerSpeicher) SchreibeOffene(_ context.Context, d Datum, z [][]any) error {
+	o.bau[d] = append(o.bau[d], z...)
+	return nil
+}
+
+func (o *offenerSpeicher) TauscheOffene(_ context.Context, d Datum, _ bool) error {
+	if o.tauschFehl {
+		return errors.New("ClickHouse voll")
+	}
+	o.offen[d] = o.bau[d]
+	return nil
+}
+
+func (o *offenerSpeicher) LeereOffene(_ context.Context, d Datum) error {
+	delete(o.offen, d)
+	return nil
+}
+
+func (o *offenerSpeicher) SchreibeFakten(ctx context.Context, z [][]any) error {
+	for _, neu := range z {
+		for _, alt := range o.offen[DatumAus(neu[0].(time.Time))] {
+			if neu[1] == alt[1] {
+				o.doppelt = append(o.doppelt, fmt.Sprint(neu[1]))
+			}
+		}
+	}
+	return o.faktenSpeicher.SchreibeFakten(ctx, z)
+}
+
+func halteJe(zeilen [][]any, d Datum) string {
+	je := map[string]int{}
+	for _, z := range zeilen {
+		if z[0].(time.Time).Equal(d.Zeit()) {
+			je[z[1].(string)]++
+		}
+	}
+	return fmt.Sprint(je)
+}
+
+// Der laufende Tag steht nach jeder Runde bis jetzt da (#41): Fahrten, die noch nicht endgültig sind, mit den schon
+// fälligen Halten in den vorläufigen Zeilen, und jede Fahrt nie zugleich dort und in ankunft.
+func TestFaktenLaufenderTag(t *testing.T) {
+	a := testAuskunft(t)
+	p := a.p
+	ziel := &offenerSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, offen: map[Datum][][]any{}, bau: map[Datum][][]any{}}
+	e := einstellungen.Vorgaben().Editor
+	e.AbTag = testTag.String()
+	e.SchreibStapel = 2 // kleine Stapel, anderer Wert als die Vorgabe
+	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	runden := 0
+	fs.NachRunde(func() { runden++ })
+	for _, f := range []struct {
+		wann              string
+		jetzt             int64
+		endgueltig, offen string
+	}{
+		// F2 und F4 fahren erst um 8:15 und 8:16 ab; F1 ist erst an zwei von drei Halten fällig
+		{"unterwegs", zeit(p, 8, 12), "map[]", "map[F1:2 F3:1 F5:1]"},
+		// Puffer 3 h: was bis 8:40 ankam, ist endgültig
+		{"zum Teil endgültig", zeit(p, 11, 40), "map[F1:3 F2:2 F4:2 F5:2]", "map[F3:2 F6:2 F7:2]"},
+		{"vorbei", zeit(p, 12, 0) + 86400, "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]", "map[]"},
+	} {
+		a.jetzt = func() time.Time { return time.Unix(f.jetzt, 0) }
+		if err := fs.Runde(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if g, o := halteJe(ziel.zeilen, testTag), halteJe(ziel.offen[testTag], testTag); g != f.endgueltig || o != f.offen {
+			t.Fatalf("%s: endgültig %s, erwartet %s; vorläufig %s, erwartet %s", f.wann, g, f.endgueltig, o, f.offen)
+		}
+	}
+	if len(ziel.doppelt) > 0 {
+		t.Fatalf("Fahrten zugleich vorläufig und endgültig: %v", ziel.doppelt)
+	}
+	if runden != 3 {
+		t.Fatalf("NachRunde %d-mal gerufen, erwartet 3", runden)
+	}
+}
+
+// Lassen sich die vorläufigen Zeilen nicht ersetzen, fallen die alten weg (sonst zählten Fahrten doppelt, die jetzt
+// endgültig werden) und die endgültigen Zeilen entstehen trotzdem.
+func TestFaktenVorlaeufigScheitert(t *testing.T) {
+	a := testAuskunft(t)
+	p := a.p
+	ziel := &offenerSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, offen: map[Datum][][]any{}, bau: map[Datum][][]any{}}
+	e := einstellungen.Vorgaben().Editor
+	e.AbTag = testTag.String()
+	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 8, 12), 0) }
+	if err := fs.Runde(context.Background()); err != nil || len(ziel.offen[testTag]) == 0 {
+		t.Fatalf("erste Runde: %v, vorläufig %v", err, ziel.offen)
+	}
+	ziel.tauschFehl = true
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 40), 0) }
+	if err := fs.Runde(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if g := halteJe(ziel.zeilen, testTag); g != "map[F1:3 F2:2 F4:2 F5:2]" || len(ziel.offen[testTag]) != 0 || len(ziel.doppelt) != 0 {
+		t.Fatalf("endgültig %s, vorläufig %v, doppelt %v", g, ziel.offen, ziel.doppelt)
+	}
+}
