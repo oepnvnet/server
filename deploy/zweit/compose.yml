@@ -72,6 +72,8 @@ services:
   # Nach sammler-uebernehmen.sh ruft er alle Quellen ab und schreibt im Rohspeicher des bisherigen Stapels weiter
   sammler:
     <<: *dienst
+    # bleibt beim Ausrollen das bisherige, wenn sich an diesem Dienst nichts ändert (lib.sh, betroffen)
+    image: ${ZWEIT_IMAGE_SAMMLER:-${ZWEIT_IMAGE:-oepnv-zweit:aktuell}}
     command: ["sammler", "-konfig", "/konfig/fahrtenschreiber.toml"]
     environment:
       GOMEMLIMIT: ${ZWEIT_SAMMLER_GOMEMLIMIT:-1200MiB}
@@ -97,6 +99,8 @@ services:
   # liest die Rohdaten des laufenden Stapels nur lesend (Wiedergabe) und schreibt in die eigene ClickHouse
   verarbeiter:
     <<: *dienst
+    # bleibt beim Ausrollen das bisherige, wenn sich an diesem Dienst nichts ändert (lib.sh, betroffen)
+    image: ${ZWEIT_IMAGE_VERARBEITER:-${ZWEIT_IMAGE:-oepnv-zweit:aktuell}}
     command: ["verarbeiter", "-konfig", "/konfig/fahrtenschreiber.toml"]
     env_file: ${ZWEIT_ENV:-/opt/oepnv-zweit/.env}
     environment:
@@ -123,17 +127,23 @@ services:
     mem_limit: ${ZWEIT_VERARBEITER_SPEICHER:-4608m}
     stop_grace_period: 60s
 
-  auskunft:
+  # Die öffentliche Seite. Beim Ausrollen startet daneben auskunft-b mit dem neuen Stand und übernimmt, solange dieser
+  # Container neu entsteht (auskunft_umstellen in lib.sh). Der öffentliche Port nimmt Verbindungen erst an, wenn die Auskunft
+  # bereit ist, und beim Beenden keine neuen mehr.
+  auskunft: &auskunft
     <<: *dienst
+    image: ${ZWEIT_IMAGE_AUSKUNFT:-${ZWEIT_IMAGE:-oepnv-zweit:aktuell}}
     command: ["auskunft", "-konfig", "/konfig/fahrtenschreiber.toml"]
     env_file: ${ZWEIT_ENV:-/opt/oepnv-zweit/.env}
-    environment:
+    environment: &auskunft-umgebung
       # lebend 2,2 GiB mit vier Tagen im Speicher, dazu rund 1 GiB, solange ein Tag einer Reise rechnet (docs/betrieb.md,
       # „Speicher der Auskunft“)
       GOMEMLIMIT: ${ZWEIT_AUSKUNFT_GOMEMLIMIT:-4000MiB}
       FS__AUSKUNFT__ADRESSE: "0.0.0.0:8082"
       FS__AUSKUNFT__OEFFENTLICH_ADRESSE: "0.0.0.0:8083"
       FS__AUSKUNFT__TAG_DATEIEN: "/tage"
+      FS__AUSKUNFT__OEFFENTLICH_AB: "bereit"
+      FS__STATUS__ABSCHALTFRIST: "60s" # so lange dürfen laufende Anfragen beim Beenden noch fertig werden
     depends_on:
       clickhouse: { condition: service_healthy }
     volumes:
@@ -156,7 +166,26 @@ services:
     oom_score_adj: -300
     cpus: ${ZWEIT_AUSKUNFT_CPUS:-2}
     mem_limit: ${ZWEIT_AUSKUNFT_SPEICHER:-5g}
-    stop_grace_period: 30s
+    stop_grace_period: 75s
+
+  # Helfer beim Ausrollen, sonst nicht da. Im Netz hat er auch den Namen von auskunft: Der Eingang bekommt dann beide
+  # Adressen und nimmt die, die Verbindungen annimmt. Er öffnet erst, wenn auch die vorab geladenen Tage da sind; Fakten
+  # schreibt und nachts rechnet nur auskunft.
+  auskunft-b:
+    <<: *auskunft
+    profiles: [wechsel]
+    restart: "no"
+    networks:
+      zweit:
+        aliases: [oepnv-zweit-auskunft-1]
+    environment:
+      <<: *auskunft-umgebung
+      FS__AUSKUNFT__OEFFENTLICH_AB: "geladen"
+      FS__AUSKUNFT__REISE_ZEITEN_NACHT_STUNDE: "-1"
+      FS__EDITOR__FAKTEN_SCHREIBEN: "false"
+    ports:
+      - "127.0.0.1:${ZWEIT_PORT_HELFER:-18194}:8082"
+      - "127.0.0.1:${ZWEIT_PORT_HELFER_OEFFENTLICH:-18195}:8083"
 
   # Verläufe der Karte auf Gleisen und Straßen von OpenStreetMap. Laufen nur mit der Datei /opt/oepnv-zweit/strecken.an
   # (lib.sh): Eine Runde von strassen belegt bis zu 9,2 GB, neben dem bisherigen Stapel ist dafür kein Platz.

@@ -66,6 +66,8 @@ ohne_fortschritt = "15m"                      # /health meldet eine Quelle, die 
 [auskunft]                                  # Rekonstruktion von Reisen (Befehle auskunft und reise)
 adresse = "0.0.0.0:8082"                    # Status und API; im Container 0.0.0.0, nach außen nur 127.0.0.1
 oeffentlich_adresse = ""                    # öffentliche Seiten: Oberfläche und ihre Schnittstellen, ohne /reise, /health, /metrics (leer: aus); compose setzt 0.0.0.0:8083
+oeffentlich_ab = "start"                    # ab wann oeffentlich_adresse Verbindungen annimmt: "start" (vorher 503 je Anfrage), "bereit" (Fahrplan und Tage für jetzt
+                                            # geladen) oder "geladen" (auch vorladen_tage). Davor weist sie Verbindungen ab, und ein Proxy mit zwei Zielen nimmt das andere
 # Ordner mit der gebauten Oberfläche (Inhalt von dist/ aus github.com/oepnvnet/frontend): index.html für /, /ort/<Name>, /verbindung und
 # /zahlen, dazu /assets/ und /favicon.svg. Ein neuer Stand gilt ohne Neustart. compose.yml bindet ${FS_DATEN}/oberflaeche unter
 # /oberflaeche ein, deploy/oberflaeche.sh holt den Stand dorthin und legt den Verweis aktuell um. Fehlt index.html, antworten die Seiten mit 503.
@@ -401,6 +403,7 @@ vorlauf_schwelle = "1m"                     # Abweichung ab dieser Größe zähl
 nachholen_je_runde = 1                      # Vortage je Runde nachholen (0 bis 31)
 neu_schreiben_max_tage = 31                 # höchstens so viele Tage je Auftrag „fakten-neu“ (1 bis 3660)
 ab_tag = "2026-10-06"                       # frühester Betriebstag für ankunft
+fakten_schreiben = true                     # false: diese Auskunft schreibt keine Fakten (Helfer neben der eigentlichen beim Ausrollen)
 bis_tag = ""                                # letzter Betriebstag für ankunft (Neuaufbau); leer: heute
 # Seite /erkunden: Kacheln, Verlauf, Bestenlisten, Karte und Pivot über ankunft
 erkunden_tage = 7                           # Vorgabe-Zeitraum in Tagen (1 bis max_zeitraum_tage)

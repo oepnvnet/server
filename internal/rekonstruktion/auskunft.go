@@ -30,6 +30,9 @@ type EingabeFehler struct{ error }
 
 // Auskunft beantwortet Reiseanfragen und hält Fahrplan und Echtzeit im Speicher.
 type Auskunft struct {
+	geladen       chan struct{} // geschlossen, sobald der erste Durchlauf alles vorab geladen hat
+	geladenEinmal sync.Once
+
 	e     einstellungen.Auskunft
 	q     Quelle
 	geo   *Geo
@@ -110,7 +113,7 @@ func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger
 	if geo != nil && geo.Laender == nil {
 		geo.Laender = e.PhotonLaender
 	}
-	return &Auskunft{e: e, q: q, geo: geo, log: log, zone: zone, jetzt: time.Now, gattungen: g, echtzeit: plan, tage: map[Datum]*Zeitleiste{}, genutzt: map[Datum]time.Time{},
+	return &Auskunft{geladen: make(chan struct{}), e: e, q: q, geo: geo, log: log, zone: zone, jetzt: time.Now, gattungen: g, echtzeit: plan, tage: map[Datum]*Zeitleiste{}, genutzt: map[Datum]time.Time{},
 		ladungen: map[Datum]*tagLadung{}, planAbdruck: planAbdruck(plan), plaetze: neueRechenplaetze(e),
 		reisen: zwischenspeicher.NeuerSpeicher[reiseSchluessel, *Antwort](speicherReiseEinzeln, int64(e.ReiseEinzelnSpeicherMB)<<20),
 		karte:  kartenSpeicher{lagen: zwischenspeicher.NeuerSpeicher[kartenSchluessel, *Kartenlage](speicherKarte, int64(e.KarteZwischenspeicherMB)<<20)},
@@ -187,6 +190,7 @@ func (a *Auskunft) Lauf(ctx context.Context) {
 		} else if a.e.Vorladen {
 			a.vorladen(ctx)
 		}
+		a.meldeGeladen()
 		t := time.NewTimer(a.e.Nachladen.D())
 		select {
 		case <-ctx.Done():
@@ -194,6 +198,36 @@ func (a *Auskunft) Lauf(ctx context.Context) {
 		}
 		t.Stop()
 	}
+}
+
+// meldeGeladen schließt a.geladen nach dem ersten Durchlauf, in dem alles für „jetzt“ da ist; die vorab geladenen Tage sind
+// dann auch da.
+func (a *Auskunft) meldeGeladen() {
+	if len(a.Fehlt()) == 0 {
+		a.geladenEinmal.Do(func() { close(a.geladen) })
+	}
+}
+
+// WarteOeffentlich wartet, bis die öffentlichen Seiten Verbindungen annehmen sollen (auskunft.oeffentlich_ab). false: ctx
+// endete vorher. Danach bleibt die Auskunft offen, auch wenn ein neuer Fahrplan lädt.
+func (a *Auskunft) WarteOeffentlich(ctx context.Context) bool {
+	switch a.e.OeffentlichAb {
+	case "geladen":
+		select {
+		case <-a.geladen:
+		case <-ctx.Done():
+		}
+	case "bereit":
+		t := time.NewTicker(100 * time.Millisecond)
+		defer t.Stop()
+		for len(a.Fehlt()) > 0 && ctx.Err() == nil {
+			select {
+			case <-t.C:
+			case <-ctx.Done():
+			}
+		}
+	}
+	return ctx.Err() == nil
 }
 
 // Aktualisiere lädt eine neue Fahrplanversion und neue Echtzeit der Tage ab gestern.

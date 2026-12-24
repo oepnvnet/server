@@ -790,28 +790,14 @@ und rückblickend bestmöglich.
 - `GET /bereit` (interner und öffentlicher Port) antwortet erst mit 200, wenn Fahrplan und die Tage für „jetzt“ im
   Speicher liegen; vorher 503 mit `fehlt` (etwa `["Echtzeit 2026-12-17"]`), immer mit `Cache-Control: no-store`.
   `/health` bleibt die Prüfung, ob der Dienst lebt (200, sobald der Fahrplan da ist).
-- Neue Fassung ohne Unterbrechung für Besucher:
-  1. Die neue Auskunft als zweiten Container neben der alten starten, mit demselben Ordner `auskunft.tag_dateien`
-     (sie liest Fahrplan und Tagesdateien von dort; beide schreiben Dateien nur über eine Zwischendatei und
-     Umbenennen, gleichzeitiges Schreiben ist so unschädlich). Speicher: während des Wechsels laufen beide.
-  2. Warten, bis `curl -fs http://<neu>:8083/bereit` 200 liefert.
-  3. Im Eingangsproxy beide Ziele eintragen, die alte zuerst, mit Prüfung über `/bereit`, etwa in Caddy:
-     ```
-     reverse_proxy auskunft-alt:8083 auskunft-neu:8083 {
-         lb_policy first
-         lb_try_duration 10s
-         health_uri /bereit
-         health_interval 2s
-         header_up X-Forwarded-For {header.X-Forwarded-For}
-     }
-     ```
-  4. Die alte Auskunft beenden (`docker stop` schickt SIGTERM; laufende Anfragen enden innerhalb von
-     `status.abschaltfrist`). Neue Verbindungen gehen sofort an die neue, abgewiesene Versuche wiederholt der Proxy
-     innerhalb von `lb_try_duration`.
-  5. Später das Ziel im Proxy auf die neue allein stellen. Rückweg: die alte wieder starten, sie wird nach
-     `/bereit` von selbst wieder Ziel.
-  Laufende Rechnungen von `/reise/zeiten` in der alten Auskunft gehen dabei verloren; die Seite fragt neu und die
-  neue Auskunft rechnet sie (fertige Ergebnisse liegen in ClickHouse).
+- `auskunft.oeffentlich_ab` sagt, ab wann der öffentliche Port Verbindungen annimmt: `start` (sofort, Vorgabe), `bereit`
+  (sobald `/bereit` 200 liefert) oder `geladen` (sobald auch die Tage aus `tage_vorladen` im Speicher liegen). Einmal offen,
+  bleibt er es, auch während ein neuer Fahrplan lädt. Ein Eingang mit zwei Zielen nimmt so nie eine Auskunft, die noch lädt.
+- Beim Beenden (SIGTERM) nimmt die Auskunft keine Verbindungen mehr an und beendet laufende Anfragen innerhalb von
+  `status.abschaltfrist`. Offene Rechnungen von `/reise/zeiten`, die länger brauchen, gehen verloren; die Seite fragt neu.
+- Zwei Auskünfte dürfen kurz nebeneinander laufen, auch mit demselben Ordner `auskunft.tag_dateien`. Fakten schreibt aber
+  immer nur eine: Die zweite bekommt `editor.fakten_schreiben = false`, sonst zählten verdichtete Tabellen doppelt.
+- Der zweite Stapel macht das beim Ausrollen selbst, siehe „Einrichten, ausrollen, zurück“ im Abschnitt „Zweiter Stapel“.
 
 ### Eingang mit Zwischenspeicher (vorbereitet, nicht in Betrieb)
 
@@ -2102,7 +2088,7 @@ Rohdaten. Dateien: `deploy/zweit/`.
 | Zugangsdaten | `/opt/oepnv-zweit/.env` (Rechte 600): `CLICKHOUSE_PASSWORT`, `CLICKHOUSE_EDITOR_PASSWORT`; Vorlage `env.vorlage` |
 | Daten | `/daten/oepnv/zweit/`: `clickhouse/`, `daten/` (Rohspeicher des eigenen Sammlers), `tage/`, `oberflaeche/`, `gleise/` (Streckendateien, siehe unten) |
 | Gelesen, nur lesend | `/daten/fahrtenschreiber/daten/roh` und `woerterbuecher/` des laufenden Stapels |
-| Image | `oepnv-zweit:<Commit>`, in Betrieb auch `oepnv-zweit:aktuell`, der Stand davor `oepnv-zweit:vorher`; die Dienste starten mit der ID aus `/opt/oepnv-zweit/abbild.env` |
+| Image | `oepnv-zweit:<Commit>`, in Betrieb auch `oepnv-zweit:aktuell`, der Stand davor `oepnv-zweit:vorher`; die Dienste starten mit der ID aus `/opt/oepnv-zweit/abbild.env`; Sammler und Verarbeiter behalten ihr Image, solange sich an ihnen nichts ändert |
 | ClickHouse | gleiche Hauptversion wie der laufende Stapel, über den Digest festgelegt; Prometheus-Endpunkt eingebaut |
 | Meldungen | keine: `benachrichtigung.ziele` leer, keine SMTP-Zugangsdaten, kein Wächter |
 
@@ -2114,6 +2100,7 @@ Ports, alle nur auf 127.0.0.1:
 | verarbeiter | 18191 | `/health`, `/metrics` |
 | auskunft | 18192 | API, `/health`, `/metrics`, `/debug/pprof/` |
 | auskunft öffentlich | 18193 | Oberfläche und ihre Schnittstellen; im Netz `oepnv-zweit` unter `auskunft:8083` |
+| auskunft-b, auskunft-b öffentlich | 18194, 18195 | wie auskunft; nur während eines Ausrollens |
 | clickhouse | 19100 | natives Protokoll |
 | clickhouse | 19363 | `/metrics` (Prometheus) |
 
@@ -2291,12 +2278,37 @@ sudo bash ausrollen.sh main
 | Kosten für den laufenden Stapel | `bash deploy/zweit/messen.sh aufzeichnen <Datei>`, danach `… auswerten <Datei> <von> <bis>` |
 | Logs | `sudo docker logs --tail 50 oepnv-zweit-<dienst>-1` |
 
-`ausrollen.sh` holt den Stand, baut das Image, holt die Oberfläche (`oberflaeche.sh` mit `OBERFLAECHE_ZIEL`), startet
-alle Dienste neu, die vom Stand abweichen, und prüft, dass jeder Go-Dienst das neue Image nutzt und gesund antwortet
-(ClickHouse über ihren Healthcheck, der Verarbeiter darf 503 melden, solange er aufholt). Schlägt das fehl, endet es mit
-Fehler und nennt `zurueck.sh`; das vorige Image bleibt als `oepnv-zweit:vorher`. `zurueck.sh` setzt Image und Dateien
-auf diesen Stand und prüft ebenso. Ein Stand, der beim Start das Schema umbaut, braucht für den Rückweg zusätzlich die
-Daten von vorher.
+`ausrollen.sh` holt den Stand, baut das Image und stellt dann um:
+
+1. Es sagt je Dienst, ob er neu entsteht und warum. Sammler und Verarbeiter laufen weiter, wenn sich weder ihre Pakete
+   (`dienste.txt`) noch ihre Einstellungen noch ihr Teil von `compose.yml` und `.env` geändert haben. ClickHouse entsteht nur neu,
+   wenn sich ihr Abbild, ihre Grenzen oder ihre Dateien ändern; das unterbricht die Auswertungen, das Skript sagt es vorher.
+2. Neben der laufenden Auskunft startet `auskunft-b` mit dem neuen Stand. Bis sie alle Tage geladen hat und der Eingang sie
+   erreicht, nimmt sie keine Verbindung an, und die bisherige dient weiter. Im Netz `oepnv-zweit` hören beide auf
+   `oepnv-zweit-auskunft-1`; Caddy bekommt beide Adressen und nimmt die, die eine Verbindung annimmt.
+3. Dann entsteht `auskunft` neu. Die alte nimmt keine Verbindungen mehr an und beendet ihre laufenden Anfragen (höchstens
+   60 s), `auskunft-b` dient. Ist die neue `auskunft` bereit, beendet sich `auskunft-b` genauso.
+4. Oberfläche holen, die übrigen betroffenen Dienste neu starten, alles prüfen.
+
+Wird `auskunft-b` nicht bereit (Absturz, 10 Minuten vorbei, Speicher der VM unter 768 MB), entfernt das Skript sie, nimmt
+Checkout und `abbild.env` zurück und endet mit Fehler; nichts anderes lief je mit dem neuen Stand. Scheitert erst Schritt 3, dient
+`auskunft-b` mit demselben Stand weiter, bis ein weiteres Ausrollen oder `zurueck.sh` gelingt. Scheitert Schritt 4, nennt das
+Skript `zurueck.sh`. Bricht jemand das Skript ab, genügt es, es noch einmal aufzurufen.
+
+Mit Unterbrechung (rund eine Minute) und einer Zeile, warum, wechselt es nur, wenn
+
+- der Speicher nicht reicht: verfügbar sein müssen der Verbrauch der laufenden Auskunft plus 15 % und 1,5 GB, also rund 6 GB,
+- der Stand `auskunft-b` nicht hat (vor dem 24.12.2026),
+- die laufende Auskunft nicht bereit ist oder `ZWEIT_NACHEINANDER=1` gesetzt ist.
+
+Laufende Anfragen haben dann nur 15 s zum Beenden. Neue hält der Eingang bis zu 20 s fest, bevor er einen Fehler meldet;
+`POST` scheitert sofort, weil Caddy 2.10 den Inhalt nicht ein zweites Mal senden kann.
+
+Nach `zurueck.sh` auf einen Stand vor dem 24.12.2026 liegt im Checkout wieder das alte `ausrollen.sh`. Damit das nächste Ausrollen
+schon das neue nimmt, vorher in `/opt/oepnv-zweit/repo` `sudo git fetch` und `sudo git checkout --detach origin/main`.
+
+`zurueck.sh` wechselt genauso auf das vorige Image (`oepnv-zweit:vorher`) und dessen Dateien. Ein Stand, der beim Start das Schema
+umbaut, braucht für den Rückweg zusätzlich die Daten von vorher.
 
 ### Geschichte
 
