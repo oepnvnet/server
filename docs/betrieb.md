@@ -84,7 +84,8 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
 - Der Sammler packt live mit `rohspeicher.zstd_stufe` (Vorgabe 3). Jede Nacht um `rohspeicher.nachverdichten_uhrzeit`
   (UTC) läuft der nächtliche Lauf, Segment für Segment auf einem Kern: inhaltsgleiche Ablage der ZIP-Quellen,
   Antwort-Abgleich der großen Echtzeit-Quellen, dann Nachverdichten der übrigen Segmente der Vortage auf
-  `rohspeicher.nachverdichten_stufe` (Vorgabe 19).
+  `rohspeicher.nachverdichten_stufe` (Vorgabe 19). Ab 20 nimmt der Lauf das Ultra-Verfahren: 13 bis 24 % kleiner als
+  Stufe 19, aber 5 bis 20 Mal so viel Rechenzeit; `iris` allein braucht damit mehr als eine Nacht.
 - Nachverdichten nur mit Gewinn: Vor jedem Segment packt der Lauf eine Probe von `rohspeicher.nachverdichten_probe_mib`
   (2 MiB, aus bis zu 64 Stellen der Datei) mit der Zielstufe. Spart sie weniger als
   `rohspeicher.nachverdichten_mindestens_prozent` (Vorgabe 10), bleibt das Segment, wie es aufgezeichnet wurde: es

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 func beispielProben(n int) [][]byte {
@@ -117,5 +119,14 @@ func TestWoerterbuchMitGrossenProben(t *testing.T) {
 	}
 	if id, err := WoerterbuchID(w); err != nil || id == 0 {
 		t.Fatalf("Wörterbuch-ID ungültig: %d, %v", id, err)
+	}
+}
+
+// Die Vorgabe 19 für das Nachverdichten bleibt beim Verfahren Best, Ultra gibt es erst ab 20.
+func TestEncoderStufe(t *testing.T) {
+	for stufe, soll := range map[int]zstd.EncoderLevel{1: zstd.SpeedFastest, 3: zstd.SpeedDefault, 17: zstd.SpeedBestCompression, 18: zstd.SpeedBestCompression, 19: zstd.SpeedBestCompression, 20: zstd.SpeedUltraCompression, 22: zstd.SpeedUltraCompression} {
+		if ist := encoderStufe(stufe); ist != soll {
+			t.Errorf("Stufe %d: %v, erwartet %v", stufe, ist, soll)
+		}
 	}
 }

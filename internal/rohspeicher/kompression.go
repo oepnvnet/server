@@ -22,6 +22,16 @@ const woerterbuchKennung = 0xEC30A437
 // Formatversion und nie mit dieser Kennung; so lassen sich unkomprimierte Rahmen erkennen.
 const zstdKennung = 0xFD2FB528
 
+// encoderStufe übersetzt eine zstd-Stufe (1 bis 22) in die Stufen der Bibliothek. Deren Ultra-Verfahren gilt wie beim
+// Programm zstd erst ab 20: Es packt aufgezeichnete Segmente 13 bis 24 % kleiner als Best, rechnet aber 5 bis 20 Mal
+// so lang, der nächtliche Lauf würde damit nicht mehr fertig. EncoderLevelFromZstd nimmt es schon ab 18.
+func encoderStufe(stufe int) zstd.EncoderLevel {
+	if stufe >= 18 && stufe < 20 {
+		return zstd.SpeedBestCompression
+	}
+	return zstd.EncoderLevelFromZstd(stufe)
+}
+
 // Kompressor packt Datensätze als einzelne zstd-Rahmen, optional mit Wörterbuch.
 // Stufe 0 legt Datensätze unkomprimiert ab (für bereits komprimierte Formate wie Zip).
 type Kompressor struct{ enc *zstd.Encoder }
@@ -30,7 +40,7 @@ func NeuerKompressor(stufe int, woerterbuch []byte) (*Kompressor, error) {
 	if stufe == 0 {
 		return &Kompressor{}, nil
 	}
-	opts := []zstd.EOption{zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(stufe)), zstd.WithEncoderConcurrency(1)}
+	opts := []zstd.EOption{zstd.WithEncoderLevel(encoderStufe(stufe)), zstd.WithEncoderConcurrency(1)}
 	if len(woerterbuch) > 0 {
 		opts = append(opts, zstd.WithEncoderDict(woerterbuch))
 	}
@@ -185,7 +195,7 @@ func TrainiereWoerterbuch(proben [][]byte, maxGroesse, stufe int) ([]byte, error
 	w, err := dict.BuildZstdDict(stuecke, dict.Options{
 		MaxDictSize: maxGroesse,
 		HashBytes:   6,
-		ZstdLevel:   zstd.EncoderLevelFromZstd(stufe),
+		ZstdLevel:   encoderStufe(stufe),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("Wörterbuch lässt sich nicht trainieren: %w. Mehr Proben verwenden (einen Tag mit vielen Datensätzen wählen).", err)

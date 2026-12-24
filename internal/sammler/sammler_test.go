@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -194,8 +195,13 @@ func TestNachtlauf(t *testing.T) {
 			t.Fatal(err)
 		}
 		gestern := time.Now().UTC().AddDate(0, 0, -1)
+		zufall := rand.New(rand.NewPCG(1, 2))
 		for i := range 200 {
-			inhalt := strings.Repeat(fmt.Sprintf("Fahrt %d Halt %d Gleis %d; ", i, i*7%31, i%9), 300)
+			var b strings.Builder // wie eine Echtzeit-Antwort: gleiche Form, andere Werte; daran spart eine höhere Stufe
+			for range 100 {
+				fmt.Fprintf(&b, "Fahrt %d Halt %d Gleis %d plus %d; ", zufall.IntN(5000), zufall.IntN(300), zufall.IntN(9), zufall.IntN(60))
+			}
+			inhalt := b.String()
 			if _, err := w.Schreibe(rohspeicher.Datensatz{Zeit: gestern.Add(time.Duration(i) * time.Second), Strom: fmt.Sprint("s", i%5), Art: rohspeicher.ArtAntwort, Status: 200, Inhalt: []byte(inhalt)}); err != nil {
 				t.Fatal(err)
 			}

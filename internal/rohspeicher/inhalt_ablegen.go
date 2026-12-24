@@ -237,7 +237,7 @@ func schreibeInhalt(o InhaltOptionen, pfad, neuPfad string, plaene []plan, zipPf
 	if err != nil {
 		return err
 	}
-	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(o.Stufe)), zstd.WithEncoderConcurrency(1),
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(encoderStufe(o.Stufe)), zstd.WithEncoderConcurrency(1),
 		zstd.WithWindowSize(o.Lesen.FensterMiB<<20))
 	if err != nil {
 		return err
