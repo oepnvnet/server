@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.2 (24.12.2026)
+
 - Umweltdaten: Der zweite Stapel zeichnet Wetter, Pegel, Spielpläne und die übrigen Quellen auf; `umwelt-nachtrag.sh` holt die
   Geschichte seit dem 06.10.2026. In einer leeren Datenbank wartet der Radarniederschlag auf den ersten Fahrplan. (#73)
 
