@@ -1769,7 +1769,7 @@ sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer
 ### Der laufende Tag
 
 Eine Fahrt steht erst in `ankunft`, wenn ihr Ende plus `auskunft.verspaetung_puffer` (3 h) vorbei ist. Bis dahin hält der
-Faktenschreiber sie seit Version @@VERSION@@ vorläufig bereit, damit „heute“ nur Minuten hinter der Tafel liegt:
+Faktenschreiber sie seit Version 0.14.16 vorläufig bereit, damit „heute“ nur Minuten hinter der Tafel liegt:
 
 - `ankunft_offen`, `ankunft_linie_offen`, `ankunft_bahnhof_offen` und `ankunft_tag_offen` haben denselben Aufbau wie die
   Tabellen ohne `_offen`. Darin stehen je offenem Tag alle Fahrten, die begonnen haben und noch nicht in `ankunft` stehen,

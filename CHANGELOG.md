@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.16 (24.12.2026)
+
 - „Heute“ in Erkunden, Eigene Frage, Zahlen und auf den Ortsseiten liegt nur noch Minuten hinter der Tafel, bisher
   mindestens drei Stunden: Fahrten, die noch unterwegs sind oder gerade ankamen, zählen vorläufig mit, bis sie endgültig
   feststehen. Der Faktenschreiber läuft dafür alle 5 statt 10 Minuten (`editor.schreibtakt`). (#41)
