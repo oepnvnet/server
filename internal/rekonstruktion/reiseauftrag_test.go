@@ -81,19 +81,21 @@ func TestReiseAuftragVerlassen(t *testing.T) {
 	a.geo = NeueGeo("http://127.0.0.1:1", "", "test", time.Second)
 	a.jetzt = func() time.Time { return testTag.Zeit().Add(5 * 24 * time.Hour) }
 	a.e.ReiseZeitenVerlassen, a.e.ReiseZeitenAbschnitt = einstellungen.Dauer(60*time.Millisecond), einstellungen.Dauer(150*time.Millisecond)
-	frage := func() {
-		a.OeffentlicherHandler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/reise/zeiten?von=halt:A&nach=halt:D&von_h=8&bis_h=9&fortschritt=1", nil))
+	frage := func() string {
+		w := httptest.NewRecorder()
+		a.OeffentlicherHandler().ServeHTTP(w, httptest.NewRequest("GET", "/reise/zeiten?von=halt:A&nach=halt:D&von_h=8&bis_h=9&fortschritt=1", nil))
+		return w.Body.String()
 	}
 	auftrag := func() *reiseAuftrag {
 		a.auftraege.mu.Lock()
 		defer a.auftraege.mu.Unlock()
 		return a.auftraege.m["halt:a|halt:d|8|9|alle"]
 	}
-	frage() // ein Abschnitt, länger als die Frist: die Quelle lädt noch
-	x := auftrag()
-	if _, fertig, _ := x.stand(0); fertig {
-		t.Fatal("die Rechnung endete, obwohl noch jemand wartete")
+	// ein Abschnitt, länger als die Frist: die Quelle lädt noch, und wer wartet, bekommt keinen Fehler
+	if s := frage(); strings.Contains(s, `"fehler"`) {
+		t.Fatalf("die Rechnung endete, obwohl noch jemand wartete: %s", s)
 	}
+	x := auftrag()
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
 	if _, err := x.warte(ctx); !errors.Is(err, context.Canceled) {
@@ -103,6 +105,7 @@ func TestReiseAuftragVerlassen(t *testing.T) {
 		t.Fatalf("%d Rechenplätze sind noch belegt", n)
 	}
 	close(q.frei)
+	a.e.ReiseZeitenVerlassen = einstellungen.Dauer(time.Minute) // sonst gälte auf einem ausgelasteten Rechner auch die zweite Rechnung als verlassen
 	frage()
 	if y := auftrag(); y == x {
 		t.Fatal("die nächste Anfrage soll neu rechnen")
