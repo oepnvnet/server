@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.3 (24.12.2026)
+
 - Zusammenhänge: `GET /muster/zusammenhaenge` sagt, wie viel öfter Busse und Bahnen bei Regen, rund um Heimspiele und in den
   Ferien zu spät sind, verglichen mit gleichen Orten, Tageszeiten und Tagen, mit Zahl der Tage und Unsicherheit. Was die
   Regeln nicht erfüllt, fehlt. Rechnet im Verarbeiter, sobald `umwelt.aktiv` an ist.
