@@ -6,7 +6,7 @@ require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.53.0
 	github.com/MobilityData/gtfs-realtime-bindings/golang/gtfs v1.1.0
 	github.com/cespare/xxhash/v2 v2.3.0
-	github.com/klauspost/compress v1.20.4
+	github.com/klauspost/compress v1.21.0
 	github.com/paulmach/osm v0.9.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/prometheus/client_golang v1.25.0
