@@ -82,3 +82,25 @@ func TestFehler(t *testing.T) {
 		}
 	}
 }
+
+// Im Fernverkehr steht auf Anzeige und Fahrkarte die Zugnummer, im Nahverkehr die Linie.
+func TestZugname(t *testing.T) {
+	r, err := gattung.Lies([]string{"ICE|Fernverkehr|2,100-117|^ICE( |[0-9]|$)", "IC|Fernverkehr|2,100-117|^IC( |[0-9]|$)", "Sonst|Fernverkehr|2,100-117|^(THA|FLX)( |[0-9]|$)",
+		"Fernbus|Fernverkehr|200-209|", "RE|Nahverkehr|2,100-117|^RE"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []struct {
+		linie  string
+		typ    int
+		nummer string
+		soll   string
+	}{
+		{"ICE 19", 101, "556", "ICE 556"}, {"IC87", 2, "52383", "IC 52383"}, {"ICE", 2, "146", "ICE 146"}, {"THA", 2, "9424", "Eurostar 9424"},
+		{"FLX10", 2, "", "FLX10"}, {"RE5", 2, "10628", "RE5"}, {"16", 0, "90458", "16"}, {"N260", 200, "260", "N260"},
+	} {
+		if z := r.Zugname(f.linie, f.typ, f.nummer); z != f.soll {
+			t.Errorf("%s %s: %q, erwartet %q", f.linie, f.nummer, z, f.soll)
+		}
+	}
+}

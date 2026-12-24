@@ -59,6 +59,14 @@ func TestSucheHalt(t *testing.T) {
 	if _, ok := n.SucheHalt("Zoo"); ok {
 		t.Error("Zoo gibt es nicht")
 	}
+	// ein Halt, der genau so heißt, gilt auch mit Komma oder Ziffer (#138)
+	p.Halte[p.HaltNach["D"]].Name = "Düren, Bf"
+	n = NeuesNetz(p, testEinstellungen())
+	for text, id := range map[string]string{"Düren, Bf": "D", "dueren, bahnhof": "D", "Bahnhof Gleis 2": "B2"} {
+		if o, err := NeueGeo("http://127.0.0.1:1", "", "test", time.Second).Finde(context.Background(), text, p, n.SucheHalt); err != nil || p.Halte[o.Halt].ID != id {
+			t.Errorf("%q: %+v %v, erwartet %s", text, o, err, id)
+		}
+	}
 	// Namenssuche vor Photon, Adressen mit Ziffern gehen an Photon
 	g := NeueGeo("http://127.0.0.1:1", "", "test", time.Second)
 	if o, err := g.Finde(context.Background(), "Christusplatz", p, n.SucheHalt); err != nil || o.Herkunft != "haltestelle" || o.Name != "Christusplatz" {

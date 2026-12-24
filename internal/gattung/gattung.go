@@ -78,6 +78,27 @@ func (r Regeln) Bestimme(linie string, typ int) (gattung, bereich string) {
 	return OhneZuordnung, OhneZuordnung
 }
 
+// marken sind Kürzel aus dem Fahrplan, die auf Anzeige und Fahrkarte anders stehen.
+var marken = map[string]string{"THA": "Eurostar", "EST": "Eurostar", "ES": "Eurostar"}
+
+var kuerzel = regexp.MustCompile(`^[A-Za-z]+`)
+
+// Zugname nennt einen Zug, wie er auf der Anzeige und der Fahrkarte steht: im Fernverkehr Gattung und Zugnummer („ICE
+// 556“ für die Fahrt 556 der Linie „ICE 19“), sonst die Linie („RE5“). Ohne Zugnummer bleibt es bei der Linie.
+func (r Regeln) Zugname(linie string, typ int, nummer string) string {
+	k := kuerzel.FindString(linie)
+	if nummer == "" || k == "" {
+		return linie
+	}
+	if _, bereich := r.Bestimme(linie, typ); bereich != "Fernverkehr" || typ != 2 && (typ < 100 || typ > 199) {
+		return linie
+	}
+	if m, ok := marken[k]; ok {
+		k = m
+	}
+	return k + " " + nummer
+}
+
 // Gattungen nennt die Gattungen in Reihenfolge der Regeln, zuletzt OhneZuordnung.
 func (r Regeln) Gattungen() []string {
 	return r.namen(func(g Regel) string { return g.Gattung })

@@ -116,6 +116,19 @@ func TestFilterGrenztLinieEin(t *testing.T) {
 	}
 }
 
+// Ein Zug heißt in Vorschlägen und Listen auch so, wie er auf der Anzeige steht; der Wert bleibt der Schlüssel.
+func TestZugAnzeige(t *testing.T) {
+	v, err := LadeVerzeichnis(einstellungen.Vorgaben().Editor, vorgabeGattungen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for wert, soll := range map[string]string{"ICE 42 618": "ICE 618", "ICE 146": "", "RB6 5431": "", "16 90458": "", "ohne Nummer": ""} {
+		if a := v.zugAnzeige(wert); a != soll {
+			t.Errorf("%q: %q, erwartet %q", wert, a, soll)
+		}
+	}
+}
+
 func TestBaue(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	v, _ := LadeVerzeichnis(e, vorgabeGattungen)
