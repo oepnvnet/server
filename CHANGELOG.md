@@ -9,6 +9,11 @@ in Konfiguration, Datenformat oder API.
   mindestens drei Stunden: Fahrten, die noch unterwegs sind oder gerade ankamen, zählen vorläufig mit, bis sie endgültig
   feststehen. Der Faktenschreiber läuft dafür alle 5 statt 10 Minuten (`editor.schreibtakt`). (#41)
 
+## 0.14.12 (24.12.2026)
+
+- Fahrzeugkarte: Neue Dateien der Dienste `gleise` und `strassen` gelten nach höchstens `auskunft.karte_gleise_pruefen`
+  (1 min), ohne Neustart der Auskunft (#92).
+
 ## 0.14.11 (24.12.2026)
 
 - Dienste `gleise` und `strassen`: Ob es etwas zu tun gibt, entscheiden sie jetzt am Kopf der gespeicherten Dateien. Bisher
