@@ -104,7 +104,9 @@ func (a *Auskunft) gleisStreckenVon(p *Fahrplan) *gleisStrecken {
 	}
 	a.log.Info("Streckendatei gelesen", "datei", pfad, "strecken", len(neu.je), "von", len(d.Strecken), "osm_stand", d.OSMStand, "fahrplan", d.Fahrplan)
 	a.karte.mu.Lock()
-	a.karte.gleis = neu
+	if a.istGeltend(p) {
+		a.karte.gleis = neu
+	}
 	a.karte.mu.Unlock()
 	return neu
 }

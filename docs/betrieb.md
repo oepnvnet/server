@@ -1538,6 +1538,8 @@ Danach `http://127.0.0.1:18082/` öffnen.
   `/karte/lage` nutzt kurze Schlüssel ohne Namen (Legende in `/karte/konfig` unter
   `schluessel`); Namen liefert `/karte/namen?ids=…` beim Klick. Abschnitte nennen die Zahl der durchfahrenen Bahnhöfe
   (`u`), ihre Kennungen nicht mehr (früher `p`).
+- Fahrplanwechsel: Der neue Fahrplan lädt neben dem alten (je gut 1 GB), danach räumt `vergissFahrplan` alles weg, was den
+  alten nennt. Ein neuer Zwischenspeicher, der einen Fahrplan nennt, gehört dort und in `TestAlterFahrplanWirdFrei` hinein.
 - Tages-Speicher: Die Auskunft hält höchstens `tage_im_speicher` Tage und
   `echtzeit_max_aenderungen` Änderungen (Vorgabe 100 Mio., rund 16 Byte je Änderung);
   darüber weicht der am längsten ungenutzte Tag. Die Karte lädt nur Tage, deren

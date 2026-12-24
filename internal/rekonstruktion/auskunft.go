@@ -276,6 +276,10 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 		n := NeuesNetz(p, a.e)
 		n.gemeinde = a.gemeindeAn
 		<-indexFertig
+		var namen *stationsnamen // gleich mit, damit gleichnamige Halte nach dem Tausch nicht ohne Stadt dastehen
+		if g := a.gemeinden.Load(); g != nil {
+			namen = baueStationsnamen(p, *g, float64(a.e.BahnhofUmkreis))
+		}
 		if a.e.SpeicherZurueckgeben {
 			defer debug.FreeOSMemory() // nach dem Tausch: der alte Fahrplan ist dann frei
 		}
@@ -283,7 +287,10 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 		a.p, a.n, a.r = p, n, NeuerRouter(p, n, a.e)
 		a.tage, a.genutzt, a.fehler = map[Datum]*Zeitleiste{}, map[Datum]time.Time{}, ""
 		a.mu.Unlock()
-		a.reisen.Leere() // Antworten zum alten Fahrplan
+		if namen != nil {
+			a.stationen.Store(namen)
+		}
+		a.vergissFahrplan(p)
 		a.log.Info("Fahrplan geladen", "version", v, "fahrten", len(p.Fahrten), "halte", len(p.Halte), "aus_datei", ausDatei, "sekunden", int(time.Since(start).Seconds()))
 		if !ausDatei {
 			a.speichereFahrplan(p)
@@ -576,7 +583,7 @@ func (a *Auskunft) ParseZeit(s string) (time.Time, error) {
 
 // reiseSchluessel bezeichnet eine Reise im Zwischenspeicher: Fahrplan, Orte wie gefragt und Minute der Abfahrt.
 type reiseSchluessel struct {
-	p         *Fahrplan
+	plan      string // Fahrplan.kennung
 	von, nach string
 	minute    int64
 }
@@ -599,14 +606,14 @@ func (a *Auskunft) Reise(ctx context.Context, von, nach string, ab time.Time) (*
 	if !a.ReiseAbgeschlossen(ab) {
 		return a.berechneReise(ctx, von, nach, ab)
 	}
-	k := reiseSchluessel{p, von, nach, ab.Unix() / 60}
+	k := reiseSchluessel{p.kennung(), von, nach, ab.Unix() / 60}
 	if ant, ok := a.reisen.Hole(k); ok {
 		return ant, nil
 	}
 	ant, err := a.berechneReise(ctx, von, nach, ab.Truncate(time.Minute))
 	if err == nil {
 		b, _ := json.Marshal(ant)
-		a.reisen.Lege(k, ant, int64(len(b)))
+		a.legeFuer(p, func() { a.reisen.Lege(k, ant, int64(len(b))) })
 	}
 	return ant, err
 }

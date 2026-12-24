@@ -101,7 +101,7 @@ type fahrzeugSpeicher struct {
 }
 
 type kachelSchluessel struct {
-	p       *Fahrplan
+	plan    string // Fahrplan.kennung
 	stand   int64
 	z, x, y int
 }
@@ -175,7 +175,7 @@ func (a *Auskunft) fahrzeugStand(ctx context.Context, t time.Time) (*fahrzeugSta
 	if err != nil {
 		return nil, err
 	}
-	a.legeFahrzeugStand(x, laufend, jetzt)
+	a.legeFuer(p, func() { a.legeFahrzeugStand(x, laufend, jetzt) })
 	return x, nil
 }
 

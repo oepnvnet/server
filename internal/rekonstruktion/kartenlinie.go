@@ -33,7 +33,7 @@ type linienNetz struct {
 
 // linieSchluessel: Netze je Name und Tag im Zwischenspeicher.
 type linieSchluessel struct {
-	p    *Fahrplan
+	plan string // Fahrplan.kennung
 	tag  Datum
 	name string
 }
@@ -43,14 +43,19 @@ const linienSpeicherMB = 8
 
 var speicherLinien = zwischenspeicher.Neu("karte_linien")
 
-// linienNetze liefert die Netze der Linie name am Tag tag, das mit den meisten Fahrten zuerst. Fährt sie an dem Tag nicht,
-// gelten alle ihre Fahrten im Fahrplan.
-func (a *Auskunft) linienNetze(p *Fahrplan, tag Datum, name string) []*linienNetz {
+func (a *Auskunft) linienSpeicher() *zwischenspeicher.Speicher[linieSchluessel, []*linienNetz] {
 	a.linienEinmal.Do(func() {
 		a.linien = zwischenspeicher.NeuerSpeicher[linieSchluessel, []*linienNetz](speicherLinien, linienSpeicherMB<<20)
 	})
-	sch := linieSchluessel{p, tag, name}
-	if n, ok := a.linien.Hole(sch); ok {
+	return a.linien
+}
+
+// linienNetze liefert die Netze der Linie name am Tag tag, das mit den meisten Fahrten zuerst. Fährt sie an dem Tag nicht,
+// gelten alle ihre Fahrten im Fahrplan.
+func (a *Auskunft) linienNetze(p *Fahrplan, tag Datum, name string) []*linienNetz {
+	linien := a.linienSpeicher()
+	sch := linieSchluessel{p.kennung(), tag, name}
+	if n, ok := linien.Hole(sch); ok {
 		return n
 	}
 	n := baueLinienNetze(p, p.aktivBits(tag), name)
@@ -61,7 +66,7 @@ func (a *Auskunft) linienNetze(p *Fahrplan, tag Datum, name string) []*linienNet
 	for _, x := range n {
 		bytes += 200 + 40*int64(len(x.stationen)+len(x.paare)+len(x.enden))
 	}
-	a.linien.Lege(sch, n, bytes)
+	a.legeFuer(p, func() { linien.Lege(sch, n, bytes) })
 	return n
 }
 

@@ -67,8 +67,11 @@ func (a *Auskunft) kartenHalteVon(p *Fahrplan) *kartenHalte {
 	if h := a.halte.h; h != nil && h.p == p && h.namen == n {
 		return h
 	}
-	a.halte.h = baueKartenHalte(p, n)
-	return a.halte.h
+	h := baueKartenHalte(p, n)
+	if a.istGeltend(p) {
+		a.halte.h = h
+	}
+	return h
 }
 
 func baueKartenHalte(p *Fahrplan, namen *stationsnamen) *kartenHalte {

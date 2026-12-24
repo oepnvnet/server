@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -151,6 +152,14 @@ func (s *reiseSpeicher) hole(k string) ([]ReiseFahrt, bool) {
 }
 
 func (s *reiseSpeicher) lege(k string, f []ReiseFahrt, max int) {
+	// Die Namen von Linien und Halten liegen in den Textblöcken des Fahrplans (textLager), je 1 MB; ein einziger hielte einen
+	// ganzen Block eines alten Fahrplans fest. Darum eigene Texte
+	if b, err := json.Marshal(f); err == nil {
+		var eigene []ReiseFahrt
+		if json.Unmarshal(b, &eigene) == nil {
+			f = eigene
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.m == nil {
