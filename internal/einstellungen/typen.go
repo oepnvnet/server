@@ -184,7 +184,7 @@ type Editor struct {
 	GemeindenURL        string   `toml:"gemeinden_url"`          // Gemeindegrenzen als GeoJSON (WGS84) mit Feldern ags und gen; leer: ohne Kreis und Gemeinde
 	KreiseURL           string   `toml:"kreise_url"`             // Kreise als GeoJSON mit Feldern ags, gen und bez (nur die Namen werden gebraucht)
 	GrenzenZeitlimit    Dauer    `toml:"grenzen_zeitlimit"`      // Zeitgrenze je Abruf der Grenzen
-	GrenzenVersuche     int      `toml:"grenzen_versuche"`       // so oft versuchen, bevor der Faktenschreiber ohne Grenzen startet
+	GrenzenVersuche     int      `toml:"grenzen_versuche"`       // so oft versuchen, bevor die abgelegten Grenzen gelten
 	GrenzenPause        Dauer    `toml:"grenzen_pause"`          // Pause zwischen zwei Versuchen
 	FeiertageURL        string   `toml:"feiertage_url"`          // gesetzliche Feiertage (OpenHolidays API), {von} und {bis} als JJJJ-MM-TT; leer: ohne Tagesart
 	FerienURL           string   `toml:"ferien_url"`             // Schulferien (OpenHolidays API), {von} und {bis} als JJJJ-MM-TT

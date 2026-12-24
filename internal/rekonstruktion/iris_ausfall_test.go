@@ -83,7 +83,7 @@ func TestIRISAusfallBeiDoppelterFahrt(t *testing.T) {
 		d := int32(len(p.Fahrten) - 1)
 		z := NeueZeitleiste(testTag)
 		z.SetzeVorrang([]string{"delfi_original_rt", "iris"})
-		z.setzeDoppelte(map[int32][]int32{0: {d}})
+		z.setzeDoppelte(p, map[int32][]int32{0: {d}})
 		for k := range int32(3) {
 			irisMeldung{"iris", 7, 0, k, 0, true}.in(z, p, 0)
 		}
@@ -230,7 +230,7 @@ func TestAusfallUnterEinerKennung(t *testing.T) {
 	p.FuegeFahrt(Fahrt{ID: "doppelt", Linie: 0}, []int32{0, 1, 3}, []uint32{1, 2, 3}, z8, z8)
 	d := int32(len(p.Fahrten) - 1)
 	z := NeueZeitleiste(testTag)
-	z.setzeDoppelte(map[int32][]int32{0: {d}})
+	z.setzeDoppelte(p, map[int32][]int32{0: {d}})
 	irisMeldung{"rt", 7, 0, 1, 0, false}.in(z, p, d)
 	z.fuegeFahrtStatus(p, "rt", map[int32][]statusWechsel{0: {{uint32(zeit(p, 7, 30)), fahrtFaelltAus}}}, nil, nil)
 	if s := lageText(z, p, 0); s != "- - - ausgefallen=true" {

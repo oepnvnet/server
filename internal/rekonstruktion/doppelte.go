@@ -85,24 +85,31 @@ func (p *Fahrplan) sucheDoppelte(meter int) {
 }
 
 // Zwei Unternehmen geben denselben Bahnhof mit bis zu gut zwei Kilometern Abstand an (Fangschleuse: alter und neuer
-// Bahnhof, 2.008 m) und die Zeit eine Minute verschieden. Weiter weg liegt ein anderer Halt.
+// Bahnhof, 2.008 m) und die Zeit eine Minute verschieden. Weiter weg liegt ein anderer Halt, auch wenn er genauso heißt: „Bahnhof“
+// gibt es in vielen Orten.
 const (
 	zwischenhaltMeter = 2100
 	zwischenhaltZeit  = 60 // Sekunden
 )
 
 // zwischenhaltPasst meldet, ob zwei Fahrten mit derselben Nummer, demselben Anfang und demselben Ende an den Stellen i und j
-// ihrer Positionen denselben Halt meinen: derselbe Ort oder Name, dann ist auch die Zeit gleichgültig (Pufferzeiten stehen
-// oft nur in einem der Fahrpläne), oder ein nahes Gleis eines Zugs zur selben Zeit. Ohne die Prüfung wich ein Flügelzug
+// ihrer Positionen denselben Halt meinen: derselbe Ort oder in der Nähe derselbe Name, dann ist auch die Zeit gleichgültig
+// (Pufferzeiten stehen oft nur in einem der Fahrpläne; versatzAm rechnet sie um), oder ein nahes Gleis eines Zugs zur selben Zeit. Ohne die Prüfung wich ein Flügelzug
 // Hanau–Kassel dem anderen über Frankfurt.
 func (p *Fahrplan) zwischenhaltPasst(f int32, i, j int32, meter float64) bool {
 	h, k := p.HaltIdx[i], p.HaltIdx[j]
 	d := p.abstand(h, k)
-	if d <= meter || p.Halte[ort(p, h)].Name == p.Halte[ort(p, k)].Name {
+	if d <= meter {
+		return true
+	}
+	if d > zwischenhaltMeter {
+		return false
+	}
+	if p.Halte[ort(p, h)].Name == p.Halte[ort(p, k)].Name {
 		return true
 	}
 	klasse := Verkehrsklasse(p.Linien[p.Fahrten[f].Linie].Typ)
-	return (klasse == "zug" || klasse == "sbahn") && d <= zwischenhaltMeter &&
+	return (klasse == "zug" || klasse == "sbahn") &&
 		abs64(int64(p.An[i]-p.An[j])) <= zwischenhaltZeit && abs64(int64(p.Ab[i]-p.Ab[j])) <= zwischenhaltZeit
 }
 
@@ -172,6 +179,23 @@ func (p *Fahrplan) ohneDoppelte(aktiv []int32) ([]int32, map[int32][]int32) {
 		slices.Sort(l)
 	}
 	return rest, zu
+}
+
+// halteVersatz ist je Halt, um wie viele Sekunden Ankunft und Abfahrt einer Fahrt nach dem Soll einer anderen liegen.
+type halteVersatz [][2]int32
+
+// versatzVon vergleicht die Sollzeiten zweier Fahrten mit gleich vielen Halten; nil: überall gleich.
+func (p *Fahrplan) versatzVon(g, f int32) halteVersatz {
+	a, e := p.Positionen(g)
+	b, _ := p.Positionen(f)
+	if a == b || slices.Equal(p.An[a:e], p.An[b:b+e-a]) && slices.Equal(p.Ab[a:e], p.Ab[b:b+e-a]) {
+		return nil
+	}
+	v := make(halteVersatz, e-a)
+	for i := range v {
+		v[i] = [2]int32{p.An[a+int32(i)] - p.An[b+int32(i)], p.Ab[a+int32(i)] - p.Ab[b+int32(i)]}
+	}
+	return v
 }
 
 // doppelteAm liefert je Fahrt des Betriebstags d die doppelten Fahrten, die Aktiv ihretwegen weglässt.

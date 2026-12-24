@@ -87,7 +87,14 @@ func neuerZufallsfall(p *Fahrplan, r *rand.Rand) *zufallsFall {
 		z.bekannt = append(z.bekannt, r.IntN(4) > 0)
 	}
 	p.FuegeFahrt(Fahrt{ID: "F" + z.nummer, Linie: 0, Nummer: z.nummer}, halte, seq, an, ab)
-	p.FuegeFahrt(Fahrt{ID: "D" + z.nummer, Linie: 1, Nummer: z.nummer}, halte, seq, an, ab)
+	anD, abD := slices.Clone(an), slices.Clone(ab)
+	if r.IntN(2) == 0 { // das andere Unternehmen nennt an Zwischenhalten andere Zeiten
+		for i := 1; i < int(z.n)-1; i++ {
+			anders := (r.Int32N(9) - 4) * 60
+			anD[i], abD[i] = anD[i]+anders, abD[i]+anders
+		}
+	}
+	p.FuegeFahrt(Fahrt{ID: "D" + z.nummer, Linie: 1, Nummer: z.nummer}, halte, seq, anD, abD)
 	basis := testTag.Basis(p.Zone)
 	for i := range z.n {
 		if !z.bekannt[i] {
@@ -240,7 +247,7 @@ func (z *zufallsFall) lade(zl *Zeitleiste, ms []zufallsMeldung) {
 func (z *zufallsFall) leer() *Zeitleiste {
 	zl := NeueZeitleiste(testTag)
 	zl.SetzeVorrang([]string{zfDelfi, zfVBB, zfIRIS})
-	zl.setzeDoppelte(map[int32][]int32{z.f: {z.d}})
+	zl.setzeDoppelte(z.p, map[int32][]int32{z.f: {z.d}})
 	return zl
 }
 
@@ -533,7 +540,7 @@ func TestEigenschaftenLadenEcht(t *testing.T) {
 	}
 	slices.SortStableFunc(alle, func(a, b sendung) int { return cmp.Compare(a.m.t, b.m.t) })
 	schritte := NeueZeitleiste(testTag)
-	schritte.setzeDoppelte(doppelt)
+	schritte.setzeDoppelte(p, doppelt)
 	for i, s := range alle {
 		sende(s.x, s.m)
 		if i+1 == len(alle) || alle[i+1].m.t != s.m.t && r.IntN(2) == 0 {
@@ -547,7 +554,7 @@ func TestEigenschaftenLadenEcht(t *testing.T) {
 		}
 	}
 	ganz := NeueZeitleiste(testTag)
-	ganz.setzeDoppelte(doppelt)
+	ganz.setzeDoppelte(p, doppelt)
 	lade(ganz)
 	ersatz, fremd := 0, 0 // fremd: Meldungen der zusätzlichen Fahrten, die der Fahrplan nicht kennt
 	for _, s := range alle {

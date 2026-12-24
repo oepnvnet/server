@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
@@ -36,5 +37,32 @@ func TestGrenzenAusDerAblage(t *testing.T) {
 	}
 	if _, fehlt := ladeGebiete(context.Background(), e, "", t.TempDir(), log); !slices.Equal(fehlt, []string{"Landesgrenzen", "Gemeinden"}) {
 		t.Fatalf("fehlt: %v", fehlt)
+	}
+}
+
+// Niemand schreibt Fakten ohne Grenzen, auch nicht der letzte Lauf des Neuaufbaus, der ohne editor.bis_tag startet (zweite
+// Prüfung vom 24.12.2026, Rest von Befund 17): Er wartet, bis sie da sind. Mit editor.bis_tag endet er mit einem Fehler.
+func TestWarteAufGebiete(t *testing.T) {
+	var abrufe atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if abrufe.Add(1) < 3 {
+			http.Error(w, "weg", http.StatusBadGateway)
+			return
+		}
+		w.Write([]byte(`{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"GEN":"Testdorf","AGS":"01234567"},
+			"geometry":{"type":"Polygon","coordinates":[[[9,50],[11,50],[11,52],[9,52],[9,50]]]}}]}`))
+	}))
+	defer srv.Close()
+	e := einstellungen.Vorgaben().Editor
+	e.GrenzenURL, e.GemeindenURL, e.KreiseURL, e.GrenzenVersuche, e.GrenzenPause = "", srv.URL, "", 1, 0
+	log := slog.New(slog.DiscardHandler)
+	e.BisTag = "2026-12-01"
+	if _, err := warteAufGebiete(context.Background(), e, "", "", log); err == nil {
+		t.Fatal("Neuaufbau ohne Grenzen: Fehler erwartet")
+	}
+	e.BisTag = ""
+	g, err := warteAufGebiete(context.Background(), e, "", "", log)
+	if err != nil || g.Bestimme(51, 10).Gemeinde != "Testdorf" || abrufe.Load() != 3 {
+		t.Fatalf("nach %d Abrufen: %+v %v", abrufe.Load(), g.Bestimme(51, 10), err)
 	}
 }

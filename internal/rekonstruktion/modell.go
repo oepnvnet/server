@@ -348,6 +348,19 @@ func (p *Fahrplan) deckt(d Datum) error {
 	return nil
 }
 
+// giltErstAb liefert den ersten Tag nach d, an dem der Fahrplan eine Fahrt hat, wenn er an d keine hat.
+func (p *Fahrplan) giltErstAb(d Datum) (Datum, bool) {
+	if p.deckt(d) == nil {
+		return 0, false
+	}
+	for ab := d + 1; ab <= d+60; ab++ {
+		if p.deckt(ab) == nil {
+			return ab, true
+		}
+	}
+	return 0, false
+}
+
 // Indexe baut die Nachschlagetabellen nach dem Laden.
 func (p *Fahrplan) Indexe(fahrtHashes []uint64) {
 	p.fahrtHash, p.nachHash = fahrtHashes, sortiereNachHash(fahrtHashes)
