@@ -32,10 +32,12 @@ type TafelZeile struct {
 	LinieSeite  string     `json:"linie_seite"` // Name für /linie/<Name> und /karte/linie
 	Zug         string     `json:"zug"`         // wie auf der Anzeige: „ICE 556“, im Nahverkehr die Linie
 	Verkehr     string     `json:"verkehr"`
-	Richtung    string     `json:"richtung"`  // Ziel bei Abfahrten, Herkunft bei Ankünften
-	ZielName    string     `json:"ziel_name"` // richtung ausgeschrieben: „Mönchengladbach Hbf/Europaplatz“ statt „MG Hbf /Europaplatz“
-	Ueber       []string   `json:"ueber"`     // die nächsten (Abfahrt) bzw. vorigen (Ankunft) Halte
-	Steig       string     `json:"steig"`     // Name des Halts im Fahrplan
+	Richtung    string     `json:"richtung"`             // Ziel bei Abfahrten, Herkunft bei Ankünften
+	ZielName    string     `json:"ziel_name"`            // richtung ausgeschrieben: „Mönchengladbach Hbf/Europaplatz“ statt „MG Hbf /Europaplatz“
+	EndetIn     string     `json:"endet_in,omitempty"`   // Abfahrt: die Fahrt endet vor dem Ziel, hier ihr letzter Halt
+	BeginntIn   string     `json:"beginnt_in,omitempty"` // Ankunft: die Fahrt beginnt nach ihrer Herkunft, hier ihr erster Halt
+	Ueber       []string   `json:"ueber"`                // die nächsten (Abfahrt) bzw. vorigen (Ankunft) Halte
+	Steig       string     `json:"steig"`                // Name des Halts im Fahrplan
 	Gleis       string     `json:"gleis,omitempty"`
 	GleisIst    string     `json:"gleis_ist,omitempty"` // abweichendes Gleis laut IRIS
 	Status      string     `json:"status"`              // planmäßig, ausgefallen, halt_entfaellt, ohne_echtzeit
@@ -261,6 +263,28 @@ func ohneDoppelte(z []TafelZeile) []TafelZeile {
 	return aus
 }
 
+// faehrtVonBis liefert den ersten und den letzten Halt des Stücks, das die Fahrt um Halt i herum durchfährt: Es beginnt, wo
+// sie zuletzt abfährt, ohne angekommen zu sein, und endet, wo sie ankommt und nicht weiterfährt. Fallen Halte am Rand ganz
+// aus, zählt der nächste bediente. Ausgefallene Fahrten und Halte, die sie auslässt, behalten ihren ganzen Weg.
+func (l *Lage) faehrtVonBis(i int) (von, bis int) {
+	n := len(l.Bedient)
+	if l.Ausgefallen || !l.Bedient[i] {
+		return 0, n - 1
+	}
+	von, bis = i, i
+	for k := i + 1; k < n && !l.AbAus[bis]; k++ {
+		if l.Bedient[k] && !l.AnAus[k] {
+			bis = k
+		}
+	}
+	for k := i - 1; k >= 0 && !l.AnAus[von]; k-- {
+		if l.Bedient[k] && !l.AbAus[k] {
+			von = k
+		}
+	}
+	return von, bis
+}
+
 // tafelZeile baut die Zeile einer Fahrt am Halt pos.
 func (a *Auskunft) tafelZeile(p *Fahrplan, f int32, pos int, soll int64, art string, l *Lage) TafelZeile {
 	s, e := p.Positionen(f)
@@ -276,7 +300,14 @@ func (a *Auskunft) tafelZeile(p *Fahrplan, f int32, pos int, soll int64, art str
 	if art == "an" {
 		schritt = -1
 	}
-	for i := pos + schritt; i >= 0 && i < int(e-s) && len(z.Ueber) < a.e.TafelUeber; i += schritt {
+	von, bis := l.faehrtVonBis(pos)
+	if teil := p.HaltIdx[s+int32(bis)]; art == "ab" && bis > pos && ort(p, teil) != ort(p, ende) {
+		z.EndetIn = a.zielName(p, teil)
+	}
+	if teil := p.HaltIdx[s+int32(von)]; art == "an" && von < pos && ort(p, teil) != ort(p, ende) {
+		z.BeginntIn = a.zielName(p, teil)
+	}
+	for i := pos + schritt; i >= von && i <= bis && len(z.Ueber) < a.e.TafelUeber; i += schritt {
 		if h := p.HaltIdx[s+int32(i)]; l.Bedient[i] && h != ende {
 			if n := p.Halte[ort(p, h)].Name; n != z.Richtung && (len(z.Ueber) == 0 || z.Ueber[len(z.Ueber)-1] != n) {
 				z.Ueber = append(z.Ueber, n)

@@ -118,3 +118,43 @@ func TestTafelZeitraum(t *testing.T) {
 		t.Fatalf("%d Zeilen, gekürzt %v", len(erste), gekuerzt)
 	}
 }
+
+// Fällt das Ende einer Fahrt aus, nennt die Abfahrt ihren letzten Halt; fällt der Anfang aus, die Ankunft ihren ersten.
+// Eine Fahrt auf ganzem Weg nennt nichts.
+func TestTafelNenntTeilweg(t *testing.T) {
+	zeile := func(ausgelassen int, ort, art string) TafelZeile {
+		a := fahrzeugAuskunft(t, "", 12, 0)
+		z, err := a.tag(context.Background(), a.p, testTag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hst := make([]uint8, 3) // F1: Anfang, Bahnhof, Christusplatz
+		if ausgelassen >= 0 {
+			hst[ausgelassen] = 1
+		}
+		um := uint32(zeit(a.p, 7, 0))
+		z.Fuege(a.p, "rt", 0, []uint32{1, 2, 3}, []uint32{um, um, um}, []int64{zeit(a.p, 8, 0), zeit(a.p, 8, 10), zeit(a.p, 8, 30)}, []int64{zeit(a.p, 8, 0), zeit(a.p, 8, 10), zeit(a.p, 8, 30)}, hst, make([]uint8, 3))
+		tafel, err := a.Bahntafel(context.Background(), ort, time.Unix(zeit(a.p, 8, 0), 0), time.Unix(zeit(a.p, 9, 0), 0), art, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range tafel.Zeilen {
+			if x.Linie == "RE1" {
+				return x
+			}
+		}
+		t.Fatalf("RE1 fehlt: %+v", tafel.Zeilen)
+		return TafelZeile{}
+	}
+	if x := zeile(2, "Anfang", "ab"); x.Status != "planmäßig" || x.EndetIn != "Bahnhof" || x.BeginntIn != "" || x.Richtung != "Christusplatz" {
+		t.Errorf("Ziel fällt aus: %+v", x)
+	}
+	if x := zeile(0, "Christusplatz", "an"); x.Status != "planmäßig" || x.BeginntIn != "Bahnhof" || x.EndetIn != "" || x.Richtung != "Anfang" {
+		t.Errorf("Anfang fällt aus: %+v", x)
+	}
+	for _, x := range []TafelZeile{zeile(-1, "Anfang", "ab"), zeile(-1, "Christusplatz", "an"), zeile(1, "Anfang", "ab")} {
+		if x.EndetIn != "" || x.BeginntIn != "" {
+			t.Errorf("ganzer Weg: %+v", x)
+		}
+	}
+}

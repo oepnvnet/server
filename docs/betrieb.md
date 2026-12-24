@@ -1152,7 +1152,9 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
   `zeit + auskunft.tafel_fenster`; Züge, deren Ist-Zeit länger als `auskunft.tafel_nachlauf` vor `zeit` liegt,
   fallen weg; `auskunft.tafel_zeilen` mit Soll ab `zeit` (Verspätete von davor stehen zusätzlich da, die letzte Minute ist
   vollständig, `gekuerzt` sagt, ob noch welche folgen). Mit `bis=JJJJ-MM-TT HH:MM` stattdessen alle Fahrten mit Soll ab
-  `zeit` und vor `bis`, höchstens `auskunft.tafel_fenster` lang. Ohne `zeit`: jetzt mit Prognose; vergangene Zeiten zeigen Ist
+  `zeit` und vor `bis`, höchstens `auskunft.tafel_fenster` lang. Fährt ein Zug nur einen Teil seines Wegs, nennt
+  `endet_in` bei Abfahrten seinen letzten und `beginnt_in` bei Ankünften seinen ersten Halt; `richtung` und `ziel_name`
+  bleiben beim Plan. Ohne `zeit`: jetzt mit Prognose; vergangene Zeiten zeigen Ist
   (`wissen=stand`: den Stand zur gewählten Zeit).
 - Gleise aus `iris_plan` und `iris_aenderung` über Zugnummer und Soll-Minute (Ankunft und Abfahrt getrennt);
   an Halten ohne IRIS bleibt die Spalte leer. Doppelte Züge (gleiche Minute, Linie, Richtung) erscheinen einmal.
