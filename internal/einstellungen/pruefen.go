@@ -423,9 +423,6 @@ func (e Einstellungen) Pruefe() error {
 	p.adresse("auskunft.adresse", a.Adresse)
 	p.zahl("auskunft.iris_gattungen_tage", int64(a.IRISGattungenTage), 1, 60)
 	if a.IRISEchtzeit != "" {
-		if len(a.IRISEchtzeitKategorien) == 0 {
-			p.melde("auskunft.iris_echtzeit_kategorien ist leer. IRIS-Gattungen eintragen, etwa [\"ICE\", \"IC\"], oder auskunft.iris_echtzeit leer lassen.")
-		}
 		for _, k := range a.IRISEchtzeitKlassen {
 			p.eins("auskunft.iris_echtzeit_klassen", k, "zug", "sbahn", "stadtbahn", "bus", "faehre", "sonst")
 		}

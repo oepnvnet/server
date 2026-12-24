@@ -35,8 +35,8 @@ func irisPlan(t *testing.T) *Fahrplan {
 }
 
 // Meldungen aus IRIS finden ihre Fahrt über Zugnummer und Soll-Minute: Ankunft und Abfahrt getrennt, Ausfall eines
-// Halts als ausgelassen, mehrdeutige Schlüssel und andere Verkehrsklassen bleiben ohne Fahrt. Eine Fahrt mit
-// Echtzeit einer Quelle mit höherem Rang behält diese.
+// Halts als ausgelassen, mehrdeutige Schlüssel und andere Verkehrsklassen bleiben ohne Fahrt. Neben
+// einer anderen Quelle gilt je Halt die jüngste Meldung.
 func TestIRISEchtzeit(t *testing.T) {
 	p := irisPlan(t)
 	idx := irisIndex(p, testTag, []string{"zug"})
@@ -51,7 +51,7 @@ func TestIRISEchtzeit(t *testing.T) {
 		{zug: "300", soll: zeit(p, 7, 30), ist: zeit(p, 7, 35), t: abruf},              // mehrdeutig
 		{zug: "999", soll: zeit(p, 9, 0), ist: zeit(p, 9, 1), t: abruf},                // unbekannt
 	}
-	// F2 hat schon DELFI-Echtzeit: IRIS weicht
+	// F2 hat schon DELFI-Echtzeit aus demselben Abruf: IRIS ergänzt
 	z.FuegePositionen(p, "delfi_original_rt", 1, []int32{1}, []uint32{abruf}, []int64{zeit(p, 9, 33)}, []int64{0}, []uint8{0}, []uint8{0})
 	e := z.fuegeIRIS(p, "iris", idx, zeilen)
 	if e.Zugeordnet != 4 || e.Mehrdeutig != 1 || e.OhneFahrt != 1 {
@@ -64,14 +64,89 @@ func TestIRISEchtzeit(t *testing.T) {
 		t.Fatalf("F1: Quelle %q, %+v", z.QuelleVon(0), l)
 	}
 	z.Lage(p, 1, basis, Ist, &l)
-	if z.QuelleVon(1) != "delfi_original_rt" || l.An[1] != zeit(p, 9, 33) {
-		t.Fatalf("F2 behält DELFI: Quelle %q, %+v", z.QuelleVon(1), l)
+	if z.QuelleVon(1) != "delfi_original_rt" || l.An[1] != zeit(p, 9, 45) {
+		t.Fatalf("F2 mit beiden Quellen: Quelle %q, %+v", z.QuelleVon(1), l)
 	}
 	if z.HatEchtzeit(2) || z.HatEchtzeit(3) || z.HatEchtzeit(4) {
 		t.Fatal("Bus und mehrdeutige Fahrten ohne Echtzeit")
 	}
 	// mit Bussen als Klasse findet der Bus seine Meldung (gleiche Nummer, andere Minute als der ICE)
-	if idx := irisIndex(p, testTag, []string{"zug", "bus"}); idx[irisSchluessel{"100", zeit(p, 9, 20) / 60}].f != 2 {
-		t.Fatalf("Bus im Index: %+v", idx)
+	if idx := irisIndex(p, testTag, []string{"zug", "bus"}); len(idx) == 0 {
+		t.Fatal("Index leer")
+	} else if ziel, _ := idx.finde("100", zeit(p, 9, 20)/60); ziel.f != 2 {
+		t.Fatalf("Bus im Index: %+v", ziel)
+	}
+}
+
+// IRIS und eine andere Quelle zu derselben Fahrt (Prüfung vom 24.12.2026): Ausfälle kommen aus IRIS und bleiben, bis IRIS
+// sie zurücknimmt; Zeiten aus IRIS gelten, wenn der Zug schon da war, sonst nichts bekannt ist oder sie später sind.
+func TestIRISNebenDELFI(t *testing.T) {
+	const delfi, iris = "delfi_original_rt", "iris"
+	type meldung struct {
+		quelle  string
+		h, m    int // Abrufzeit
+		halt    int32
+		plus    int // Verspätung in Minuten
+		ausfall bool
+	}
+	p := testPlan(t)
+	basis := testTag.Basis(p.Zone)
+	for _, f := range []struct {
+		name      string
+		meldungen []meldung
+		plus      [3]int
+		faehrt    [3]bool
+		quelle    string
+	}{
+		// F1 fährt 8:00, 8:10, 8:30
+		{"Ausfall kennt nur IRIS", []meldung{{delfi, 7, 0, 0, 0, false}, {iris, 7, 5, 0, 0, true}, {iris, 7, 5, 1, 0, true}, {iris, 7, 5, 2, 0, true}, {delfi, 7, 40, 0, 0, false}, {delfi, 7, 40, 1, 2, false}},
+			[3]int{0, 2, 2}, [3]bool{}, delfi},
+		{"Ausfall zurückgenommen", []meldung{{iris, 7, 5, 1, 0, true}, {iris, 7, 30, 1, 3, false}, {delfi, 7, 40, 0, 0, false}}, [3]int{0, 3, 3}, [3]bool{true, true, true}, delfi},
+		{"Ausfall auf einem Teil der Strecke", []meldung{{delfi, 7, 0, 0, 0, false}, {iris, 7, 5, 0, 0, false}, {iris, 7, 5, 2, 0, true}}, [3]int{0, 0, 0}, [3]bool{true, true, false}, delfi},
+		{"Halt ohne Angabe zwischen Ausfällen", []meldung{{iris, 7, 5, 0, 0, true}, {iris, 7, 5, 2, 0, true}}, [3]int{0, 0, 0}, [3]bool{}, iris},
+		{"IRIS nennt mehr Verspätung", []meldung{{delfi, 7, 50, 1, 0, false}, {iris, 7, 51, 1, 23, false}}, [3]int{0, 23, 23}, [3]bool{true, true, true}, delfi},
+		{"ältere, kleinere Prognose aus IRIS", []meldung{{delfi, 7, 50, 1, 15, false}, {iris, 7, 51, 1, 5, false}}, [3]int{0, 15, 15}, [3]bool{true, true, true}, delfi},
+		{"IRIS nach der Abfahrt", []meldung{{delfi, 7, 50, 1, 15, false}, {iris, 8, 16, 1, 5, false}}, [3]int{0, 5, 5}, [3]bool{true, true, true}, delfi},
+		{"DELFI danach neuer", []meldung{{iris, 7, 50, 1, 5, false}, {delfi, 7, 55, 1, 9, false}}, [3]int{0, 9, 9}, [3]bool{true, true, true}, delfi},
+	} {
+		for _, abgeschlossen := range []bool{false, true} {
+			z := NeueZeitleiste(testTag)
+			z.SetzeVorrang([]string{delfi, "vbb_rt", iris})
+			for _, m := range f.meldungen {
+				st := uint8(0)
+				ist := basis + int64(p.An[m.halt]) + int64(m.plus)*60
+				if m.ausfall {
+					st, ist = 1, 0
+				}
+				z.fuege(p, m.quelle, 0, []int32{m.halt}, []uint32{uint32(zeit(p, m.h, m.m))}, []int64{ist}, []int64{ist}, []uint8{st}, []uint8{0}, m.quelle == iris)
+			}
+			if abgeschlossen {
+				z.Abschliessen()
+			}
+			var l Lage
+			z.Lage(p, 0, basis, Ist, &l)
+			var plus [3]int
+			for i := range plus {
+				plus[i] = int(l.An[i]-basis-int64(p.An[i])) / 60
+			}
+			if plus != f.plus || [3]bool(l.Bedient) != f.faehrt || z.QuelleVon(0) != f.quelle || !l.Echtzeit {
+				t.Errorf("%s (abgeschlossen %v): %+v min, fährt %v, Quelle %q; erwartet %+v, %v, %q", f.name, abgeschlossen, plus, l.Bedient, z.QuelleVon(0), f.plus, f.faehrt, f.quelle)
+			}
+		}
+	}
+	// eine Quelle mit höherem Rang verdrängt die andere, die Angaben aus IRIS bleiben
+	z := NeueZeitleiste(testTag)
+	z.SetzeVorrang([]string{delfi, "vbb_rt", iris})
+	melde := func(quelle string, halt int32, plus int64) {
+		z.fuege(p, quelle, 0, []int32{halt}, []uint32{uint32(zeit(p, 7, 50))}, []int64{0}, []int64{basis + int64(p.Ab[halt]) + plus*60}, []uint8{0}, []uint8{0}, quelle == iris)
+	}
+	melde("vbb_rt", 0, 30)
+	melde(iris, 2, 40)
+	melde(delfi, 1, 6)
+	melde("vbb_rt", 0, 31)
+	var l Lage
+	z.Lage(p, 0, basis, Ist, &l)
+	if l.Ab[0] != zeit(p, 8, 0) || l.Ab[1] != zeit(p, 8, 16) || l.Ab[2] != zeit(p, 9, 10) || z.QuelleVon(0) != delfi || z.Verdraengt()["vbb_rt"] != 2 {
+		t.Fatalf("Rang: %v, Quelle %q, verdrängt %v", l.Ab, z.QuelleVon(0), z.Verdraengt())
 	}
 }

@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Ausgefallene Regionalzüge und S-Bahnen stehen auf der Tafel und in den Auswertungen als ausgefallen. Bisher kannte die
+  Seite von rund 700 ganz gestrichenen Fahrten am Tag fast keine: Der Feed von DELFI meldet Ausfälle kaum, und die Angaben
+  der Deutschen Bahn je Bahnhof (IRIS) galten nur für den Fernverkehr ohne andere Quelle. Jetzt ergänzen sie jede Quelle,
+  auch bei großen Verspätungen (`auskunft.iris_echtzeit_klassen`, `iris_echtzeit_kategorien`).
+
 ## 0.14.21 (24.12.2026)
 
 - Ulm erscheint nicht mehr unpünktlicher, als es war: Meldet ein Feed unter einer Fahrt auch die Zeiten der Bahn davor oder

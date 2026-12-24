@@ -27,7 +27,7 @@ func TestEchtzeitplanAusEinstellungen(t *testing.T) {
 	if !slices.Equal(p.Namen(), e.EchtzeitVorrang) || p.Quellen[0].Direkt || !p.Quellen[3].Direkt || p.Quellen[1].Halte != "delfi_original_gtfs" || p.Quellen[1].Strom != "vbb.de" {
 		t.Fatalf("Plan: %+v", p.Quellen)
 	}
-	if q := p.Quellen[4]; !q.IRIS || q.Direkt || len(q.Kategorien) == 0 || q.Klassen[0] != "zug" {
+	if q := p.Quellen[4]; !q.IRIS || q.Direkt || len(q.Kategorien) != 0 || !slices.Equal(q.Klassen, []string{"zug", "sbahn"}) {
 		t.Fatalf("IRIS: %+v", q)
 	}
 	e.FahrplanQuelle = "delfi_original_gtfs"

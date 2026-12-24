@@ -98,9 +98,9 @@ doppelte_fahrten_meter = 500                # dieselbe Fahrt unter zwei Unterneh
 sollzeiten_anteil = 80                      # Prozent der Halte, die in der Ersatzfahrt gefunden werden müssen; Lücken werden aufgefüllt (1 bis 100)
 # Echtzeitquellen (format = "gtfs-rt") in Rangfolge: je Fahrt gilt die erste Quelle mit Daten, ohne Mischen.
 echtzeit_vorrang = ["delfi_original_rt", "vbb_rt", "vbn_rt", "gtfsde_rt", "iris"]
-iris_echtzeit = "iris"                      # Quelle in echtzeit_vorrang, die als IRIS gilt: Ist-Zeiten der DB über Zugnummer und Soll-Minute für Fahrten ohne GTFS-RT; leer: aus
-iris_echtzeit_kategorien = ["ICE", "IC", "EC", "ECE", "ICD", "RJ", "RJX", "NJ", "EN", "FLX", "TGV", "EST", "THA", "IR", "WB"] # IRIS-Gattungen, deren Ist-Zeiten zählen
-iris_echtzeit_klassen = ["zug"]             # Verkehrsklassen der Fahrten, die Ist-Zeiten aus IRIS bekommen können
+iris_echtzeit = "iris"                      # Quelle in echtzeit_vorrang, die als IRIS gilt: Zeiten und Ausfälle der DB je Bahnhof, über Zugnummer und Soll-Minute; ergänzt jede andere Quelle; leer: aus
+iris_echtzeit_kategorien = []               # nur diese IRIS-Gattungen, etwa ["ICE", "IC"]; leer: alle
+iris_echtzeit_klassen = ["zug", "sbahn"]    # Verkehrsklassen der Fahrten, die Ist-Zeiten aus IRIS bekommen können
 # Zuordnung fremder Echtzeit zum Fahrplan der Auskunft: "Echtzeitquelle|Halte-Quelle|Fahrt-Quelle|Strom".
 # Ist die Fahrt-Quelle der Fahrplan der Auskunft, passt die Echtzeit direkt über die Trip-ID. Sonst werden
 # Halte über gleiche ID oder Name und Umkreis, Fahrten über Soll-Zeiten (aus der Fahrt-Quelle) oder
