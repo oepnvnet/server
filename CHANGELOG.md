@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Seite „Zusammenhänge“ unter `/zusammenhaenge` mit Titel und Beschreibung; die Sitemap nennt sie, sobald es eine Aussage gibt.
+
 ## 0.15.7 (24.12.2026)
 
 - Ausfälle, die der DELFI-Feed nur für die ganze Fahrt nennt, erscheinen jetzt: rund 5.000 Fahrten am Tag, vor allem Straßenbahnen

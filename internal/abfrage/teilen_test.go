@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,7 @@ func teilDienst(t *testing.T, e einstellungen.Editor) (*Dienst, *sqlLeser) {
 		zeilen [][]any
 	}{
 		{"HAVING argMax(abgeschlossen", nil}, // Stand der abgeschlossenen Tage (Zwischenspeicher): keine
+		{"FROM zusammenhang_aussage", nil},   // Zusammenhänge: noch keine
 		{"argMax(name", [][]any{{"Hamburg", "Hamburg Hbf", float32(53.55), float32(10.0)}, {"Köln", "Köln Hbf", float32(50.94), float32(6.96)}, {"München", "München Hbf", float32(48.14), float32(11.56)}}},
 		{"GROUP BY g ORDER BY anz_halte DESC", [][]any{
 			{"Hamburg", f64(96.5), f64(0.9), f64(0.5), uint64(90000), uint64(85000)},
@@ -224,6 +226,17 @@ func TestTeilenSeiteUndBild(t *testing.T) {
 		if !strings.Contains(string(b), "<loc>https://fahrtenschreiber.test"+loc+"</loc>") {
 			t.Fatalf("sitemap.xml ohne %s: %s", loc, b)
 		}
+	}
+	// Die Seite Zusammenhänge erst, wenn sie etwas zu sagen hat
+	if strings.Contains(string(b), "/zusammenhaenge") {
+		t.Fatalf("sitemap.xml mit /zusammenhaenge ohne Aussage: %s", b)
+	}
+	l.regeln = slices.Insert(l.regeln, 0, struct {
+		teil   string
+		zeilen [][]any
+	}{"FROM zusammenhang_aussage", [][]any{{`{"aussagen":[{"frage":"regen","art":"bus"}]}`}}})
+	if _, b = hole("/sitemap.xml"); !strings.Contains(string(b), "<loc>https://fahrtenschreiber.test/zusammenhaenge</loc>") {
+		t.Fatalf("sitemap.xml ohne /zusammenhaenge: %s", b)
 	}
 	if r, b = hole("/vorschau.png"); r.StatusCode != 200 || len(b) < 1000 {
 		t.Fatalf("Vorschau der Startseite: %d, %d Byte", r.StatusCode, len(b))
