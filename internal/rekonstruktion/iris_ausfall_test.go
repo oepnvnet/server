@@ -129,7 +129,7 @@ func TestIRISZugEndetVorzeitig(t *testing.T) {
 	idx := irisIndex(p, testTag, []string{Verkehrsklasse(p.Linien[p.Fahrten[0].Linie].Typ)})
 	b, c := basis+int64(uhr(8, 10)), basis+int64(uhr(8, 30))
 	z.fuegeIRIS(p, "iris", idx, []irisZeile{{zug: "101", soll: b, t: uint32(zeit(p, 7, 0)), abfahrt: true, ausfall: true}, {zug: "101", soll: c, t: uint32(zeit(p, 7, 0)), ausfall: true}})
-	z.fuegeIRISGeplant("iris", idx, []irisGeplantZeile{{zug: "101", an: b, ab: b, anGilt: true}})
+	z.fuegeIRISGeplant("iris", idx, []irisGeplantZeile{{zug: "101", an: b, ab: b}, {zug: "101", an: c}})
 	var l Lage
 	z.Lage(p, 0, basis, Ist, &l)
 	if l.Ausgefallen || !l.Bedient[1] || l.AnAus[1] || !l.AbAus[1] || l.Bedient[2] || l.EndetNach(0) != 1 {
@@ -209,5 +209,58 @@ func TestAbschliessenBehaeltWiederholungAusIRIS(t *testing.T) {
 	z.Abschliessen()
 	if zu := lageText(z, p, 0); offen != "+0 +5 +5 ausgefallen=false" || zu != offen {
 		t.Fatalf("offen %s, abgeschlossen %s", offen, zu)
+	}
+}
+
+// Die Verspätung eines ausgelassenen Halts gilt danach nicht weiter (zweite Prüfung vom 24.12.2026, Befund 21).
+func TestAusgelassenerHaltGibtNichtsWeiter(t *testing.T) {
+	p := testPlan(t)
+	z := NeueZeitleiste(testTag)
+	irisMeldung{"rt", 7, 0, 1, 60, false}.in(z, p, 0)
+	irisMeldung{"rt", 7, 10, 1, 0, true}.in(z, p, 0)
+	if s := lageText(z, p, 0); s != "+0 - +0 ausgefallen=false" {
+		t.Error(s)
+	}
+}
+
+// Fällt der Zug unter einer seiner beiden Kennungen aus, fällt er aus, auch wenn die andere vorher pünktlich hieß (Befund 22).
+func TestAusfallUnterEinerKennung(t *testing.T) {
+	p := testPlan(t)
+	z8 := []int32{uhr(8, 0), uhr(8, 10), uhr(8, 30)}
+	p.FuegeFahrt(Fahrt{ID: "doppelt", Linie: 0}, []int32{0, 1, 3}, []uint32{1, 2, 3}, z8, z8)
+	d := int32(len(p.Fahrten) - 1)
+	z := NeueZeitleiste(testTag)
+	z.setzeDoppelte(map[int32][]int32{0: {d}})
+	irisMeldung{"rt", 7, 0, 1, 0, false}.in(z, p, d)
+	z.fuegeFahrtStatus(p, "rt", map[int32][]statusWechsel{0: {{uint32(zeit(p, 7, 30)), fahrtFaelltAus}}}, nil, nil)
+	if s := lageText(z, p, 0); s != "- - - ausgefallen=true" {
+		t.Error(s)
+	}
+	irisMeldung{"rt", 7, 40, 1, 3, false}.in(z, p, d) // danach meldet die andere ihn wieder fahrend
+	if s := lageText(z, p, 0); s != "+0 +3 +3 ausgefallen=false" {
+		t.Error(s)
+	}
+}
+
+// Nimmt IRIS nur den Ausfall der Ankunft zurück, ohne Zeit, bleibt die Abfahrt gestrichen (Befund 25). Und eine gestrichene
+// Abfahrt ist keine Warnung für die Ankunft, die zählt (Befund 26).
+func TestIRISSeitenGetrennt(t *testing.T) {
+	p := testPlan(t)
+	p.Fahrten[0].Nummer = "101"
+	idx := irisIndex(p, testTag, []string{Verkehrsklasse(p.Linien[p.Fahrten[0].Linie].Typ)})
+	b := testTag.Basis(p.Zone) + int64(uhr(8, 10))
+	um := func(m int) uint32 { return uint32(zeit(p, 7, m)) }
+	z := NeueZeitleiste(testTag)
+	z.fuegeIRIS(p, "iris", idx, []irisZeile{{zug: "101", soll: b, t: um(0), ausfall: true}, {zug: "101", soll: b, t: um(0), abfahrt: true, ausfall: true}, {zug: "101", soll: b, t: um(5)}})
+	var l Lage
+	if z.Lage(p, 0, testTag.Basis(p.Zone), Ist, &l); l.AnAus[1] || !l.AbAus[1] || !l.Bedient[1] {
+		t.Errorf("Rücknahme der Ankunft: %+v", l)
+	}
+	z = NeueZeitleiste(testTag)
+	z.fuegeIRIS(p, "iris", idx, []irisZeile{{zug: "101", soll: b, t: um(0), abfahrt: true, ausfall: true}})
+	z.fuegeIRISGeplant("iris", idx, []irisGeplantZeile{{"101", b, b}})
+	z.Lage(p, 0, testTag.Basis(p.Zone), Ist, &l)
+	if t0, ok := l.ErsteAbweichung(1, 60); ok || l.AnAus[1] {
+		t.Errorf("Warnung für eine Ankunft, die gilt: %d", t0)
 	}
 }

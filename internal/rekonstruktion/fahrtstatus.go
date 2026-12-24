@@ -1,12 +1,13 @@
 package rekonstruktion
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
-	"github.com/cespare/xxhash/v2"
 	"github.com/oepnvnet/server/internal/datenbank"
 )
 
@@ -20,8 +21,8 @@ const (
 
 // zusatzfahrt ist eine Fahrt, die nicht im Fahrplan steht: ihre Wechsel und die Halte mit ihrer Sollzeit.
 type zusatzfahrt struct {
-	wechsel []statusWechsel
-	halte   []haltMinute
+	wechsel map[statusWechsel]bool
+	halte   map[zusatzHalt]zusatzSoll
 }
 
 type statusWechsel struct {
@@ -29,10 +30,23 @@ type statusWechsel struct {
 	status uint8
 }
 
-// haltMinute ist eine Station (stationsTeil) und die Minute der Sollabfahrt, am letzten Halt der Ankunft.
-type haltMinute struct {
+// zusatzHalt ist ein Halt einer zusätzlichen Fahrt: stop_sequence und Station (stationsTeil).
+type zusatzHalt struct {
+	seq     uint32
 	station string
-	minute  int64
+}
+
+// zusatzSoll ist die Minute der Sollabfahrt, am letzten Halt der Ankunft, aus der ersten Meldung zum Halt.
+type zusatzSoll struct {
+	t      uint32
+	minute int64
+}
+
+// zusatzMeldung ist die erste Meldung zu einem Halt einer zusätzlichen Fahrt.
+type zusatzMeldung struct {
+	trip string
+	halt zusatzHalt
+	soll zusatzSoll
 }
 
 // Eine zusätzliche Fahrt fährt an der Stelle einer ausgefallenen, wenn sie mindestens ersatzAnteil ihrer Halte höchstens
@@ -56,7 +70,7 @@ func (q CHQuelle) ladeFahrtStatus(ctx context.Context, p *Fahrplan, z *Zeitleist
 	}
 	schluessel := quelle + "/fahrt"
 	z.mu.Lock()
-	ab := z.fahrtStand[schluessel]
+	ab, halteAb := z.fahrtStand[schluessel], z.fahrtStand[schluessel+"/halte"]
 	z.mu.Unlock()
 	rows, err := q.CH.Zeilen(ctx, abfrageFahrtStatus, `SELECT trip_id, cityHash64(trip_id), toUInt32(toUnixTimestamp(abgerufen)), fahrt_status
 		FROM echtzeit_fahrt_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? ORDER BY trip_id, abgerufen`, quelle, z.Datum.Zeit(), time.Unix(int64(ab), 0).UTC())
@@ -81,7 +95,7 @@ func (q CHQuelle) ladeFahrtStatus(ctx context.Context, p *Fahrplan, z *Zeitleist
 		}
 		if ok {
 			je[f] = append(je[f], w)
-		} else if _, kennt := z.zusatz[trip]; kennt || w.status == fahrtZusaetzlich || zusatz[trip] != nil {
+		} else {
 			zusatz[trip] = append(zusatz[trip], w)
 		}
 	}
@@ -90,7 +104,7 @@ func (q CHQuelle) ladeFahrtStatus(ctx context.Context, p *Fahrplan, z *Zeitleist
 	if err != nil {
 		return fehler(err)
 	}
-	halte, err := q.zusatzHalte(ctx, z, quelle, zusatz)
+	halte, halteBis, err := q.zusatzHalte(ctx, z.Datum, quelle, halteAb)
 	if err != nil {
 		return fehler(err)
 	}
@@ -99,53 +113,36 @@ func (q CHQuelle) ladeFahrtStatus(ctx context.Context, p *Fahrplan, z *Zeitleist
 	if z.fahrtStand == nil {
 		z.fahrtStand = map[string]uint32{}
 	}
-	z.fahrtStand[schluessel] = hoechste
+	z.fahrtStand[schluessel], z.fahrtStand[schluessel+"/halte"] = hoechste, max(halteAb, halteBis)
 	z.mu.Unlock()
 	return nil
 }
 
-// zusatzHalte lädt die Halte der zusätzlichen Fahrten, die z noch ohne Halte kennt.
-func (q CHQuelle) zusatzHalte(ctx context.Context, z *Zeitleiste, quelle string, neu map[string][]statusWechsel) (map[string][]haltMinute, error) {
-	var trips []string
-	for trip := range neu {
-		if len(z.zusatz[trip].halte) == 0 {
-			trips = append(trips, trip)
-		}
-	}
-	slices.Sort(trips)
-	halte := map[string][]haltMinute{}
-	for teil := range slices.Chunk(trips, zusatzStapel) {
-		if err := q.ladeZusatzHalte(ctx, z.Datum, quelle, teil, halte); err != nil {
-			return nil, err
-		}
-	}
-	return halte, nil
-}
-
-// zusatzStapel: so viele Fahrten nennt eine Abfrage. DELFI hat am Tag rund 2.900 zusätzliche mit Kennungen von 90 Zeichen;
-// alle zusammen überschreiten die 256 KiB, die ClickHouse für eine Abfrage zulässt.
-const zusatzStapel = 500
-
-func (q CHQuelle) ladeZusatzHalte(ctx context.Context, tag Datum, quelle string, trips []string, halte map[string][]haltMinute) error {
-	rows, err := q.CH.Zeilen(ctx, abfrageZusatzHalte, `SELECT trip_id, stop_id, ifNull(toInt64(toUnixTimestamp(argMin(coalesce(ab_zeit, an_zeit), abgerufen))), toInt64(0)) -
-			argMin(toInt64(coalesce(if(ab_zeit IS NULL, an_verspaetung, ab_verspaetung), 0)), abgerufen)
-		FROM echtzeit_aenderung WHERE quelle = ? AND start_datum = ? AND trip_id IN (?) GROUP BY trip_id, stop_sequence, stop_id ORDER BY trip_id, stop_sequence`,
-		quelle, tag.Zeit(), trips)
+// zusatzHalte lädt die Halte zusätzlicher Fahrten aus den Meldungen seit ab und liefert die letzte Abrufzeit. Eine solche Fahrt
+// nennt ihre Halte oft nicht alle auf einmal; darum zählt jede neue Meldung, nicht nur ein neuer Status.
+func (q CHQuelle) zusatzHalte(ctx context.Context, tag Datum, quelle string, ab uint32) ([]zusatzMeldung, uint32, error) {
+	rows, err := q.CH.Zeilen(ctx, abfrageZusatzHalte, `SELECT trip_id, stop_sequence, stop_id, toUInt32(toUnixTimestamp(min(abgerufen))), min((abgerufen, soll)).2, toUInt32(toUnixTimestamp(max(abgerufen)))
+		FROM (SELECT trip_id, stop_sequence, stop_id, abgerufen, toInt64(toUnixTimestamp(assumeNotNull(coalesce(ab_zeit, an_zeit)))) - ifNull(if(ab_zeit IS NULL, an_verspaetung, ab_verspaetung), toInt32(0)) AS soll
+			FROM echtzeit_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? AND fahrt_status = ? AND (ab_zeit IS NOT NULL OR an_zeit IS NOT NULL))
+		GROUP BY trip_id, stop_sequence, stop_id`, quelle, tag.Zeit(), time.Unix(int64(ab), 0).UTC(), uint8(fahrtZusaetzlich))
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	defer rows.Close()
+	var aus []zusatzMeldung
+	var bis uint32
 	for rows.Next() {
-		var trip, stop string
+		var x zusatzMeldung
+		var stop string
 		var soll int64
-		if err := rows.Scan(&trip, &stop, &soll); err != nil {
-			return err
+		var letzte uint32
+		if err := rows.Scan(&x.trip, &x.halt.seq, &stop, &x.soll.t, &soll, &letzte); err != nil {
+			return nil, 0, err
 		}
-		if soll > 0 {
-			halte[trip] = append(halte[trip], haltMinute{stationsTeil(stop), soll / 60})
-		}
+		x.halt.station, x.soll.minute = stationsTeil(stop), soll/60
+		aus, bis = append(aus, x), max(bis, letzte)
 	}
-	return rows.Err()
+	return aus, bis, rows.Err()
 }
 
 // stationsTeil kürzt eine DHID (de:05315:11201:2:3) auf die Station; andere Kennungen bleiben ganz.
@@ -161,12 +158,12 @@ func stationsTeil(id string) string {
 	return id
 }
 
-// fuegeFahrtStatus übernimmt Wechsel des Status und ordnet zusätzliche Fahrten den ausgefallenen zu, an deren Stelle sie
-// fahren.
-func (z *Zeitleiste) fuegeFahrtStatus(p *Fahrplan, quelle string, je map[int32][]statusWechsel, zusatz map[string][]statusWechsel, halte map[string][]haltMinute) {
+// fuegeFahrtStatus übernimmt Wechsel des Status und die Halte zusätzlicher Fahrten und ordnet diese den ausgefallenen zu, an
+// deren Stelle sie fahren. zusatz sind Wechsel von Fahrten, die der Fahrplan nicht kennt.
+func (z *Zeitleiste) fuegeFahrtStatus(p *Fahrplan, quelle string, je map[int32][]statusWechsel, zusatz map[string][]statusWechsel, halte []zusatzMeldung) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
-	if len(je) == 0 && len(zusatz) == 0 {
+	if len(je) == 0 && len(zusatz) == 0 && len(halte) == 0 {
 		return
 	}
 	z.oeffne()
@@ -177,7 +174,7 @@ func (z *Zeitleiste) fuegeFahrtStatus(p *Fahrplan, quelle string, je map[int32][
 		var neu []aenderung
 		for _, w := range ws {
 			x := aenderung{t: z.schritt(w.t), ps: ganzeFahrt << 12, an: keinWert, ab: keinWert}
-			if w.status == fahrtFaelltAus || w.status == fahrtGeloescht {
+			if w.faelltAus() {
 				x.ps |= ausgefallenPs
 				z.faelltAus[f] = true
 			}
@@ -185,58 +182,109 @@ func (z *Zeitleiste) fuegeFahrtStatus(p *Fahrplan, quelle string, je map[int32][
 		}
 		z.nimm(quelle, f, neu, true)
 	}
-	for trip, ws := range zusatz {
-		e := z.zusatz[trip]
-		e.wechsel = append(e.wechsel, ws...)
-		if len(e.halte) == 0 {
-			e.halte = halte[trip]
+	fahrt := func(trip string) zusatzfahrt {
+		e, ok := z.zusatz[trip]
+		if !ok {
+			e = zusatzfahrt{map[statusWechsel]bool{}, map[zusatzHalt]zusatzSoll{}}
+			z.zusatz[trip] = e
 		}
-		z.zusatz[trip] = e
+		return e
+	}
+	for trip, ws := range zusatz {
+		for _, w := range ws {
+			fahrt(trip).wechsel[w] = true
+		}
+	}
+	for _, x := range halte { // je Halt gilt die früheste Meldung, gleich in welcher Reihenfolge sie laden
+		e := fahrt(x.trip)
+		if alt, ok := e.halte[x.halt]; !ok || x.soll.t < alt.t || x.soll.t == alt.t && x.soll.minute < alt.minute {
+			e.halte[x.halt] = x.soll
+		}
 	}
 	z.ordneErsatzZu(p, quelle)
 }
 
-// ordneErsatzZu vermerkt an ausgefallenen Fahrten die zusätzlichen, die an ihrer Stelle fahren (Aufruf mit gehaltenem z.mu).
+func (w statusWechsel) faelltAus() bool {
+	return w.status == fahrtFaelltAus || w.status == fahrtGeloescht
+}
+
+// ordneErsatzZu vermerkt an ausgefallenen Fahrten, wann eine zusätzliche an ihrer Stelle fährt (Aufruf mit gehaltenem z.mu).
+// Der Vermerk entsteht jedes Mal ganz neu: Er hängt an allen bekannten Halten, nicht an denen beim ersten Laden.
 func (z *Zeitleiste) ordneErsatzZu(p *Fahrplan, quelle string) {
-	if len(z.zusatz) == 0 || len(z.faelltAus) == 0 {
-		return
+	type stelle struct{ f, pos int32 }
+	type ort struct {
+		station string
+		minute  int64
 	}
 	basis := z.Datum.Basis(p.Zone)
-	wo := func(h haltMinute) uint64 { return xxhash.Sum64String(h.station) ^ uint64(h.minute)*0x9E3779B97F4A7C15 }
-	an := map[uint64][]int32{}
+	an := map[ort][]stelle{}
 	for f := range z.faelltAus {
 		s, e := p.Positionen(f)
 		for i := s; i < e; i++ {
-			k := wo(haltMinute{stationsTeil(p.Halte[p.HaltIdx[i]].ID), (basis + int64(p.Ab[i])) / 60})
-			an[k] = append(an[k], f)
+			k := ort{stationsTeil(p.Halte[p.HaltIdx[i]].ID), (basis + int64(p.Ab[i])) / 60}
+			an[k] = append(an[k], stelle{f, i - s})
 		}
 	}
+	ersatz := map[int32][]zusatzfahrt{}
 	for _, x := range z.zusatz {
-		treffer := map[int32]int{}
-		for _, h := range x.halte {
-			gezaehlt := map[int32]bool{} // je Halt eine Fahrt höchstens einmal
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(x.wechsel)), func(w statusWechsel) bool { return w.status == fahrtZusaetzlich }) {
+			continue
+		}
+		treffer := map[stelle]bool{}
+		for h, soll := range x.halte {
 			for m := int64(-ersatzMinuten); m <= ersatzMinuten; m++ {
-				for _, f := range an[wo(haltMinute{h.station, h.minute + m})] {
-					if !gezaehlt[f] {
-						gezaehlt[f] = true
-						treffer[f]++
-					}
+				for _, w := range an[ort{h.station, soll.minute + m}] {
+					treffer[w] = true
 				}
 			}
 		}
-		for f, n := range treffer {
-			if s, e := p.Positionen(f); float64(n) < ersatzAnteil*float64(e-s) {
-				continue
+		je := map[int32]int{}
+		for w := range treffer {
+			je[w.f]++
+		}
+		for f, n := range je {
+			if s, e := p.Positionen(f); float64(n) >= ersatzAnteil*float64(e-s) {
+				ersatz[f] = append(ersatz[f], x)
 			}
-			var neu []aenderung
-			for _, w := range x.wechsel {
-				a := aenderung{t: z.schritt(w.t), ps: ganzeFahrt << 12, an: ersatzFaehrt, ab: keinWert}
-				if w.status == fahrtFaelltAus || w.status == fahrtGeloescht {
-					a.an = ersatzFaelltAus
-				}
-				neu = append(neu, a)
-			}
-			z.nimm(quelle, f, neu, true)
 		}
 	}
+	for f := range z.faelltAus {
+		vorher := len(z.jeFahrt[f])
+		z.jeFahrt[f] = slices.DeleteFunc(z.jeFahrt[f], func(x aenderung) bool { return x.zurFahrt() && x.an != keinWert })
+		z.zeilen += len(z.jeFahrt[f]) - vorher
+		z.nimm(quelle, f, z.ersatzZeiten(ersatz[f]), true)
+	}
+}
+
+// ersatzZeiten liefert die Schritte, ab denen von den Fahrten mindestens eine fährt oder keine mehr.
+func (z *Zeitleiste) ersatzZeiten(fahrten []zusatzfahrt) []aenderung {
+	type wechsel struct {
+		t     uint16
+		fahrt int
+		aus   bool
+	}
+	var alle []wechsel
+	for i, x := range fahrten {
+		for w := range x.wechsel {
+			alle = append(alle, wechsel{z.schritt(w.t), i, w.faelltAus()})
+		}
+	}
+	slices.SortFunc(alle, func(a, b wechsel) int { return cmp.Or(cmp.Compare(a.t, b.t), cmp.Compare(b2i(a.aus), b2i(b.aus))) })
+	faehrt := make([]bool, len(fahrten))
+	var aus []aenderung
+	vorher := false
+	for i, w := range alle {
+		faehrt[w.fahrt] = !w.aus
+		if i+1 < len(alle) && alle[i+1].t == w.t {
+			continue
+		}
+		if jetzt := slices.Contains(faehrt, true); jetzt != vorher {
+			x := aenderung{t: w.t, ps: ganzeFahrt << 12, an: ersatzFaehrt, ab: keinWert}
+			if !jetzt {
+				x.an = ersatzFaelltAus
+			}
+			aus, vorher = append(aus, x), jetzt
+		}
+	}
+	return aus
 }

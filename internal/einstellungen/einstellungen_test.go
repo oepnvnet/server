@@ -321,7 +321,7 @@ func TestAuskunftEinstellungen(t *testing.T) {
 
 func TestTagDateienEinstellungen(t *testing.T) {
 	a := Vorgaben().Auskunft
-	if a.TagDateien != "" || a.TagDateienTage != 35 || a.TagDateienStand != 7 || a.TagDateienKompression != "standard" || a.TagDateienMaxAbweichend != 1000 {
+	if a.TagDateien != "" || a.TagDateienTage != 35 || a.TagDateienStand != 8 || a.TagDateienKompression != "standard" || a.TagDateienMaxAbweichend != 1000 {
 		t.Fatalf("Vorgaben: %q %d %d %q", a.TagDateien, a.TagDateienTage, a.TagDateienStand, a.TagDateienKompression)
 	}
 	e, err := Lade(schreibeDatei(t, "[auskunft]\ntag_dateien = \"/daten/tage\"\ntag_dateien_tage = 10\ntag_dateien_stand = 7\ntag_dateien_kompression = \"aus\"\ntag_dateien_max_abweichend = 0\n"), nil)
