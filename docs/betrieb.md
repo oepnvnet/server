@@ -554,6 +554,18 @@ Firewall (`oepnv-sperre`, systemd-Unit `oepnv-sperre.service`, startet nach Dock
 - Nicht geprüft: dass die Regeln einen Neustart von Docker überstehen (`PartOf=docker.service` setzt sie neu; Docker
   neu zu starten hieße, den laufenden Stapel anzuhalten).
 
+SSH und Docker (Dateien vorbereitet, auf der VM noch nicht übernommen, Stand 24.12.2026):
+
+- SSH: `bash deploy/vm/ssh-anwenden.sh` setzt `sshd-oepnv.conf` ein (root darf sich nicht mehr anmelden, #58). Vorher
+  stellt es einen Zeitgeber, der nach drei Minuten die bisherige Datei zurückholt; ihn hält erst eine neue Verbindung an,
+  in der Anmeldung und sudo gelingen. Eine ungültige Datei nimmt das Skript sofort zurück. In einer Sandbox geprüft: guter
+  Fall, ausgesperrtes Betriebskonto (nach der Frist wieder offen), ungültige Datei. Zurück von Hand:
+  `sudo bash /etc/ssh/oepnv-ssh-zurueck.sh`.
+- Docker: `deploy/vm/docker-daemon.json` als `/etc/docker/daemon.json` schaltet `live-restore` ein (#60); übernommen mit
+  `sudo dockerd --validate --config-file /etc/docker/daemon.json && sudo systemctl reload docker`, kein Container hält an.
+  In einer Sandbox geprüft: Nach einem Neustart des Daemons laufen die Container mit derselben Startzeit und ihren Netzen
+  weiter.
+
 Container (Stand je Compose-Projekt; ✓ erfüllt):
 
 | Projekt | Wurzel nur lesbar | Fähigkeiten | no-new-privileges | Abbild mit Digest | Protokolle | Grenzen |
