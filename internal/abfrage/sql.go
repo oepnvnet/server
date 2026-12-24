@@ -130,8 +130,11 @@ func (v *Verzeichnis) bedingungen(f Frage, e einstellungen.Editor, heute time.Ti
 		if len(fl.Werte) == 0 {
 			continue
 		}
-		if fl.Dimension == "bahnhof" {
+		switch fl.Dimension {
+		case "bahnhof":
 			fl.Werte = v.stationsnamen(fl.Werte...)
+		case "gemeinde":
+			fl.Werte = gemeindenamen(fl.Werte)
 		}
 		name := fmt.Sprintf("f%d", i)
 		wo = append(wo, fmt.Sprintf("toString(%s) %s (@%s)", d.Ausdruck, op, name))

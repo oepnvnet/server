@@ -1,6 +1,9 @@
 package grenzen
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Gebiet nennt Bundesland, Kreis und Gemeinde eines Punkts; AGS ist der achtstellige Gemeindeschlüssel.
 type Gebiet struct {
@@ -52,9 +55,21 @@ func NeueGebiete(laender, gemeinden, kreise *Grenzen, unbekannt string) *Gebiete
 		namen[f.Schluessel] = f.Name
 		zahl[f.Name]++
 	}
+	// Heißt genau eine der Städte wie ihr Kreis und ist selbst einer (kreisfreie Stadt, Stadtkreis), behält sie den Namen:
+	// „Essen“ ist die Stadt, „Essen (Landkreis Cloppenburg)“ die Gemeinde
+	kreisfrei := map[string]string{}
+	for s, n := range namen {
+		if len(s) >= 5 && kurz[s[:5]] == n && (strings.HasPrefix(roh[s[:5]], "Kreisfreie Stadt ") || strings.HasPrefix(roh[s[:5]], "Stadtkreis ")) {
+			if kreisfrei[n] == "" {
+				kreisfrei[n] = s
+			} else {
+				kreisfrei[n] = "mehrere"
+			}
+		}
+	}
 	mitKreis := map[string]int{}
 	for s, n := range namen {
-		if zahl[n] > 1 {
+		if zahl[n] > 1 && kreisfrei[n] != s {
 			n = fmt.Sprintf("%s (%s)", n, g.kreisName(s))
 			mitKreis[n]++
 		}

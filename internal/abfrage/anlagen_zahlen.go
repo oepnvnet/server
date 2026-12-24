@@ -3,6 +3,7 @@ package abfrage
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -433,6 +434,15 @@ func (d *Dienst) bahnhoefeImNetz(ctx context.Context, u *AnlagenUebersicht) ([]s
 	if len(namen) == 0 {
 		return []string{}, nil
 	}
+	// die Quellen der Aufzüge nennen Bahnhöfe anders als die Fakten („Mainz Hbf“, „Mainz, Hauptbahnhof“): gefragt sind die
+	// Namen in den Fakten, zurück kommen die der Aufzüge
+	zu := map[string][]string{}
+	for _, n := range namen {
+		for _, f := range d.v.stationsnamen(n) {
+			zu[f] = append(zu[f], n)
+		}
+	}
+	namen = slices.Sorted(maps.Keys(zu))
 	ab := d.ortsTag(d.jetzt().AddDate(0, 0, -d.e.AnlagenNetzTage))
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageBahnhoefeImNetz, "SELECT DISTINCT station_name FROM ankunft_bahnhof_aktuell WHERE tag >= toDate(@ab) AND station_name IN (@namen)",
 		clickhouse.Named("ab", ab), clickhouse.Named("namen", namen))
@@ -446,10 +456,10 @@ func (d *Dienst) bahnhoefeImNetz(ctx context.Context, u *AnlagenUebersicht) ([]s
 		if err := rows.Scan(&n); err != nil {
 			return nil, uebersetze(err)
 		}
-		aus = append(aus, n)
+		aus = append(aus, zu[n]...)
 	}
 	sort.Strings(aus)
-	return aus, uebersetze2(rows.Err())
+	return slices.Compact(aus), uebersetze2(rows.Err())
 }
 
 // BahnhofZeile ist ein Bahnhof in einer Rangliste, gerechnet für alle Anlagen oder für einen Typ.

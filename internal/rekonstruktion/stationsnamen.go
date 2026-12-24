@@ -3,6 +3,7 @@ package rekonstruktion
 import (
 	"cmp"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -27,6 +28,56 @@ type stationsnamen struct {
 	name map[int32]string    // Station → Name in den Fakten, nur wo er vom Fahrplan abweicht
 	zu   map[string][]int32  // Name in den Fakten → Stationen, für mehrdeutige Namen und Bahnhöfe mit Nebenhalten
 	aus  map[string][]string // mehrdeutiger Name im Fahrplan → seine Namen in den Fakten
+	wort map[string]int32    // Bahnhöfe mit Zügen oder S-Bahnen nach den Wörtern ihres Namens (wortSchluessel)
+	kurz map[string]int32    // dasselbe ohne Zusätze in Klammern („Münster (Westf) Hbf“); -1: in mehreren Städten
+}
+
+// wortSchluessel fasst Schreibweisen eines Bahnhofs zusammen: „Mainz Hbf“ und „Mainz, Hauptbahnhof“, „Berlin
+// Hauptbahnhof“ und „S+U Berlin Hauptbahnhof“, „Kassel-Wilhelmshöhe“ und „Kassel Bahnhof Wilhelmshöhe“. Andere Quellen
+// der Bahn, etwa die der Aufzüge, nennen Bahnhöfe anders als DELFI (#87). Leer: nichts, was den Bahnhof unterscheidet.
+func wortSchluessel(woerter ...string) string {
+	var w []string
+	for _, x := range woerter {
+		if x != "bahnhof" && !ohneBedeutung[x] && !slices.Contains(w, x) {
+			w = append(w, x)
+		}
+	}
+	slices.Sort(w)
+	return strings.Join(w, " ")
+}
+
+// merkeWoerter trägt die Bahnhöfe nach ihren Wörtern ein, auch mit denen der Stadt, wenn der Name sie nicht nennt
+// („Hauptbahnhof“ in Stuttgart). Tragen mehrere dieselben Wörter, gilt der mit den meisten Zügen.
+func (x *stationsnamen) merkeWoerter(bahn []int32, gemeinde func(lat, lon float64) string) {
+	x.wort, x.kurz = map[string]int32{}, map[string]int32{}
+	setze := func(k string, s int32) {
+		if alt, ok := x.wort[k]; k != "" && (!ok || bahn[s] > bahn[alt]) {
+			x.wort[k] = s
+		}
+	}
+	setzeKurz := func(k string, s int32) {
+		alt, ok := x.kurz[k]
+		switch {
+		case k == "" || ok && alt < 0:
+		case ok && x.p.abstand(alt, s) > 5*gleicherOrtMeter:
+			x.kurz[k] = -1
+		case !ok || bahn[s] > bahn[alt]:
+			x.kurz[k] = s
+		}
+	}
+	for s, n := range bahn {
+		if n == 0 {
+			continue
+		}
+		h := x.p.Halte[s]
+		w := woerter(h.Name)
+		setze(wortSchluessel(w...), int32(s))
+		setzeKurz(wortSchluessel(woerter(ohneKlammern(h.Name))...), int32(s))
+		if stadt, _, _ := strings.Cut(gemeinde(h.Lat, h.Lon), " ("); stadt != "" && !traegtStadt(h.Name, stadt) {
+			setze(wortSchluessel(append(woerter(stadt), w...)...), int32(s))
+			setzeKurz(wortSchluessel(append(woerter(stadt), woerter(ohneKlammern(h.Name))...)...), int32(s))
+		}
+	}
 }
 
 // benenneStationen baut die Stationsnamen zu p, sobald die Gemeinden geladen sind; nil: ohne Gemeinden. Der
@@ -77,6 +128,9 @@ func (a *Auskunft) stationenMitNamen(p *Fahrplan, name string) []int32 {
 	if s := mit(name); len(s) > 0 {
 		return s
 	}
+	if s, ok := a.bahnhofNachWoertern(p, name); ok {
+		return a.stationenMitNamen(p, a.stationen.Load().von(p, s))
+	}
 	// „Marienplatz (München)“, solange die Namen zu einem neuen Fahrplan noch fehlen
 	if i := strings.LastIndex(name, " ("); i > 0 && strings.HasSuffix(name, ")") {
 		return mit(name[:i])
@@ -90,8 +144,33 @@ func (a *Auskunft) NamenZu(name string) []string {
 	if x := a.stationen.Load(); x != nil && x.zu[name] == nil && len(x.aus[name]) > 0 {
 		return append([]string{name}, x.aus[name]...)
 	}
+	if x := a.stationen.Load(); x != nil && x.zu[name] == nil {
+		if s, ok := a.bahnhofNachWoertern(x.p, name); ok {
+			return []string{name, x.von(x.p, s)}
+		}
+	}
 	return []string{name}
 }
+
+// bahnhofNachWoertern findet den Bahnhof zu einem Namen, den der Fahrplan so nicht kennt („Mainz Hbf“).
+func (a *Auskunft) bahnhofNachWoertern(p *Fahrplan, name string) (int32, bool) {
+	x := a.stationen.Load()
+	if x == nil || x.p != p {
+		return 0, false
+	}
+	if idx := p.index(); idx != nil && len(idx.orteMitNamen(p, name)) > 0 {
+		return 0, false
+	}
+	if s, ok := x.wort[wortSchluessel(woerter(name)...)]; ok {
+		return s, true
+	}
+	s, ok := x.kurz[wortSchluessel(woerter(ohneKlammern(name))...)]
+	return s, ok && s >= 0
+}
+
+var klammern = regexp.MustCompile(`\([^()]*\)`)
+
+func ohneKlammern(name string) string { return klammern.ReplaceAllString(name, " ") }
 
 // StationenZu liefert zu einem Namen aus den Fakten die Namen im Fahrplan und die IDs der Stationen; ohne IDs steht der
 // Name so im Fahrplan und meint alle Stationen, die ihn tragen.
@@ -197,7 +276,25 @@ func baueStationsnamen(p *Fahrplan, gemeinde func(lat, lon float64) string, bahn
 	for n := range x.zu {
 		slices.Sort(x.zu[n])
 	}
+	x.merkeWoerter(p.halteJe(bedient, "zug", "sbahn"), gemeinde)
 	return x
+}
+
+// halteJe zählt je Station die Halte der Fahrten in diesen Verkehrsklassen; Fahrten mit gleichem Inhalt zählen einmal, das
+// genügt für den Vergleich.
+func (p *Fahrplan) halteJe(bedient []bool, klassen ...string) []int32 {
+	n := make([]int32, len(p.Halte))
+	for f := range p.Fahrten {
+		if f > 0 && p.Start[f] == p.Start[f-1] || !slices.Contains(klassen, Verkehrsklasse(p.Linien[p.Fahrten[f].Linie].Typ)) {
+			continue
+		}
+		for _, h := range p.HaltIdx[p.Start[f]:p.Ende[f]] {
+			if o := ort(p, h); bedient[o] {
+				n[o]++
+			}
+		}
+	}
+	return n
 }
 
 // nebenhalte findet zu Bahnhöfen mit Zügen die Halte, die zu ihnen gehören, und liefert je Halt die Station des Bahnhofs:
@@ -209,15 +306,7 @@ func (p *Fahrplan) nebenhalte(bedient []bool, gemeinde func(lat, lon float64) st
 	if meter <= 0 {
 		return aus
 	}
-	zuege := make([]int32, len(p.Halte))
-	for f := range p.Fahrten {
-		if f > 0 && p.Start[f] == p.Start[f-1] || Verkehrsklasse(p.Linien[p.Fahrten[f].Linie].Typ) != "zug" {
-			continue // gleicher Inhalt wie die Fahrt davor: einmal zählen genügt für den Vergleich
-		}
-		for _, h := range p.HaltIdx[p.Start[f]:p.Ende[f]] {
-			zuege[ort(p, h)]++
-		}
-	}
+	zuege := p.halteJe(bedient, "zug")
 	jeName := map[string]int32{} // Züge aller Stationen eines Namens nahe beieinander wären genauer, der Name genügt
 	var st []int32
 	for s, b := range bedient {

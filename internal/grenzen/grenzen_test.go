@@ -77,6 +77,30 @@ func TestGebiete(t *testing.T) {
 	}
 }
 
+// Heißt eine kreisfreie Stadt wie andere Gemeinden, behält sie ihren Namen (#88): „Essen“ und „Essen (Landkreis Vechta)“.
+func TestKreisfreieStadtOhneKreis(t *testing.T) {
+	flaeche := func(ags, gen, bez string) string {
+		return `{"type":"Feature","properties":{"ags":"` + ags + `","gen":"` + gen + `","bez":"` + bez + `"},"geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}}`
+	}
+	lies := func(f ...string) *Grenzen {
+		g, err := LiesMit(strings.NewReader(`{"type":"FeatureCollection","features":[`+strings.Join(f, ",")+`]}`), Felder{Name: []string{"gen"}, Schluessel: []string{"ags"}, Zusatz: []string{"bez"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	g := NeueGebiete(nil, lies(flaeche("05113000", "Essen", ""), flaeche("03453001", "Essen", ""), flaeche("08111000", "Stuttgart", ""), flaeche("08222001", "Stuttgart", ""),
+		flaeche("09999001", "Neustadt", ""), flaeche("09998001", "Neustadt", "")),
+		lies(flaeche("05113", "Essen", "Kreisfreie Stadt"), flaeche("03453", "Vechta", "Landkreis"), flaeche("08111", "Stuttgart", "Stadtkreis"), flaeche("08222", "Rhein", "Landkreis"),
+			flaeche("09999", "Coburg", "Landkreis"), flaeche("09998", "Hof", "Kreisfreie Stadt")), "unbekannt")
+	for ags, w := range map[string]string{"05113000": "Essen", "03453001": "Essen (Landkreis Vechta)", "08111000": "Stuttgart", "08222001": "Stuttgart (Landkreis Rhein)",
+		"09999001": "Neustadt (Landkreis Coburg)", "09998001": "Neustadt (Kreisfreie Stadt Hof)"} {
+		if n := g.gemeinde[ags]; n != w {
+			t.Errorf("%s: %q, erwartet %q", ags, n, w)
+		}
+	}
+}
+
 func TestRasterVieleFlaechen(t *testing.T) {
 	var b strings.Builder
 	b.WriteString(`{"type":"FeatureCollection","features":[`)
