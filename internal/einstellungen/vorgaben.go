@@ -390,6 +390,7 @@ func Vorgaben() Einstellungen {
 			SperrMaxMB:       8,
 			SperrIPKopf:      "X-Real-Ip",
 			SperrText:        "Von Ihrem Standort aus ({land}) ist dieser Dienst gesperrt. Wenn Sie sich in einem anderen Land befinden, prüfen Sie VPN oder Proxy und laden die Seite danach neu. / This service is blocked from your location ({land}). If you are in another country, check your VPN or proxy and reload the page.",
+			OeffentlichAb:    "start",
 			FahrplanQuelle:   "delfi_original_gtfs", // mit Zugnummern (trip_short_name), seit 07.10.2026
 			// DELFI-Original nennt Linien der DB Fernverkehr nur mit Nummer („62“); IRIS kennt die Gattung je Zugnummer
 			IRISGattungen:     []string{"ICE", "IC", "EC", "ECE", "ICD", "RJ", "RJX", "NJ", "EN", "FLX", "TGV", "EST", "THA", "IR", "WB"},
@@ -824,6 +825,7 @@ func Vorgaben() Einstellungen {
 			NachholenJeRunde:    1,
 			NeuSchreibenMaxTage: 31,
 			AbTag:               "2026-10-06",
+			FaktenSchreiben:     true,
 			ErkundenTage:        7,
 			ErkundenDimensionen: []string{"gattung", "bereich", "bundesland", "landkreis", "gemeinde", "betreiber", "linie", "bahnhof",
 				"tageszeit", "wochentag", "tagesart", "wetter", "echtzeitquelle"},

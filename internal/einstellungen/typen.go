@@ -179,6 +179,7 @@ type Editor struct {
 	NeuSchreibenMaxTage int      `toml:"neu_schreiben_max_tage"` // höchstens so viele Tage je Auftrag „fakten-neu“
 	AbTag               string   `toml:"ab_tag"`                 // frühester Betriebstag für ankunft (JJJJ-MM-TT)
 	BisTag              string   `toml:"bis_tag"`                // letzter Betriebstag für ankunft (JJJJ-MM-TT); leer: heute
+	FaktenSchreiben     bool     `toml:"fakten_schreiben"`       // false: diese Auskunft schreibt keine Fakten (Helfer beim Ausrollen neben der eigentlichen)
 
 	// Seite /erkunden
 	ErkundenTage             int      `toml:"erkunden_tage"`             // Vorgabe-Zeitraum in Tagen bis zum letzten Datenstand
@@ -489,6 +490,7 @@ func TageszeitStufe(s string) (name string, von, bis int, err error) {
 type Auskunft struct {
 	Adresse                  string   `toml:"adresse"`                      // Status und API
 	OeffentlichAdresse       string   `toml:"oeffentlich_adresse"`          // öffentliche Seiten (Oberfläche und ihre Schnittstellen) ohne /reise, /health, /metrics; leer: aus
+	OeffentlichAb            string   `toml:"oeffentlich_ab"`               // ab wann die öffentliche Adresse Verbindungen annimmt: start, bereit (Fahrplan und Tage für jetzt) oder geladen (auch die vorab geladenen Tage)
 	OeffentlichCSP           string   `toml:"oeffentlich_csp"`              // Content-Security-Policy der öffentlichen Seiten; Grundkarten und MapLibre müssen erlaubt sein
 	OberflaecheOrdner        string   `toml:"oberflaeche_ordner"`           // Ordner mit der gebauten Oberfläche (Inhalt von dist/ aus github.com/oepnvnet/frontend)
 	SperrLaender             []string `toml:"sperr_laender"`                // Ländercodes (cn), aus denen die öffentlichen Seiten nicht erreichbar sind; leer: keine Sperre
