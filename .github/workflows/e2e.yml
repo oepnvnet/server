@@ -51,8 +51,8 @@ jobs:
       FS_TEST_CLICKHOUSE: localhost:9000
       FS_TEST_CLICKHOUSE_PASSWORT: ci-only-for-tests
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: vet
