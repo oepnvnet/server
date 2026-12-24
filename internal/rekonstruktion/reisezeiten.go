@@ -23,6 +23,7 @@ type ReiseFahrt struct {
 	Tag      string `json:"tag"`
 	ZugAb    string `json:"zug_ab,omitempty"` // erste Abfahrt eines Verkehrsmittels laut Plan (HH:MM)
 	Linie    string `json:"linie,omitempty"`  // erstes Verkehrsmittel laut Plan
+	Zug      string `json:"zug,omitempty"`    // linie wie auf der Anzeige: „ICE 556“, im Nahverkehr die Linie
 	SollMin  *int   `json:"soll_min"`         // Dauer laut Plan ab der Abfahrtszeit; nil: keine Verbindung im Plan
 	IstMin   *int   `json:"ist_min"`          // Dauer in Wirklichkeit; nil: nicht angekommen oder ohne Echtzeit unbekannt
 	Umstiege int    `json:"umstiege"`
@@ -33,12 +34,16 @@ type ReiseFahrt struct {
 	OhneEchtzeit bool             `json:"ohne_echtzeit,omitempty"`
 	Abschnitte   []ReiseAbschnitt `json:"abschnitte,omitempty"` // Fahrten des Plans in Reihenfolge, ohne Fußwege
 	Riss         string           `json:"riss,omitempty"`       // mit Gerissen: Halt, an dem der Plan riss (Ausstieg des Abschnitts davor)
+	// Weitere: so viele Abfahrten liegen laut Plan noch zwischen dieser und der des nächsten Rasters; sie stehen nicht in
+	// der Antwort. Fehlt bei Reisen über weitereBis: dort nicht gezählt
+	Weitere *int `json:"weitere,omitempty"`
 }
 
 // ReiseAbschnitt ist eine Fahrt des Plans mit dem, was sie am Ende des Tages tat. Die Ist-Zeiten fehlen ohne Echtzeit;
 // sie stehen auch für Abschnitte nach einem Riss, die der Reisende nicht mehr fuhr.
 type ReiseAbschnitt struct {
 	Linie   string  `json:"linie"`
+	Zug     string  `json:"zug"` // wie auf der Anzeige: „ICE 556“, im Nahverkehr die Linie
 	Von     string  `json:"von"`
 	Nach    string  `json:"nach"`
 	SollAb  string  `json:"soll_ab"` // HH:MM
@@ -56,14 +61,16 @@ type ReiseAbfahrt struct {
 
 // Reisezeiten ist die Antwort für ein Paar aus Start und Ziel.
 type Reisezeiten struct {
-	Von       Ort            `json:"von"`
-	Nach      Ort            `json:"nach"`
-	Tage      []string       `json:"tage"`
-	Tagesart  string         `json:"tagesart"`
-	RasterMin int            `json:"raster_min"`
-	Abfahrten []ReiseAbfahrt `json:"abfahrten"`
-	Fahrplan  string         `json:"fahrplan"`
-	Hinweise  []string       `json:"hinweise"`
+	Von       Ort      `json:"von"`
+	Nach      Ort      `json:"nach"`
+	Tage      []string `json:"tage"`
+	Tagesart  string   `json:"tagesart"`
+	RasterMin int      `json:"raster_min"`
+	// Stichprobe: Zwischen den Abfahrten im Raster fahren weitere (ReiseFahrt.Weitere); die Antwort zeigt nicht alle
+	Stichprobe bool           `json:"stichprobe"`
+	Abfahrten  []ReiseAbfahrt `json:"abfahrten"`
+	Fahrplan   string         `json:"fahrplan"`
+	Hinweise   []string       `json:"hinweise"`
 }
 
 // ReiseSchritt ist eine Meldung für die Ladeanzeige: was gerade geschieht und wie weit die Rechnung ist (0 bis 1).
@@ -351,6 +358,7 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	for _, f := range ergebnis {
 		for j := range f {
 			ant.Abfahrten[j].Fahrten = append(ant.Abfahrten[j].Fahrten, f[j])
+			ant.Stichprobe = ant.Stichprobe || f[j].Weitere != nil && *f[j].Weitere > 0
 		}
 	}
 	if len(tage) < a.e.ReiseZeitenMinTage {
@@ -421,6 +429,36 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 	}
 	// ein Weg steht fest, wenn er im Fenster ankommt, in dem er gefunden wurde; sonst sucht das nächste Fenster ihn neu
 	steht := func(w Weg, bis int64) bool { return w.Gefunden && w.Ankunft <= bis }
+	// zaehleWeitere zählt je Abfahrt des Blocks ab i die, die das Raster überspringt: Es sucht von jeder gleich nach ihrer
+	// Abfahrt weiter, bis die des nächsten Rasters kommt (nach der letzten: bis das Raster zu Ende ist).
+	weitere := make([]*int, len(minuten))
+	zaehleWeitere := func(n *Netzstand, plaene []Weg, i int) {
+		raster := int64(a.e.ReiseZeitenRasterMin) * 60
+		for k, plan := range plaene {
+			t := basis + int64(minuten[i+k])*60
+			ab, ok := ersteAbfahrt(plan)
+			if !ok || plan.Ankunft-t > weitereBis {
+				continue
+			}
+			ende := t + raster
+			if k+1 < len(plaene) {
+				if x, ok := ersteAbfahrt(plaene[k+1]); ok {
+					ende = x
+				}
+			}
+			zahl := 0
+			for ab < ende && ctx.Err() == nil {
+				w := r.SucheIn(n, Suche{Ab: ab + 1 - int64(gehzeit(plan)), Start: startAb(ab + 1 - int64(gehzeit(plan))), Ziel: abgang, Direkt: -1, Bis: Soll, Tage: tage, Kontext: ctx})
+				x, ok := ersteAbfahrt(w)
+				if !ok || x <= ab || x >= ende {
+					break
+				}
+				ab, plan = x, w
+				zahl++
+			}
+			weitere[i+k] = &zahl
+		}
+	}
 	for i := 0; i < len(minuten); {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -445,6 +483,9 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 					alle = alle && fest[k-i]
 				}
 			}
+			if alle || fenster >= spanne {
+				zaehleWeitere(n, plaene, i)
+			}
 			return alle
 		})
 		if err != nil {
@@ -463,7 +504,7 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 		for k := i; k < j; k++ {
 			t := basis + int64(minuten[k])*60
 			plan := plaene[k-i]
-			f := ReiseFahrt{Tag: d.String()}
+			f := ReiseFahrt{Tag: d.String(), Weitere: weitere[k]}
 			if !plan.Gefunden {
 				ergebnis[k] = f
 				gerechnet++
@@ -471,9 +512,9 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 			}
 			sollMin := int((plan.Ankunft - t) / 60)
 			f.SollMin, f.Umstiege = &sollMin, plan.Umstiege()
-			f.Abschnitte = rs.abschnitteDesPlans(plan)
+			f.Abschnitte = rs.abschnitteDesPlans(plan, a.zugname)
 			if len(f.Abschnitte) > 0 {
-				f.ZugAb, f.Linie = f.Abschnitte[0].SollAb, f.Abschnitte[0].Linie
+				f.ZugAb, f.Linie, f.Zug = f.Abschnitte[0].SollAb, f.Abschnitte[0].Linie, f.Abschnitte[0].Zug
 			}
 			var v Verlauf
 			fertig, weiter, jetzt, _ := rs.fahre(&v, plan, t, map[FahrtAmTag]bool{})
@@ -532,8 +573,30 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 	return ergebnis, nil
 }
 
+// weitereBis: Nur bei Reisen bis zu dieser Dauer (Sekunden) zählt die Auskunft Abfahrten zwischen dem Raster; auf langen
+// Strecken fährt selten etwas dazwischen, und jede Suche dort kostet ein Vielfaches.
+const weitereBis = 90 * 60
+
+// ersteAbfahrt ist die Abfahrt des ersten Verkehrsmittels eines Wegs.
+func ersteAbfahrt(w Weg) (int64, bool) {
+	for _, a := range w.Abschnitte {
+		if !a.Fuss {
+			return a.Ab, true
+		}
+	}
+	return 0, false
+}
+
+// gehzeit ist der Fußweg vom Startort zum ersten Verkehrsmittel eines Wegs.
+func gehzeit(w Weg) int32 {
+	if len(w.Abschnitte) > 0 && w.Abschnitte[0].Fuss {
+		return int32(w.Abschnitte[0].An - w.Abschnitte[0].Ab)
+	}
+	return 0
+}
+
 // abschnitteDesPlans liefert die Fahrten eines Plans mit Soll und dem Endstand der Echtzeit.
-func (rs *Reisender) abschnitteDesPlans(plan Weg) []ReiseAbschnitt {
+func (rs *Reisender) abschnitteDesPlans(plan Weg, zug func(*Fahrplan, int32) string) []ReiseAbschnitt {
 	p := rs.r.p
 	var aus []ReiseAbschnitt
 	var l Lage
@@ -544,7 +607,7 @@ func (rs *Reisender) abschnitteDesPlans(plan Weg) []ReiseAbschnitt {
 		basis := a.Datum.Basis(p.Zone)
 		s := p.Start[a.Fahrt]
 		x := ReiseAbschnitt{
-			Linie: rs.linie(a.Fahrt), Von: stationsname(p, a.Von), Nach: stationsname(p, a.Nach),
+			Linie: rs.linie(a.Fahrt), Zug: zug(p, a.Fahrt), Von: stationsname(p, a.Von), Nach: stationsname(p, a.Nach),
 			SollAb: uhrMin(p, basis+int64(p.Ab[s+int32(a.PosVon)])), SollAn: uhrMin(p, basis+int64(p.An[s+int32(a.PosNach)])),
 		}
 		rs.zeitleiste(a.Datum).Lage(p, a.Fahrt, basis, Ist, &l)

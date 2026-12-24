@@ -153,6 +153,7 @@ type Fahrplan struct {
 	hgUmkreis        float64
 	zeitraum         [2]int32 // früheste Abfahrt, späteste Ankunft aller Fahrten (Sekunden ab Basis)
 	zeitGesetzt      bool
+	zielNamen        sync.Map // Halt → lesbares Ziel (zielName)
 	idxEinmal        sync.Once
 	idx              *musterIndex // Fahrten nach Haltemuster für Tafel, Karte und Suche (index)
 }

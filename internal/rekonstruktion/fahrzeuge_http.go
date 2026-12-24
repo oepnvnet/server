@@ -44,6 +44,7 @@ type fzAus struct {
 	ID          string      `json:"id"`
 	Linie       string      `json:"linie"`
 	Nummer      string      `json:"nummer,omitempty"`
+	Zug         string      `json:"zug,omitempty"` // nur, wenn er anders heißt als die Linie: „ICE 556“
 	Art         string      `json:"art"`
 	Klasse      string      `json:"klasse"`
 	Ziel        string      `json:"ziel"`
@@ -89,6 +90,9 @@ func (a *Auskunft) fahrzeugAus(x *fahrzeugStand, f *fahrzeug, stufe int, halte m
 	l := p.Linien[ft.Linie]
 	aus := fzAus{ID: p.fahrzeugID(f.tag, f.fahrt), Linie: l.Name, Nummer: ZugNummer(ft.Nummer), Art: a.art(l), Klasse: einstellungen.FahrzeugKlassen[f.klasse],
 		Ziel: ft.Ziel, Betreiber: betreiberAnzeige(l.Betreiber), Echtzeit: f.echtzeit, Lon: rund5(f.lon), Lat: rund5(f.lat), Ende: f.ende, Beine: make([]fzBeinAus, 0, len(f.beine))}
+	if z := a.zugname(p, f.fahrt); z != l.Name {
+		aus.Zug = z
+	}
 	if f.echtzeit {
 		v := f.verspaetung
 		aus.Verspaetung = &v
@@ -266,9 +270,11 @@ type FahrzeugDetail struct {
 	Naechster   int64          `json:"naechster"`
 	Linie       string         `json:"linie"`
 	Nummer      string         `json:"nummer,omitempty"`
+	Zug         string         `json:"zug"` // wie auf der Anzeige: „ICE 556“, im Nahverkehr die Linie
 	Art         string         `json:"art"`
 	Klasse      string         `json:"klasse"`
 	Ziel        string         `json:"ziel"`
+	ZielName    string         `json:"ziel_name"` // letzter Halt, ausgeschrieben
 	Betreiber   string         `json:"betreiber"`
 	Echtzeit    bool           `json:"echtzeit"`
 	Ausgefallen bool           `json:"ausgefallen"`
@@ -309,6 +315,7 @@ func (a *Auskunft) FahrzeugDetail(ctx context.Context, x *fahrzeugStand, id stri
 	d := &FahrzeugDetail{ID: id, Stand: x.stand, Naechster: x.stand + x.takt, Linie: li.Name, Nummer: ZugNummer(ft.Nummer), Art: a.art(li), Klasse: klasse,
 		Ziel: ft.Ziel, Betreiber: betreiberAnzeige(li.Betreiber), Echtzeit: l.Echtzeit, Ausgefallen: l.Ausgefallen, Halte: []FahrzeugHalt{}, Wege: []fzWegAus{}}
 	s, e := p.Positionen(f)
+	d.Zug, d.ZielName = a.zugname(p, f), a.zielName(p, p.HaltIdx[e-1])
 	for i := range e - s {
 		h := ort(p, p.HaltIdx[s+i])
 		hh := p.Halte[h]

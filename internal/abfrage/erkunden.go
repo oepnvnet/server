@@ -47,6 +47,7 @@ type Eintrag struct {
 	Wert        string   `json:"wert"`
 	Zusatz      string   `json:"zusatz,omitempty"`
 	Treffer     string   `json:"treffer,omitempty"` // passende Halte, wenn der Wert über einen Halt gefunden wurde
+	Anzeige     string   `json:"anzeige,omitempty"` // Züge: wie auf der Anzeige („ICE 618“ für „ICE 42 618“), wenn es abweicht
 	Kennzahl    *float64 `json:"kennzahl"`
 	Halte       uint64   `json:"halte"`
 	MitEchtzeit uint64   `json:"mit_echtzeit"`
@@ -376,6 +377,11 @@ func (d *Dienst) Erkunde(ctx context.Context, er Erkundung) (*Erkundet, error) {
 					for k := range e {
 						e[k].Treffer = orte[e[k].Wert]
 					}
+				}
+			}
+			if dim.Schluessel == "zugnummer" {
+				for k := range e {
+					e[k].Anzeige = d.v.zugAnzeige(e[k].Wert)
 				}
 			}
 			aus.Listen[i] = ListeErgebnis{Dimension: dim.Schluessel, Eintraege: e, Werte: gesamt}

@@ -56,6 +56,7 @@ type Wert struct {
 	Halte   uint64 `json:"halte"`
 	Zusatz  string `json:"zusatz,omitempty"`
 	Treffer string `json:"treffer,omitempty"` // passende Halte, wenn der Wert über einen Halt gefunden wurde
+	Anzeige string `json:"anzeige,omitempty"` // Züge: wie auf der Anzeige („ICE 618“ für „ICE 42 618“), wenn es abweicht
 }
 
 // WerteFrage fragt Vorschläge für eine Dimension; Zeitraum und Bedingungen der Frage schränken sie ein.
@@ -370,6 +371,9 @@ func (d *Dienst) Werte(ctx context.Context, wf WerteFrage) ([]Wert, error) {
 	}
 	for i := range w {
 		w[i].Treffer, w[i].Zusatz = orte[w[i].Wert], zusatz[w[i].Wert]
+		if dim.Schluessel == "zugnummer" {
+			w[i].Anzeige = d.v.zugAnzeige(w[i].Wert)
+		}
 		if k, ok := kz[w[i].Wert]; ok && w[i].Zusatz == "" {
 			w[i].Zusatz = k
 		}

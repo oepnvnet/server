@@ -476,7 +476,9 @@ type HaltFahrt struct {
 	Ist         *time.Time `json:"ist,omitempty"`
 	Verspaetung *float64   `json:"verspaetung_min,omitempty"`
 	Linie       string     `json:"linie"`
+	Zug         string     `json:"zug"` // wie auf der Anzeige: „ICE 556“, im Nahverkehr die Linie
 	Richtung    string     `json:"richtung"`
+	ZielName    string     `json:"ziel_name"` // richtung ausgeschrieben
 	Verkehr     string     `json:"verkehr"`
 	Halt        string     `json:"halt"`
 	Status      string     `json:"status"` // planmäßig, ausgefallen, ohne Echtzeit
@@ -504,6 +506,7 @@ func (a *Auskunft) HaltFahrten(ctx context.Context, id string, t time.Time, ist 
 		if netz != nil {
 			if x, ok := durchfahrt(p, netz, zh, ziel, fahrt, l, basis, von, bis); ok {
 				x.Soll = x.Soll.In(a.zone)
+				x.Zug, x.ZielName = a.zugname(p, fahrt), a.zielName(p, p.HaltIdx[e-1])
 				if x.Ist != nil {
 					it := x.Ist.In(a.zone)
 					x.Ist = &it
@@ -525,7 +528,8 @@ func (a *Auskunft) HaltFahrten(ctx context.Context, id string, t time.Time, ist 
 			}
 			f := p.Fahrten[fahrt]
 			x := HaltFahrt{Soll: time.Unix(soll, 0).In(a.zone), Linie: p.Linien[f.Linie].Name, Richtung: p.Halte[p.HaltIdx[e-1]].Name,
-				Verkehr: Verkehrsklasse(p.Linien[f.Linie].Typ), Halt: p.Halte[h].Name, Status: "planmäßig"}
+				Verkehr: Verkehrsklasse(p.Linien[f.Linie].Typ), Halt: p.Halte[h].Name, Status: "planmäßig",
+				Zug: a.zugname(p, fahrt), ZielName: a.zielName(p, p.HaltIdx[e-1])}
 			switch {
 			case !l.Bedient[i]:
 				x.Status = "ausgefallen"

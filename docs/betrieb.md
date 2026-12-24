@@ -862,6 +862,15 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   die der Reisende nicht mehr fuhr, damit die Seite je Abschnitt zählen kann, wie oft er zu spät kam. Mit
   `gerissen` nennt `riss` den Halt, an dem der Plan riss: den geplanten Ausstieg der zuletzt gefahrenen Fahrt
   (gleich `abschnitte[k].nach`), ohne gefahrene Fahrt den Einstieg der ersten.
+- Je Tag stehen nur die Abfahrten im Raster. `weitere` zählt je Fahrt, wie viele Abfahrten laut Plan bis zur nächsten
+  gezeigten noch liegen; fehlt es, dauert die Reise länger als 90 Minuten, und es ist nicht gezählt. `stichprobe` ist wahr,
+  sobald irgendwo welche fehlen (U3 und U6 zwischen Marienplatz und Sendlinger Tor).
+- Zugnamen: `zug` nennt einen Zug wie auf Anzeige und Fahrkarte, im Fernverkehr Gattung und Zugnummer („ICE 556“), sonst die
+  Linie. Es steht in `/reise/zeiten`, `/reise/einzeln`, `/karte/tafel`, `/karte/halt`, `/karte/fahrzeug`, `/zug` und in den
+  Kacheln der Karte, wenn es von `linie` abweicht; `/editor/werte` und die Listen von Erkunden nennen es `anzeige`. `linie`,
+  `nummer` und die Werte der Dimensionen bleiben, wie sie sind: An ihnen hängen Adressen und Bedingungen.
+- Ziele: `ziel_name` ist der letzte Halt, ausgeschrieben (`internal/rekonstruktion/anzeige.go`): die Stadt vor
+  „Hauptbahnhof“, Kennzeichen und Abkürzungen der Stadt voll, wenn der Halt in ihr liegt, ohne Zeichen für S- und U-Bahn.
 - Fuhr der Reisende (nach Plan oder nach dem Riss) mit einem Verkehrsmittel ohne Echtzeit, ist der Ausgang
   unbekannt: `ohne_echtzeit: true` und `ist_min: null`. Vorher stand dort das Soll dieser Fahrt, und die Reise zählte
   als pünktlich. `ist_min: null` ohne `ohne_echtzeit` heißt weiter: nicht angekommen. Gemessen auf der Aufnahme

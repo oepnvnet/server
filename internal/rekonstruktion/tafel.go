@@ -26,10 +26,12 @@ type TafelZeile struct {
 	Verspaetung *float64   `json:"verspaetung_min,omitempty"`
 	Linie       string     `json:"linie"`
 	Nummer      string     `json:"nummer,omitempty"`
+	Zug         string     `json:"zug"` // wie auf der Anzeige: „ICE 556“, im Nahverkehr die Linie
 	Verkehr     string     `json:"verkehr"`
-	Richtung    string     `json:"richtung"` // Ziel bei Abfahrten, Herkunft bei Ankünften
-	Ueber       []string   `json:"ueber"`    // die nächsten (Abfahrt) bzw. vorigen (Ankunft) Halte
-	Steig       string     `json:"steig"`    // Name des Halts im Fahrplan
+	Richtung    string     `json:"richtung"`  // Ziel bei Abfahrten, Herkunft bei Ankünften
+	ZielName    string     `json:"ziel_name"` // richtung ausgeschrieben: „Mönchengladbach Hbf/Europaplatz“ statt „MG Hbf /Europaplatz“
+	Ueber       []string   `json:"ueber"`     // die nächsten (Abfahrt) bzw. vorigen (Ankunft) Halte
+	Steig       string     `json:"steig"`     // Name des Halts im Fahrplan
 	Gleis       string     `json:"gleis,omitempty"`
 	GleisIst    string     `json:"gleis_ist,omitempty"` // abweichendes Gleis laut IRIS
 	Status      string     `json:"status"`              // planmäßig, ausgefallen, halt_entfaellt, ohne_echtzeit
@@ -233,7 +235,7 @@ func (a *Auskunft) tafelZeile(p *Fahrplan, f int32, pos int, soll int64, art str
 	if art == "an" {
 		ende = p.HaltIdx[s]
 	}
-	z.Richtung = p.Halte[ort(p, ende)].Name
+	z.Richtung, z.ZielName, z.Zug = p.Halte[ort(p, ende)].Name, a.zielName(p, ende), a.zugname(p, f)
 	schritt := 1
 	if art == "an" {
 		schritt = -1

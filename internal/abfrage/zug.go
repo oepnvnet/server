@@ -40,6 +40,7 @@ type ZugHalt struct {
 // ZugVerlauf ist die Antwort von GET /zug und GET /linie.
 type ZugVerlauf struct {
 	Name        string    `json:"name"`
+	Zug         string    `json:"zug,omitempty"` // nur GET /zug: wie auf der Anzeige („ICE 618“ für „ICE 42 618“)
 	Linie       string    `json:"linie"`
 	Betreiber   string    `json:"betreiber"`
 	Richtung    string    `json:"richtung"` // Ziel der Fahrten; bei einer Linie das der Hauptrichtung, deren Halte folgen
@@ -121,6 +122,11 @@ func (d *Dienst) zugVerlauf(ctx context.Context, art string, f Zugfrage, name, w
 		return nil, err
 	}
 	v := &ZugVerlauf{Name: name, Von: von, Bis: bis, ToleranzMin: int(tol / 60), Tage: []ZugTag{}, Halte: []ZugHalt{}}
+	if art == "zug" {
+		if v.Zug = d.v.zugAnzeige(name); v.Zug == "" {
+			v.Zug = name
+		}
+	}
 	zeitraum := "tag BETWEEN toDate(@von) AND toDate(@bis) AND " + wo
 
 	// Ziel der Fahrten, Linie und Betreiber; mit hauptrichtung gelten die Halte nur für dieses Ziel

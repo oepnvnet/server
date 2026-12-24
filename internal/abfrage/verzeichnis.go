@@ -79,7 +79,21 @@ type Verzeichnis struct {
 	GattungBereich map[string]string `toml:"-" json:"gattung_bereich"`
 	kennzahl       map[string]*Kennzahl
 	dimension      map[string]*Dimension
+	gattungen      gattung.Regeln
 	kuerzel        map[string][]kuerzel // je Dimension die Kürzel aus editor.such_kuerzel
+}
+
+// zugAnzeige nennt den Wert der Dimension zugnummer („ICE 42 618“), wie der Zug auf der Anzeige steht („ICE 618“); leer,
+// wenn der Wert schon so heißt.
+func (v *Verzeichnis) zugAnzeige(wert string) string {
+	i := strings.LastIndex(wert, " ")
+	if i <= 0 {
+		return ""
+	}
+	if z := v.gattungen.Zugname(wert[:i], 2, wert[i+1:]); z != wert[:i] && z != wert {
+		return z
+	}
+	return ""
 }
 
 // kuerzel ist ein Kürzel aus editor.such_kuerzel und die Werte, die es meint („BVG“ → Berliner Verkehrsbetriebe).
@@ -168,6 +182,7 @@ func LadeVerzeichnis(e einstellungen.Editor, g gattung.Regeln) (*Verzeichnis, er
 		}
 		v.dimension[d.Schluessel] = d
 	}
+	v.gattungen = g
 	v.kuerzel = map[string][]kuerzel{}
 	for _, s := range e.SuchKuerzel {
 		dim, k, werte, err := einstellungen.KuerzelEintrag(s)

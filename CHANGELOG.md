@@ -5,6 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Fernzüge heißen auch so, wie sie auf der Anzeige stehen: Tafel, Reise, Karte, Zugseite, Suche und Listen nennen neben der
+  Linie den Zug, „ICE 556“ statt „ICE 19“ (`zug`, in Suche und Listen `anzeige`). Aus „THA“ wird Eurostar.
+- Ziele sind lesbar: `ziel_name` schreibt „MG Hbf /Europaplatz“ als „Mönchengladbach Hbf/Europaplatz“ und „Hauptbahnhof“ als
+  „Stuttgart Hauptbahnhof“ aus. `richtung` bleibt, wie der Fahrplan sie nennt.
+- Reise sagt, wenn sie bei dichtem Takt nur einen Teil der Abfahrten zeigt (`stichprobe`), und je Abfahrt, wie viele bis zur
+  nächsten gezeigten noch fahren (`weitere`). Reisezeiten entstehen dafür einmal neu (`auskunft.reise_zeiten_stand` 7).
+
 ## 0.14.33 (24.12.2026)
 
 ## 0.14.32 (24.12.2026)
