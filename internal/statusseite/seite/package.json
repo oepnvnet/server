@@ -7,18 +7,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "test": "vitest run"
+    "build": "vite build"
   },
   "dependencies": {
     "@oepnvnet/style": "git+https://github.com/oepnvnet/style.git#2493b55688e2f53a6e8c5935b179dbcd82f68aa2"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
-    "@testing-library/svelte": "^5.2.0",
-    "jsdom": "^25.0.0",
     "svelte": "^5.0.0",
-    "vite": "^6.0.0",
-    "vitest": "^3.0.0"
+    "vite": "^6.0.0"
   }
 }

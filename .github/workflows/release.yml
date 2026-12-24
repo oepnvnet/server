@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           # Der Deploy-Key hat Schreibrecht und steht im Regelsatz "main" als Ausnahme; die Pushes laufen über ihn.
