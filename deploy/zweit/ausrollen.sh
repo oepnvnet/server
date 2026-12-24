@@ -22,6 +22,7 @@ haupt() {
   [ -r "$ZWEIT_ENV" ] || fehler "$ZWEIT_ENV fehlt. Vom Rechner des Betreibers aus anlegen, Befehl in deploy/zweit/env.vorlage."
   exec 9>"$ZWEIT_SPERRE"
   flock -w 900 9 || fehler "Ein anderes Ausrollen des zweiten Stapels läuft seit 15 Minuten (Sperre $ZWEIT_SPERRE)."
+  ein_sammler
   echo "Ausrollen beginnt: $(date -u '+%F %T UTC')"
 
   if [ ! -d "$ZWEIT_REPO/.git" ]; then
