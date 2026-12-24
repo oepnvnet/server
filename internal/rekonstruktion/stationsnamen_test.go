@@ -125,7 +125,7 @@ func TestFaktenUndTafelMitStadt(t *testing.T) {
 		t.Fatalf("Stationen in den Fakten: %v", je)
 	}
 	for name, w := range map[string]int{"Christusplatz (Dorf)": 4, "Christusplatz (Stadt)": 2, "Christusplatz": 6} {
-		tafel, err := a.Bahntafel(context.Background(), name, time.Unix(zeit(p, 8, 0), 0), "an", "ist", nil)
+		tafel, err := a.Bahntafel(context.Background(), name, time.Unix(zeit(p, 8, 0), 0), time.Time{}, "an", "ist", nil)
 		if err != nil || len(tafel.Zeilen) != w {
 			t.Errorf("Tafel %s: %v %+v, erwartet %d Ankünfte", name, err, tafel, w)
 		}
