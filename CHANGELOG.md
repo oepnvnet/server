@@ -5,6 +5,7 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die vorläufigen Fakten des laufenden Tages brauchen beim Schreiben rund 200 MB weniger Arbeitsspeicher.
 - Aufzüge: Der Link eines Bahnhofs führt auf seine Seite, auch wenn die Bahn ihn anders schreibt als der Fahrplan („Mainz
   Hbf“, „Mainz, Hauptbahnhof“). Tafel, Filter und Umstiege verstehen beide Schreibweisen. (#87)
 - `/erkunden/orte` nennt keine unbekannten Orte mehr, und Essen heißt „Essen“ statt „Essen (Kreisfreie Stadt Essen)“; nur
