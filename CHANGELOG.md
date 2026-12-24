@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.24 (24.12.2026)
+
 ## 0.14.23 (24.12.2026)
 
 - `/aufzuege` ist eine Seite wie die anderen: Neu laden und geteilte Links öffnen sie, mit eigenem Titel. Die Sitemap
