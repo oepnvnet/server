@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.9 (24.12.2026)
+
 - Züge mit gleicher Nummer, gleichem Anfang und gleichem Ende, aber anderem Weg zählen wieder einzeln, etwa die ICE über
   Frankfurt und über Hanau.
 - Echtzeit alter Tage landet nicht mehr bei einer Fahrt, die im neuen Fahrplan ihre Kennung behalten hat. Ein Halt mit

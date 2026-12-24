@@ -1063,7 +1063,7 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   rund 4.400 Paare, etwa der RE1 der ODEG). Seit Version 0.14.19 zählt je Tag nur eine: gleicher Linienname, gleiches
   Verkehrsmittel, gleich viele Halte, an jedem Halt dieselbe Zeit und höchstens `auskunft.doppelte_fahrten_meter` (500 m)
   Abstand. Bei gleicher Fahrtnummer dürfen Zwischenhalte andere Zeiten haben, müssen aber derselbe Ort sein (seit Version
-  @@VERSION@@; vorher genügten erster und letzter Halt, und 132 Paare zählten zu Unrecht als eines, etwa die ICE der Linie
+  0.15.9; vorher genügten erster und letzter Halt, und 132 Paare zählten zu Unrecht als eines, etwa die ICE der Linie
   20 über Frankfurt und über Hanau). Es bleibt die Fahrt mit bekanntem Unternehmen, sonst
   die der Linie mit mehr Fahrten; fehlt ihr Echtzeit, gilt die der anderen. Gleiche Fahrten desselben Unternehmens
   bleiben beide (das können zwei Wagen sein), ebenso Paare mit verschieden vielen Halten (rund 200 am Tag). Log: „Fahrten,
