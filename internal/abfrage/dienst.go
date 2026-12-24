@@ -328,7 +328,11 @@ func (d *Dienst) Werte(ctx context.Context, wf WerteFrage) ([]Wert, error) {
 		bed, reihe = "("+bed+") OR w IN (@kuerzel_werte)", "w IN (@kuerzel_werte) DESC, "+reihe
 		spar = append(spar, clickhouse.Named("kuerzel_werte", slices.Sorted(maps.Keys(kz))))
 	}
-	sql := "SELECT toString(" + dim.Ausdruck + ") AS w, " + tab.halte + " AS n FROM " + tab.name + " WHERE " + strings.Join(wo, " AND ") +
+	nur := slices.Clone(wo)
+	if v := s.vorab(); v != "" && len(kz) == 0 {
+		nur = append(nur, v)
+	}
+	sql := "SELECT toString(" + dim.Ausdruck + ") AS w, " + tab.halte + " AS n FROM " + tab.name + " WHERE " + strings.Join(nur, " AND ") +
 		" GROUP BY w HAVING " + bed + " ORDER BY " + reihe + " LIMIT @grenze"
 	frage := par
 	par = append(append(slices.Clone(par), spar...), clickhouse.Named("grenze", d.e.MaxVorschlaege))
@@ -352,6 +356,9 @@ func (d *Dienst) Werte(ctx context.Context, wf WerteFrage) ([]Wert, error) {
 	werte := make([]string, len(w))
 	for i, x := range w {
 		werte[i] = x.Wert
+	}
+	if linien := dim.linienAus(werte); linien != nil { // Halte und Zusatz nur aus den Zeilen dieser Linien
+		wo, frage = append(slices.Clone(wo), "linie IN (@linien_gezeigt)"), append(slices.Clone(frage), clickhouse.Named("linien_gezeigt", linien))
 	}
 	orte, err := d.orte(ctx, s, wo, frage, werte, ortTab)
 	if err != nil {

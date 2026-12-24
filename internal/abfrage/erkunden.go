@@ -576,6 +576,7 @@ type Kartenfrage struct {
 	Filter      []Filter `json:"filter"`
 	Dimensionen []string `json:"dimensionen"` // nur Pivot
 	Stunden     int      `json:"stunden"`     // die letzten Stunden statt von/bis (Frage.Stunden)
+	NurLinien   bool     `json:"nur_linien"`  // nur /erkunden/verbindungen: ohne Laufwege
 }
 
 var abfrageErkundenKarte = datenbank.Benenne("erkunden_karte")

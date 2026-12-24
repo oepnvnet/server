@@ -51,8 +51,38 @@ type Gebaut struct {
 	ToleranzMin int
 }
 
-// Baue prüft jede Angabe gegen das Verzeichnis und setzt das SQL nur aus Verzeichnisausdrücken zusammen.
-// Werte der Nutzer stehen ausschließlich in Parameter.
+// ohneNummer ist der Wert der Dimension zugnummer für Fahrten ohne Nummer, gleich welcher Linie.
+const ohneNummer = "ohne Nummer"
+
+// linienAus liefert jeden Namen, den die Linie zu einem der Werte tragen kann (linie_vor), nil ohne Eingrenzung. ankunft
+// ist nach linie sortiert: Mit der Bedingung auf die Spalte liest ClickHouse nur die Zeilen dieser Linien, über den
+// zusammengesetzten Wert allein jede Zeile des Zeitraums (24.12.2026, ein Zug über 28 Tage: 155 Mio. statt 4 Mio. Zeilen).
+func (d *Dimension) linienAus(werte []string) []string {
+	if d.LinieVor == "" {
+		return nil
+	}
+	var aus []string
+	for _, w := range werte {
+		if w == ohneNummer {
+			return nil
+		}
+		n := len(aus)
+		for i := 0; ; { // der Name kann das Trennzeichen selbst enthalten („ICE 42“): jede Stelle zählt
+			j := strings.Index(w[i:], d.LinieVor)
+			if j < 0 {
+				break
+			}
+			aus = append(aus, w[:i+j])
+			i += j + len(d.LinieVor)
+		}
+		if len(aus) == n {
+			return nil // ohne Trennzeichen: der Wert nennt keine Linie
+		}
+	}
+	slices.Sort(aus)
+	return slices.Compact(aus)
+}
+
 // bedingungen prüft Zeitraum und Filter und liefert die WHERE-Teile mit ihren Parametern.
 func (v *Verzeichnis) bedingungen(f Frage, e einstellungen.Editor, heute time.Time) (wo []string, par []any, von, bis time.Time, err error) {
 	tag := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
@@ -109,6 +139,10 @@ func (v *Verzeichnis) bedingungen(f Frage, e einstellungen.Editor, heute time.Ti
 		name := fmt.Sprintf("f%d", i)
 		wo = append(wo, fmt.Sprintf("toString(%s) %s (@%s)", d.Ausdruck, op, name))
 		par = append(par, clickhouse.Named(name, fl.Werte))
+		if linien := d.linienAus(fl.Werte); op == "IN" && linien != nil {
+			wo = append(wo, fmt.Sprintf("linie IN (@%s_linie)", name))
+			par = append(par, clickhouse.Named(name+"_linie", linien))
+		}
 	}
 	return wo, par, von, bis, nil
 }
