@@ -63,6 +63,10 @@ func (x *reiseAuftrag) beendeVerlassen() {
 	}
 }
 
+// auftragVorsatz unterscheidet die Aufträge zweier Starts: Fragt eine Seite nach dem Ausrollen mit der Nummer aus der
+// vorigen Auskunft weiter, beginnt sie bei der neuen von vorn, statt deren erste Zeilen zu überspringen.
+var auftragVorsatz = strconv.FormatInt(time.Now().UnixNano(), 36) + "-"
+
 type reiseAuftraege struct {
 	mu sync.Mutex
 	m  map[string]*reiseAuftrag
@@ -156,7 +160,7 @@ func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string
 	}
 	s.n++
 	ctx, stop := context.WithTimeout(context.Background(), a.e.ReiseZeitenFrist.D())
-	x := &reiseAuftrag{id: strconv.Itoa(s.n), neu: make(chan struct{}), abbruch: stop}
+	x := &reiseAuftrag{id: auftragVorsatz + strconv.Itoa(s.n), neu: make(chan struct{}), abbruch: stop}
 	s.m[k] = x
 	go func() {
 		defer stop()

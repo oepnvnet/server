@@ -390,6 +390,7 @@ func Vorgaben() Einstellungen {
 			SperrMaxMB:       8,
 			SperrIPKopf:      "X-Real-Ip",
 			SperrText:        "Von Ihrem Standort aus ({land}) ist dieser Dienst gesperrt. Wenn Sie sich in einem anderen Land befinden, prüfen Sie VPN oder Proxy und laden die Seite danach neu. / This service is blocked from your location ({land}). If you are in another country, check your VPN or proxy and reload the page.",
+			OeffentlichAb:    "start",
 			FahrplanQuelle:   "delfi_original_gtfs", // mit Zugnummern (trip_short_name), seit 07.10.2026
 			// DELFI-Original nennt Linien der DB Fernverkehr nur mit Nummer („62“); IRIS kennt die Gattung je Zugnummer
 			IRISGattungen:     []string{"ICE", "IC", "EC", "ECE", "ICD", "RJ", "RJX", "NJ", "EN", "FLX", "TGV", "EST", "THA", "IR", "WB"},
@@ -456,7 +457,7 @@ func Vorgaben() Einstellungen {
 			ReiseZeitenMinTage:      10,
 			ReiseZeitenGleichzeitig: 2, // zwei Tage zugleich: je Tag rund 0,5 GB Verbindungen (Lübeck → München, 10.10.2026)
 			ReiseGleichzeitig:       1,
-			ReiseZeitenStand:        9, // 24.12.2026: 9 = Ausfälle ganzer Fahrten; 8 = Ausfälle aus IRIS je Ankunft und Abfahrt; 7 = mit zug und weitere je Fahrt; 6 = ohne Angaben des vorigen Laufs, doppelte Fahrten einmal; 5 = anderer Lauf erst nach bestätigtem Halt; 4 = ohne Angaben eines anderen Laufs (Zeitleiste.Lage); 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt
+			ReiseZeitenStand:        10, // 24.12.2026: 10 = der erste Zug gilt mit einer Minute Verfrühung nicht als verpasst; 9 = Ausfälle ganzer Fahrten; 8 = Ausfälle aus IRIS je Ankunft und Abfahrt; 7 = mit zug und weitere je Fahrt; 6 = ohne Angaben des vorigen Laufs, doppelte Fahrten einmal; 5 = anderer Lauf erst nach bestätigtem Halt; 4 = ohne Angaben eines anderen Laufs (Zeitleiste.Lage); 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt
 			ReiseZeitenAufbewahrung: Dauer(90 * 24 * time.Hour),
 			ReiseZeitenNachtStunde:  5, // nach dem Abschluss des Vortags und dem nächtlichen Antwort-Abgleich
 			ReiseZeitenSpeicher:     2000,
@@ -824,6 +825,7 @@ func Vorgaben() Einstellungen {
 			NachholenJeRunde:    1,
 			NeuSchreibenMaxTage: 31,
 			AbTag:               "2026-10-06",
+			FaktenSchreiben:     true,
 			ErkundenTage:        7,
 			ErkundenDimensionen: []string{"gattung", "bereich", "bundesland", "landkreis", "gemeinde", "betreiber", "linie", "bahnhof",
 				"tageszeit", "wochentag", "tagesart", "wetter", "echtzeitquelle"},

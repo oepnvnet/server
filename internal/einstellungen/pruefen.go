@@ -474,6 +474,9 @@ func (e Einstellungen) Pruefe() error {
 	if _, ok := e.Quellen[a.FahrplanQuelle]; !ok || e.Quellen[a.FahrplanQuelle].Format != "gtfs" {
 		p.melde("auskunft.fahrplan_quelle = %q ist keine Quelle mit format = \"gtfs\". Namen aus [quellen] verwenden, etwa delfi_gtfs.", a.FahrplanQuelle)
 	}
+	if !slices.Contains([]string{"start", "bereit", "geladen"}, a.OeffentlichAb) {
+		p.melde("auskunft.oeffentlich_ab = %q ist unbekannt. start, bereit oder geladen eintragen.", a.OeffentlichAb)
+	}
 	if _, err := time.Parse("2006-01-02", a.FahrplanStand); a.FahrplanStand != "" && err != nil {
 		p.melde("auskunft.fahrplan_stand = %q ist kein Datum. Form JJJJ-MM-TT eintragen oder leer lassen (neuester Fahrplan).", a.FahrplanStand)
 	}

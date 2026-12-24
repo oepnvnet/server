@@ -5,10 +5,39 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- 0.15.16 hatte die Änderungen aus 0.15.12 bis 0.15.15 versehentlich wieder entfernt; sie sind zurück.
+
 ## 0.15.16 (24.12.2026)
 
 - Radarniederschlag: gespeichert wird jede Rasterzelle mit Regen, nicht mehr nur die mit Halt. Beim Neuaufbau der Geschichte
   ging sonst der Regen an allen Halten verloren, deren Fahrplan noch nicht gelesen war.
+
+## 0.15.15 (24.12.2026)
+
+- Reise: Der erste Zug gilt nicht mehr als verpasst, wenn er laut Meldung eine Minute vor Plan abfuhr und die Quelle nur
+  ganze Minuten kennt. Umstiege rechnen wie bisher. (`auskunft.reise_zeiten_stand` 10) #156
+
+- `/karte/tafel` liefert mit `bis` alle Fahrten eines Zeitraums in einer Antwort, etwa eine ganze Stunde. Ohne `bis`
+  verdrängen verspätete Fahrten von vorher keine pünktlichen mehr; neues Feld `gekuerzt`. #154
+- Die Tafel nennt Züge, die nur einen Teil ihres Wegs fahren: `endet_in` bei Abfahrten, `beginnt_in` bei Ankünften. #155
+
+## 0.15.14 (24.12.2026)
+
+- `/karte/tafel` liefert mit `bis` alle Fahrten eines Zeitraums in einer Antwort, etwa eine ganze Stunde. Ohne `bis`
+  verdrängen verspätete Fahrten von vorher keine pünktlichen mehr; neues Feld `gekuerzt`. #154
+- Die Tafel nennt Züge, die nur einen Teil ihres Wegs fahren: `endet_in` bei Abfahrten, `beginnt_in` bei Ankünften. #155
+
+## 0.15.13 (24.12.2026)
+
+- Ausrollen ohne Unterbrechung: Der neue Stand der Auskunft startet neben dem laufenden und übernimmt erst, wenn er alles
+  geladen hat; wird er nicht bereit, bleibt der bisherige. Reicht der Speicher nicht für beide, sagt `ausrollen.sh` es und
+  wechselt wie bisher. ClickHouse, Sammler und Verarbeiter starten nur neu, wenn sich an ihnen etwas geändert hat. Neu:
+  `auskunft.oeffentlich_ab` und `editor.fakten_schreiben`.
+
+## 0.15.12 (24.12.2026)
+
+- `/karte/tafel` liefert mit `bis` alle Fahrten eines Zeitraums in einer Antwort, etwa eine ganze Stunde. Ohne `bis`
+  verdrängen verspätete Fahrten von vorher keine pünktlichen mehr; neues Feld `gekuerzt`. #154
 
 ## 0.15.11 (24.12.2026)
 
