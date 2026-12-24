@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.6 (24.12.2026)
+
 - Karte: Halte in Kacheln (`/karte/halte`), die ganze Linie mit allem, was auf ihr fährt (`/karte/linie`), ausgefallene
   Abfahrten der nächsten Stunde (`/karte/ausfaelle`), Aufzüge außer Betrieb (`/karte/aufzuege`), Baustellen auf Autobahnen
   (`/karte/baustellen/{z}/{x}/{y}`), Leihfahrzeuge (`/karte/leihen`) und der Text einer Warnung (`/karte/warnung`).
