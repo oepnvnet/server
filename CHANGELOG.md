@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zweiter Stapel: `deploy/zweit/neuaufbau.sh` baut die ganze Geschichte in einer zweiten Datenbank neben der laufenden auf,
+  schreibt die Fakten jedes Tages mit dem Fahrplan, der damals galt, und tauscht die Datenbanken mit Rückweg.
+- Auskunft: `auskunft.fahrplan_stand` rechnet mit dem Fahrplan eines vergangenen Tages, `editor.bis_tag` begrenzt die
+  geschriebenen Tage; beide für den Neuaufbau.
+
 ## 0.14.17 (24.12.2026)
 
 - Zweiter Stapel: `deploy/zweit/sammler-uebernehmen.sh` lässt seinen Sammler alle Quellen im Rohspeicher des bisherigen

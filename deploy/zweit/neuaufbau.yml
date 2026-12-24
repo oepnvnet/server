@@ -1,0 +1,78 @@
+# Neuaufbau der Geschichte in einer zweiten Datenbank neben der laufenden (neuaufbau.sh, docs/betrieb.md „Neuaufbau
+# neben dem Betrieb“). Eigenes Compose-Projekt im Netz des zweiten Stapels: dieselbe ClickHouse, Datenbank
+# fahrtenschreiber_neu, eigene Ordner unter ${ZWEIT_DATEN}/neuaufbau. Beide Dienste stehen hinter allen anderen zurück:
+# CPU nur, was übrig ist, und bei Speichermangel beendet der Kernel sie zuerst; der Verarbeiter setzt dann bei seinem
+# gesicherten Stand fort.
+name: oepnv-zweit-neu
+
+x-dienst: &dienst
+  image: ${ZWEIT_IMAGE:-oepnv-zweit:aktuell}
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  cpu_shares: 64
+  oom_score_adj: 800
+  networks: [zweit]
+  env_file: ${ZWEIT_ENV:-/opt/oepnv-zweit/.env}
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "3" }
+
+services:
+  verarbeiter:
+    <<: *dienst
+    command: ["verarbeiter", "-konfig", "/konfig/fahrtenschreiber.toml"]
+    environment:
+      GOMEMLIMIT: ${NEU_VERARBEITER_GOMEMLIMIT:-4000MiB}
+      FS__CLICKHOUSE__DATENBANK: ${NEU_DATENBANK:-fahrtenschreiber_neu}
+    volumes:
+      - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/roh:/daten/roh:ro
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/daten/roh:/daten/eigen:ro
+      - ${QUELLE_DATEN:-/daten/fahrtenschreiber/daten}/woerterbuecher:/daten/woerterbuecher:ro
+      - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/neuaufbau/verarbeiter:/gedaechtnis
+    tmpfs:
+      - /tmp:size=16m
+    ports:
+      - "127.0.0.1:${NEU_PORT_VERARBEITER:-18291}:8081"
+    cpus: ${NEU_VERARBEITER_CPUS:-3}
+    mem_limit: ${NEU_VERARBEITER_SPEICHER:-5g}
+    stop_grace_period: 60s
+
+  # schreibt die Fakten: je Fahrplan ein Lauf mit NEU_FAHRPLAN_STAND, NEU_AB_TAG und NEU_BIS_TAG, zuletzt ohne sie. Keine
+  # Seite, keine Zähler, keine nächtliche Rechnung.
+  auskunft:
+    <<: *dienst
+    command: ["auskunft", "-konfig", "/konfig/fahrtenschreiber.toml"]
+    environment:
+      GOMEMLIMIT: ${NEU_AUSKUNFT_GOMEMLIMIT:-3500MiB}
+      FS__CLICKHOUSE__DATENBANK: ${NEU_DATENBANK:-fahrtenschreiber_neu}
+      FS__AUSKUNFT__ADRESSE: "0.0.0.0:8082"
+      FS__AUSKUNFT__TAG_DATEIEN: "/tage"
+      FS__AUSKUNFT__SPERR_LAENDER: ""
+      FS__AUSKUNFT__REISE_ZEITEN_NACHT_STUNDE: "-1"
+      FS__AUSKUNFT__VORLADEN: ${NEU_VORLADEN:-false}
+      FS__AUSKUNFT__FAHRPLAN_STAND: ${NEU_FAHRPLAN_STAND:-}
+      FS__STATISTIK__AKTIV: "false"
+      FS__EDITOR__AB_TAG: ${NEU_AB_TAG:-2026-10-06}
+      FS__EDITOR__BIS_TAG: ${NEU_BIS_TAG:-}
+      FS__EDITOR__NACHHOLEN_JE_RUNDE: "31"
+      FS__EDITOR__SCHREIBTAKT: "1m"
+    volumes:
+      - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/gleise:/gleise:ro
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/neuaufbau/tage:/tage
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/oberflaeche:/oberflaeche:ro
+    tmpfs:
+      - /tmp:size=16m
+    ports:
+      - "127.0.0.1:${NEU_PORT_AUSKUNFT:-18292}:8082"
+    cpus: ${NEU_AUSKUNFT_CPUS:-2}
+    mem_limit: ${NEU_AUSKUNFT_SPEICHER:-4608m}
+    stop_grace_period: 30s
+
+networks:
+  zweit:
+    name: oepnv-zweit
+    external: true

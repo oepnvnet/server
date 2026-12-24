@@ -189,7 +189,7 @@ func (fs *Faktenschreiber) ortVon(p *Fahrplan) func(int32) grenzen.Gebiet {
 	}
 }
 
-// Runde schreibt je Tag ab editor.ab_tag die Fahrten, deren Ende plus auskunft.verspaetung_puffer vorbei ist
+// Runde schreibt je Tag ab editor.ab_tag (bis editor.bis_tag) die Fahrten, deren Ende plus auskunft.verspaetung_puffer vorbei ist
 // und die noch fehlen; die übrigen schon begonnenen Fahrten stehen bis dahin vorläufig in den offenen Tabellen. Ein Tag gilt als abgeschlossen, wenn seine späteste Fahrt (Fahrplan.TagesEnde) so weit vorbei ist. Tage, die erst geladen werden müssen, höchstens editor.nachholen_je_runde je Runde.
 func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 	a := fs.a
@@ -222,7 +222,15 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 			return err
 		}
 	}
-	for tag := DatumAus(ab); tag <= DatumAus(jetzt.In(a.zone)); tag++ {
+	letzter := DatumAus(jetzt.In(a.zone))
+	if fs.e.BisTag != "" {
+		bis, err := time.ParseInLocation("2006-01-02", fs.e.BisTag, a.zone)
+		if err != nil {
+			return fmt.Errorf("editor.bis_tag %q ist kein Datum: %w", fs.e.BisTag, err)
+		}
+		letzter = min(letzter, DatumAus(bis))
+	}
+	for tag := DatumAus(ab); tag <= letzter; tag++ {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

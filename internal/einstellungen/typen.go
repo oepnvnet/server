@@ -173,6 +173,7 @@ type Editor struct {
 	NachholenJeRunde    int      `toml:"nachholen_je_runde"`     // Vortage je Runde nachholen
 	NeuSchreibenMaxTage int      `toml:"neu_schreiben_max_tage"` // höchstens so viele Tage je Auftrag „fakten-neu“
 	AbTag               string   `toml:"ab_tag"`                 // frühester Betriebstag für ankunft (JJJJ-MM-TT)
+	BisTag              string   `toml:"bis_tag"`                // letzter Betriebstag für ankunft (JJJJ-MM-TT); leer: heute
 
 	// Seite /erkunden
 	ErkundenTage             int      `toml:"erkunden_tage"`             // Vorgabe-Zeitraum in Tagen bis zum letzten Datenstand
@@ -467,6 +468,7 @@ type Auskunft struct {
 	SperrIPKopf             string   `toml:"sperr_ip_kopf"`                // Kopfzeile, in der der Proxy die Adresse des Besuchers setzt; leer: Adresse der Verbindung
 	SperrText               string   `toml:"sperr_text"`                   // Antwort an gesperrte Besucher, {land} steht für den Ländercode
 	FahrplanQuelle          string   `toml:"fahrplan_quelle"`              // GTFS-Quelle für das Soll
+	FahrplanStand           string   `toml:"fahrplan_stand"`               // JJJJ-MM-TT: rechnet mit dem Fahrplan, der an diesem Tag galt (Neuaufbau alter Fakten); leer: mit dem neuesten
 	IRISGattungen           []string `toml:"iris_gattungen"`               // IRIS-Gattungen, die Liniennamen aus Ziffern vorangestellt werden (etwa ICE vor „62“)
 	IRISGattungenTage       int      `toml:"iris_gattungen_tage"`          // IRIS-Fahrpläne so vieler Tage zurück lesen
 	SollzeitenErsatz        []string `toml:"sollzeiten_ersatz"`            // GTFS-Quellen, aus denen fehlende Sollzeiten übernommen werden
