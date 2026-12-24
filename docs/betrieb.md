@@ -1936,7 +1936,7 @@ Kernel sie zuletzt), `verarbeiter` und `sammler` `cpu_shares` 512. Alle Dienste 
 | Dienst | CPU | Speicher | `GOMEMLIMIT` | Gemessen |
 |---|---|---|---|---|
 | clickhouse | 2 | 5 GiB (`max_server_memory_usage` 4 GiB, je Abfrage 1,5 GB, kleine Caches, 4 Hintergrundplätze) | | 0,5 bis 0,9 GiB; beim Aufholen bis 1,6 Kerne |
-| sammler | 0,5 | 1,5 GiB | 1200 MiB | rund 20 MiB, beim täglichen Abruf der NeTEx-Datei kurz 1,1 GiB |
+| sammler | 0,5 | 1,5 GiB | 1200 MiB | rund 20 MiB, beim täglichen Abruf der NeTEx-Datei kurz 0,4 GiB; der nächtliche Lauf bleibt darunter (bis 24.12.2026 1,1 GiB, #28) |
 | verarbeiter | 2 | 4,5 GiB | 3500 MiB | lebend höchstens rund 3,1 GiB (GTFS-Fahrplan von DELFI neben der Erkennung aller Quellen), siehe unten; beim Neuaufbau `ZWEIT_VERARBEITER_CPUS=4` |
 | auskunft | 2 | 5 GiB | 4000 MiB | lebend 2,2 GiB mit vier Tagen im Speicher, 3,2 GiB, solange eine Reise rechnet; Fahrplan in 30 s geladen |
 

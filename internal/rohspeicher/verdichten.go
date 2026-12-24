@@ -2,10 +2,11 @@ package rohspeicher
 
 import (
 	"bufio"
-	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 )
@@ -15,7 +16,8 @@ var ErrSchonVerdichtet = errors.New("Segment ist bereits nachverdichtet")
 
 // Verdichte packt alle Datensätze eines abgeschlossenen Segments mit komp neu. Das Ergebnis
 // entsteht in <pfad>.neu, wird Datensatz für Datensatz gegen das Original geprüft und ersetzt
-// es erst danach. Bei jedem Fehler und bei Ende von ctx bleibt das Original unverändert.
+// es erst danach. Bei jedem Fehler und bei Ende von ctx bleibt das Original unverändert. Datensätze laufen Stück für
+// Stück durch: Die NeTEx-Datei von OpenStation (rund 300 MB) belegte sonst 1,1 GiB (#28).
 func Verdichte(ctx context.Context, pfad string, dek *Dekompressor, komp *Kompressor) (vorher, nachher int64, err error) {
 	quelle, err := os.Open(pfad)
 	if err != nil {
@@ -30,6 +32,11 @@ func Verdichte(ctx context.Context, pfad string, dek *Dekompressor, komp *Kompre
 	if art != kopfLive {
 		return 0, 0, ErrSchonVerdichtet
 	}
+	strom, err := dek.stromLeser()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer strom.schliesse()
 
 	neuPfad := pfad + ".neu"
 	ziel, err := os.OpenFile(neuPfad, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
@@ -55,15 +62,11 @@ func Verdichte(ctx context.Context, pfad string, dek *Dekompressor, komp *Kompre
 		if err != nil {
 			return abbruch(err)
 		}
-		roh, err := dek.Entpacke(rahmen)
-		if err != nil {
-			return abbruch(err)
-		}
 		pos, err := ziel.Seek(0, io.SeekEnd)
 		if err != nil {
 			return abbruch(err)
 		}
-		n, err := schreibeRahmenStrom(ziel, komp, func(w io.Writer) error { _, e := w.Write(roh); return e })
+		n, err := schreibeRahmenStrom(ziel, komp, func(w io.Writer) error { return strom.nach(w, rahmen) })
 		if err != nil {
 			return abbruch(err)
 		}
@@ -80,7 +83,7 @@ func Verdichte(ctx context.Context, pfad string, dek *Dekompressor, komp *Kompre
 	if err := ziel.Sync(); err != nil {
 		return abbruch(err)
 	}
-	if err := vergleiche(pfad, neuPfad, dek); err != nil {
+	if err := vergleiche(pfad, neuPfad, strom); err != nil {
 		return abbruch(fmt.Errorf("Prüfung fehlgeschlagen: %w", err))
 	}
 	infoAlt, err := quelle.Stat()
@@ -100,28 +103,54 @@ func Verdichte(ctx context.Context, pfad string, dek *Dekompressor, komp *Kompre
 	return infoAlt.Size(), infoNeu.Size(), nil
 }
 
-// vergleiche prüft, ob zwei Segmente dieselben Datensätze in derselben Reihenfolge enthalten.
-func vergleiche(a, b string, dek *Dekompressor) error {
-	la, err := OeffneSegment(a, dek)
+// vergleiche prüft, ob zwei Segmente dieselben Datensätze in derselben Reihenfolge enthalten (Länge und SHA-256 je
+// Datensatz).
+func vergleiche(a, b string, strom *stromLeser) error {
+	oeffne := func(pfad string) (*os.File, *bufio.Reader, error) {
+		f, err := os.Open(pfad)
+		if err != nil {
+			return nil, nil, fmt.Errorf("Segment %s lässt sich nicht öffnen: %w", pfad, err)
+		}
+		r := bufio.NewReaderSize(f, 1<<20)
+		if _, err := pruefeKopf(r, pfad); err != nil {
+			f.Close()
+			return nil, nil, err
+		}
+		return f, r, nil
+	}
+	fa, la, err := oeffne(a)
 	if err != nil {
 		return err
 	}
-	defer la.Schliesse()
-	lb, err := OeffneSegment(b, dek)
+	defer fa.Close()
+	fb, lb, err := oeffne(b)
 	if err != nil {
 		return err
 	}
-	defer lb.Schliesse()
+	defer fb.Close()
+	summe := sha256.New()
+	naechster := func(r *bufio.Reader) (string, error) {
+		rahmen, _, err := leseRahmen(r)
+		if err != nil {
+			return "", err
+		}
+		summe.Reset()
+		z := &zaehler{w: summe, crc: crc32.New(castagnoli)}
+		if err := strom.nach(z, rahmen); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%d %x", z.n, summe.Sum(nil)), nil
+	}
 	for i := 0; ; i++ {
-		ra, ea := la.NaechsterRoh()
-		rb, eb := lb.NaechsterRoh()
+		ra, ea := naechster(la)
+		rb, eb := naechster(lb)
 		if errors.Is(ea, io.EOF) && errors.Is(eb, io.EOF) {
 			return nil
 		}
 		if ea != nil || eb != nil {
 			return fmt.Errorf("Datensatz %d: Original %v, neu %v", i, ea, eb)
 		}
-		if !bytes.Equal(ra, rb) {
+		if ra != rb {
 			return fmt.Errorf("Datensatz %d weicht ab", i)
 		}
 	}
@@ -149,6 +178,11 @@ func SchaetzeErsparnis(ctx context.Context, pfad string, dek *Dekompressor, komp
 	if art != kopfLive {
 		return 0, ErrSchonVerdichtet
 	}
+	strom, err := dek.stromLeser()
+	if err != nil {
+		return 0, err
+	}
+	defer strom.schliesse()
 	// Stellen: höchstens probenStellen, bei großen Datensätzen so viele, wie die Probe fasst (nach dem ersten)
 	var abstand, jeStelle int64
 	pos := int64(len(segmentKopf))
@@ -173,12 +207,13 @@ func SchaetzeErsparnis(ctx context.Context, pfad string, dek *Dekompressor, komp
 			stellen := min(probenStellen, max(probe/n, 1))
 			abstand, jeStelle = max(info.Size()/stellen, 1), max(probe/stellen, 1)
 		}
-		roh, err := dek.Entpacke(rahmen)
-		if err != nil {
+		gepackt := &zaehler{w: io.Discard, crc: crc32.New(castagnoli)}
+		w := komp.schreiberFuer(gepackt)
+		if err := errors.Join(strom.nach(w, rahmen), w.Close()); err != nil {
 			return 0, fmt.Errorf("Probe aus %s: %w", pfad, err)
 		}
 		alt += int64(len(rahmen))
-		neu += min(int64(len(komp.Packe(roh))), int64(len(rahmen)))
+		neu += min(gepackt.n, int64(len(rahmen)))
 		genommen += int64(len(rahmen))
 		if ausStelle += int64(len(rahmen)); ausStelle >= jeStelle {
 			stelle, ausStelle = beginn/abstand+1, 0

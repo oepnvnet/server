@@ -208,3 +208,30 @@ func TestProbeUndBelassen(t *testing.T) {
 		t.Fatal("abgebrochenes Nachverdichten hat das Segment verändert")
 	}
 }
+
+// Der nächtliche Lauf darf einen großen Datensatz nicht im Ganzen entpacken: Die NeTEx-Datei von OpenStation (300 MB)
+// belegte dabei jede Nacht 1,1 GiB (#28).
+func TestVerdichteOhneGanzenDatensatz(t *testing.T) {
+	const groesse = 128 << 20
+	dir := t.TempDir()
+	k1, _ := NeuerKompressor(1, nil)
+	s, _ := NeuerSchreiber(SchreiberOptionen{Wurzel: dir, Quelle: "q", Zerlegung: "keiner", VollstandAbstand: time.Hour, Kompressor: k1})
+	schreibe(t, s, Datensatz{Zeit: t0, Strom: "a", Art: ArtAntwort, Inhalt: bytes.Repeat([]byte("<StopPlace id=\"Gleis 7\"/>\n"), groesse/26)})
+	s.Schliesse()
+	pfad := SegmentPfad(dir, "q", t0)
+	dek, _ := NeuerDekompressor(nil)
+	k2, _ := NeuerKompressor(2, nil)
+
+	var vorher, nachher runtime.MemStats
+	runtime.ReadMemStats(&vorher)
+	if _, err := SchaetzeErsparnis(context.Background(), pfad, dek, k2, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Verdichte(context.Background(), pfad, dek, k2); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&nachher)
+	if belegt := nachher.TotalAlloc - vorher.TotalAlloc; belegt > groesse/2 {
+		t.Fatalf("Probe, Packen und Prüfen legten %d MiB an, der Datensatz hat %d MiB", belegt>>20, groesse>>20)
+	}
+}

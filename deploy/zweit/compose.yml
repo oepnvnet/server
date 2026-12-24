@@ -85,7 +85,7 @@ services:
     ports:
       - "127.0.0.1:${ZWEIT_PORT_SAMMLER:-18190}:8080"
     cpus: ${ZWEIT_SAMMLER_CPUS:-0.5}
-    mem_limit: ${ZWEIT_SAMMLER_SPEICHER:-1536m} # die tägliche NeTEx-Datei (rund 300 MB XML) braucht kurz rund 1,1 GiB, sonst rund 20 MiB
+    mem_limit: ${ZWEIT_SAMMLER_SPEICHER:-1536m} # die tägliche NeTEx-Datei (rund 300 MB XML) braucht beim Abruf kurz rund 0,4 GiB, sonst rund 20 MiB
     stop_grace_period: 60s
 
   # liest die Rohdaten des laufenden Stapels nur lesend (Wiedergabe) und schreibt in die eigene ClickHouse
