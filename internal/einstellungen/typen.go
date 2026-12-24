@@ -540,6 +540,7 @@ type Auskunft struct {
 	ReiseZeitenMaxTage      int      `toml:"reise_zeiten_max_tage"`        // höchstens so viele abgeschlossene Tage, die jüngsten
 	ReiseZeitenMinTage      int      `toml:"reise_zeiten_min_tage"`        // unter so vielen Tagen weist die Antwort auf die schmale Grundlage hin
 	ReiseZeitenGleichzeitig int      `toml:"reise_zeiten_gleichzeitig"`    // so viele Tage rechnen gleichzeitig, über alle Anfragen
+	ReiseGleichzeitig       int      `toml:"reise_einzeln_gleichzeitig"`   // so viele einzelne Reisen (/reise/einzeln) rechnen gleichzeitig; weitere warten
 	ReiseZeitenStand        int      `toml:"reise_zeiten_stand"`           // Stand der Rechenweise; erhöhen, wenn sich Suche oder Reisender ändern: gespeicherte Ergebnisse älterer Stände gelten nicht mehr
 	ReiseZeitenAufbewahrung Dauer    `toml:"reise_zeiten_aufbewahrung"`    // gespeicherte Reisezeiten und gefragte Strecken bleiben so lange; nachts ergänzt werden nur Strecken, die in dieser Zeit gefragt wurden
 	ReiseZeitenNachtStunde  int      `toml:"reise_zeiten_nacht_stunde"`    // zu dieser Stunde (Ortszeit) ergänzt die Auskunft gefragte Strecken um neue Tage und räumt ab; -1 schaltet das ab
@@ -551,7 +552,8 @@ type Auskunft struct {
 	AntwortenGepacktMB      int      `toml:"antworten_gepackt_mb"`         // gepackte Antworten mit festem ETag im Speicher (MB); 0: jedes Mal packen
 	ReiseEinzelnSpeicherMB  int      `toml:"reise_einzeln_speicher_mb"`    // Antworten von /reise/einzeln über abgeschlossene Tage, höchstens so viele MB; 0: aus
 	ReiseZeitenAuftraege    int      `toml:"reise_zeiten_auftraege"`       // so viele verschiedene Rechnungen laufen höchstens zugleich; gleiche Anfragen teilen sich eine
-	ReiseZeitenFrist        Dauer    `toml:"reise_zeiten_frist"`           // eine Rechnung endet spätestens nach dieser Zeit, auch ohne Verbindung zur Seite
+	ReiseZeitenFrist        Dauer    `toml:"reise_zeiten_frist"`           // eine Rechnung endet spätestens nach dieser Zeit
+	ReiseZeitenVerlassen    Dauer    `toml:"reise_zeiten_verlassen"`       // fragt so lange niemand mehr nach einer laufenden Rechnung, endet sie; 0: sie rechnet zu Ende
 	ReiseZeitenNachlauf     Dauer    `toml:"reise_zeiten_nachlauf"`        // so lange bleibt eine fertige Rechnung abrufbar, etwa nach einem Abbruch der Verbindung
 	ReiseZeitenAbschnitt    Dauer    `toml:"reise_zeiten_abschnitt"`       // so lange dauert eine Antwort mit Fortschritt höchstens; danach fragt die Seite weiter
 	PrognoseStufenMin       []int    `toml:"prognose_stufen_min"`          // Güte der Prognosen: so viele Minuten vor der tatsächlichen Ankunft wird die Vorhersage geprüft

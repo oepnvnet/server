@@ -90,15 +90,15 @@ func TestSortiereVerbindungen(t *testing.T) {
 	for _, ausreisser := range []bool{false, true} {
 		v := make([]verbindung, 5000)
 		for i := range v {
-			ab := 1_791_000_000 + zufall.Int64N(600)
-			v[i] = verbindung{ab: ab, an: ab + zufall.Int64N(300), ff: int32(i / 7), posVon: uint16(i % 7)}
+			ab := 90_000 + zufall.Int32N(600)
+			v[i] = verbindung{ab: ab, an: ab + zufall.Int32N(300), ff: int32(i / 7), posVon: uint16(i % 7)}
 		}
 		if ausreisser {
 			v[17].an += 400 * 86400
 		}
 		soll := slices.Clone(v)
 		slices.SortStableFunc(soll, func(x, y verbindung) int { return cmp.Or(cmp.Compare(x.ab, y.ab), cmp.Compare(x.an, y.an)) })
-		if ist := sortiereVerbindungen(v); !slices.Equal(ist, soll) {
+		if ist, _ := sortiereVerbindungen(v, make([]verbindung, 0, 6000)); !slices.Equal(ist, soll) {
 			t.Fatalf("Reihenfolge weicht ab (Ausreißer %v)", ausreisser)
 		}
 	}

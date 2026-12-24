@@ -144,6 +144,7 @@ reise_zeiten_block = "3h"                   # Abfahrtszeiten in diesem Abstand t
 reise_zeiten_max_tage = 28                  # höchstens so viele abgeschlossene Tage, die jüngsten
 reise_zeiten_min_tage = 10                  # unter so vielen Tagen weist die Antwort auf die schmale Grundlage hin
 reise_zeiten_gleichzeitig = 2               # so viele Tage rechnen gleichzeitig, über alle Anfragen (1 bis 64)
+reise_einzeln_gleichzeitig = 1              # so viele einzelne Reisen (ein Tag im Einzelnen) rechnen gleichzeitig, weitere warten (1 bis 64)
 reise_zeiten_speicher = 2000                # so viele Ergebnisse (Paar × Tag) hält der Zwischenspeicher
 reise_einzeln_speicher_mb = 32                # Antworten von /reise/einzeln über abgeschlossene Tage im Speicher (MB, 0 bis 4096; 0: aus)
 # Köpfe für Browser und den Zwischenspeicher im Eingangsproxy (docs/betrieb.md, „Zwischenspeicher und Köpfe“)
@@ -153,7 +154,8 @@ cache_abgeschlossen = "24h"                   # nur abgeschlossene Tage: max-age
 cache_abgeschlossen_veraltet = "168h"         # … veraltet ausliefern, während neu gefragt wird (0s bis 8760h)
 antworten_gepackt_mb = 64                     # gepackte Antworten mit festem ETag im Speicher (MB, 0 bis 4096)
 reise_zeiten_auftraege = 6                  # so viele verschiedene Rechnungen höchstens zugleich; gleiche Anfragen teilen sich eine (1 bis 1000)
-reise_zeiten_frist = "30m"                  # eine Rechnung endet spätestens danach, auch ohne Verbindung zur Seite (1m bis 24h)
+reise_zeiten_frist = "30m"                  # eine Rechnung endet spätestens danach (1m bis 24h)
+reise_zeiten_verlassen = "10s"              # fragt so lange niemand mehr nach einer laufenden Rechnung, endet sie (0 bis 24h; 0: sie rechnet zu Ende)
 reise_zeiten_nachlauf = "15m"               # so lange bleibt eine fertige Rechnung abrufbar, etwa nach einem Verbindungsabbruch (0 bis 24h)
 reise_zeiten_abschnitt = "2s"               # eine Antwort mit Fortschritt dauert höchstens so lange, dann fragt die Seite weiter (100ms bis 10m)
 reise_zeiten_stand = 6                      # Stand der Rechenweise; erhöhen, wenn sich Suche oder Reisender ändern (ältere Ergebnisse gelten dann nicht mehr)

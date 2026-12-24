@@ -323,6 +323,7 @@ func (a *Auskunft) reisezeitenHTTP(w http.ResponseWriter, r *http.Request) {
 		schreibeJSON(w, status, f)
 		return
 	}
+	defer x.hoere(a.e.ReiseZeitenVerlassen.D())()
 	if q.Get("fortschritt") != "1" {
 		ant, err := x.warte(r.Context())
 		if err != nil {

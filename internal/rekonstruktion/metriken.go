@@ -85,9 +85,7 @@ func (a *Auskunft) registriereMetriken(reg prometheus.Registerer) {
 			return float64(a.auftraege.laufend())
 		}),
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "fahrtenschreiber_reise_zeiten_tage_laufend", Help: "Tage, die /reise/zeiten gerade rechnet (höchstens auskunft.reise_zeiten_gleichzeitig)"}, func() float64 {
-			a.reise.mu.Lock()
-			defer a.reise.mu.Unlock()
-			return float64(len(a.reise.sem))
+			return float64(len(a.plaetze.tage))
 		}),
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "fahrtenschreiber_reise_zeiten_tage_wartend", Help: "Tage von /reise/zeiten, die auf einen freien Platz zum Rechnen warten"}, func() float64 {
 			return float64(reiseTageWartend.Load())

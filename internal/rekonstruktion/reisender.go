@@ -1,6 +1,9 @@
 package rekonstruktion
 
-import "fmt"
+import (
+	"context"
+	"fmt"
+)
 
 // Ereignis ist ein Schritt im Verlauf des realistischen Reisenden.
 type Ereignis struct {
@@ -30,6 +33,7 @@ type Reisender struct {
 	tage []Tag
 	ziel []Fussweg
 	text func(h int32) string
+	ctx  context.Context // Anfrage, nil: keine; endet sie, endet die Reise ohne Ergebnis
 }
 
 func NeuerReisender(r *Router, tage []Tag, ziel []Fussweg) *Reisender {
@@ -78,7 +82,7 @@ func (rs *Reisender) Reise(ab int64, start []Startpunkt, direkt int32) Verlauf {
 	jetzt := ab
 	art := "geplant"
 	for {
-		plan := rs.r.Suche(Suche{Ab: jetzt, Start: start, Ziel: rs.ziel, Direkt: direkt, Bis: uint32(jetzt), Tage: rs.tage, Gesperrt: gesperrt})
+		plan := rs.r.Suche(Suche{Ab: jetzt, Start: start, Ziel: rs.ziel, Direkt: direkt, Bis: uint32(jetzt), Tage: rs.tage, Gesperrt: gesperrt, Kontext: rs.ctx})
 		if !plan.Gefunden {
 			v.Ereignisse = append(v.Ereignisse, Ereignis{Zeit: jetzt, Art: "nicht_erreicht", Halt: v.Halt, Fahrt: -1, Text: "Nach damaligem Wissen gab es keine Verbindung mehr zum Ziel."})
 			return v
