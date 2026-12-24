@@ -287,8 +287,10 @@ func liesTagDatei(r io.Reader, d Datum, soll tagAbdruck, p *Fahrplan, g tagDatei
 		fl.quelle[i] = l.u8()
 	}
 	for i := range fl.werte {
-		x := aenderung{t: l.u16(), ps: l.u16(), an: int16(l.u16()), ab: int16(l.u16())}
-		for _, v := range []*int16{&x.an, &x.ab} { // Dateien bis Version 0.14 hielten unmögliche Zeiten gekappt fest (verspaetung)
+		b := l.hole(8) // ein Zugriff je Änderung statt vier: es sind bis zu 10 Mio. je Tag
+		x := aenderung{t: binary.LittleEndian.Uint16(b), ps: binary.LittleEndian.Uint16(b[2:]),
+			an: int16(binary.LittleEndian.Uint16(b[4:])), ab: int16(binary.LittleEndian.Uint16(b[6:]))}
+		for _, v := range [...]*int16{&x.an, &x.ab} { // Dateien bis Version 0.14 hielten unmögliche Zeiten gekappt fest (verspaetung)
 			if *v == math.MaxInt16 || *v == -math.MaxInt16 {
 				*v = keinWert
 			}

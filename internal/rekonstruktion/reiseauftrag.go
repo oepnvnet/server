@@ -15,7 +15,8 @@ import (
 // Reisezeiten als Auftrag: Eine Rechnung läuft unabhängig von der Verbindung, die sie angestoßen hat. Gleiche
 // Anfragen teilen sich einen Auftrag. Die Seite holt die Schritte in Abschnitten von auskunft.reise_zeiten_abschnitt
 // (je Abschnitt eine kurze Antwort, die auch ein puffernder Proxy sofort weitergibt) und setzt mit ab= und auftrag=
-// fort. Bricht die Verbindung ab, rechnet der Auftrag weiter und legt das Ergebnis ab; die nächste Anfrage findet es.
+// fort. Bricht die Verbindung kurz ab, rechnet der Auftrag weiter. Fragt auskunft.reise_zeiten_verlassen lang niemand
+// mehr nach ihm, endet er; seine fertigen Tage bleiben im Zwischenspeicher.
 
 // ErrAusgelastet: es laufen schon auskunft.reise_zeiten_auftraege Rechnungen.
 var ErrAusgelastet = errors.New("ausgelastet")
@@ -29,6 +30,37 @@ type reiseAuftrag struct {
 	err    error
 	ende   time.Time
 	neu    chan struct{} // wird bei jeder neuen Zeile geschlossen und ersetzt
+
+	hoerer    int         // Anfragen, die gerade auf den Auftrag warten
+	verlassen *time.Timer // läuft, solange niemand wartet, und beendet dann die Rechnung
+	abbruch   func()      // beendet die Rechnung
+}
+
+// hoere meldet eine Anfrage an, die auf den Auftrag wartet; die Rückgabe meldet sie ab. Wartet danach frist lang niemand,
+// endet die Rechnung (frist 0: nie).
+func (x *reiseAuftrag) hoere(frist time.Duration) func() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.hoerer++
+	if x.verlassen != nil {
+		x.verlassen.Stop()
+	}
+	return func() {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		x.hoerer--
+		if x.hoerer == 0 && frist > 0 && !x.fertig && x.abbruch != nil {
+			x.verlassen = time.AfterFunc(frist, x.beendeVerlassen)
+		}
+	}
+}
+
+func (x *reiseAuftrag) beendeVerlassen() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.hoerer == 0 && !x.fertig {
+		x.abbruch()
+	}
 }
 
 type reiseAuftraege struct {
@@ -112,8 +144,9 @@ func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string
 	if x, ok := s.m[k]; ok {
 		x.mu.Lock()
 		gescheitert := x.fertig && x.err != nil
+		beendet := x.fertig && errors.Is(x.err, context.Canceled) // niemand hat mehr gefragt; wer jetzt fragt, braucht eine neue Rechnung
 		x.mu.Unlock()
-		if !(neu && gescheitert) {
+		if !(neu && gescheitert) && !beendet {
 			return x, nil
 		}
 	}
@@ -122,10 +155,10 @@ func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string
 		return nil, ErrAusgelastet
 	}
 	s.n++
-	x := &reiseAuftrag{id: strconv.Itoa(s.n), neu: make(chan struct{})}
+	ctx, stop := context.WithTimeout(context.Background(), a.e.ReiseZeitenFrist.D())
+	x := &reiseAuftrag{id: strconv.Itoa(s.n), neu: make(chan struct{}), abbruch: stop}
 	s.m[k] = x
 	go func() {
-		ctx, stop := context.WithTimeout(context.Background(), a.e.ReiseZeitenFrist.D())
 		defer stop()
 		ctx = nutzung.MitBesucher(ctx, besucher) // zählt die Verbindung unter dem Besucher, der sie fragte
 		ant, err := a.Reisezeiten(ctx, von, nach, vonH, bisH, art, func(s ReiseSchritt) { x.zeile(s) })
