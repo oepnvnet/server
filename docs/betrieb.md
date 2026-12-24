@@ -1916,8 +1916,9 @@ ssh oepnv 'sudo install -m 644 -o 65532 -g 65532 /tmp/strecken.json.gz /daten/oe
   sudo install -m 644 -o 65532 -g 65532 /tmp/strassen.json.gz /daten/oepnv/zweit/gleise/strassen/'
 ```
 
-Die Auskunft liest die Verläufe der Fahrzeugkarte einmal je Fahrplan (Issue #92): Nach neuen Dateien den Dienst neu
-starten (`docker restart oepnv-zweit-auskunft-1`). Fehlen die Dateien oder sind sie aus einem älteren Format, läuft die
+Neue Dateien gelten ohne Neustart: Die Auskunft prüft alle `auskunft.karte_gleise_pruefen` (1 min), ob sich eine
+geändert hat, und liest sie im Hintergrund; bis dahin gelten die bisherigen Verläufe weiter, auch wenn die neue Datei
+nicht lesbar ist. Fehlen die Dateien oder sind sie aus einem älteren Format, läuft die
 Karte weiter: ohne Datei auf Luftlinien, mit einer Datei ohne `tempo` mit gleichmäßiger Bewegung. Kommt ein neuer
 Fahrplan, haben neue Paare von Halten keinen Verlauf, bis die Dateien neu gerechnet sind.
 

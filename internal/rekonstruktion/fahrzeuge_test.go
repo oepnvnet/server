@@ -9,11 +9,13 @@ import (
 	"math"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/gleise"
 )
 
@@ -270,6 +272,50 @@ func TestFahrzeugWegAusStreckendatei(t *testing.T) {
 	f2 := findeFahrzeug(x, 1)
 	if v, art, _ := x.verlaufPunkte(f2, f2.beine[0], 2); art != wegLuftlinie || len(v) < 2 || !nahe(v[0][0], 52.1) || !nahe(v[len(v)-1][0], 52.3) {
 		t.Fatalf("RB2 (B–D, nicht in der Datei) als Luftlinie von B nach D erwartet: %s, %v", art, v)
+	}
+}
+
+// Eine neue Streckendatei gilt ohne Neustart (#92); eine unlesbare lässt die bisherigen Verläufe stehen.
+func TestFahrzeugNeueStreckendatei(t *testing.T) {
+	pfad := filepath.Join(t.TempDir(), "strecken.json.gz")
+	schreibe := func(lon float64) {
+		t.Helper()
+		v := gleise.Kodiere([]gleise.Punkt{{52.1, 13.0}, {52.15, lon}, {52.2, 13.0}})
+		if err := gleise.Schreibe(pfad, &gleise.Datei{Toleranzen: []float64{10}, Strecken: []gleise.Strecke{{Von: "B", Nach: "C", Meter: 13000, Stufen: []string{v}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	schreibe(13.05)
+	a := fahrzeugAuskunft(t, pfad, 8, 20)
+	a.e.KarteGleisePruefen = einstellungen.Dauer(time.Nanosecond)
+	// knickBei fragt immer wieder nach dem Stand, bis F1 am erwarteten Knick steht
+	knickBei := func(lon float64) bool {
+		for ende := time.Now().Add(5 * time.Second); time.Now().Before(ende); time.Sleep(5 * time.Millisecond) {
+			s, err := a.rechneFahrzeugStand(context.Background(), a.p, zeit(a.p, 8, 20))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f := findeFahrzeug(s, 0); f != nil && nahe(f.lon, lon) {
+				return true
+			}
+		}
+		return false
+	}
+	if !knickBei(13.05) {
+		t.Fatal("Verlauf der ersten Datei erwartet")
+	}
+	schreibe(12.93)
+	if !knickBei(12.93) {
+		t.Fatal("die neue Datei gilt nicht")
+	}
+	if err := os.WriteFile(pfad, []byte("halb kopiert"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		time.Sleep(5 * time.Millisecond)
+		if !knickBei(12.93) {
+			t.Fatal("eine unlesbare Datei darf die bisherigen Verläufe nicht verdrängen")
+		}
 	}
 }
 
