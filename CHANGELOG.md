@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.19 (24.12.2026)
+
 - Neuaufbau: Der Rückweg nach einem gescheiterten Tausch meldet Erfolg erst, wenn Datenbanken und Ordner nachweislich wieder die
   von vorher sind; sonst sagt er, wie es weitergeht. „Aufgeholt“ prüft den gespeicherten Stand jeder Quelle, und eine Prüfung,
   die selbst scheitert, gilt nicht mehr als bestanden.
