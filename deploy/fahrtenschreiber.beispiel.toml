@@ -564,7 +564,7 @@ gleiswechsel_umkreis = 400                  # IRIS-Stationen in so vielen Metern
 # Leihräder und Roller
 leih_rueckblick = "24h"                     # so weit zurück gilt die jüngste Meldung eines Fahrzeugs als Bestand (10m bis 168h)
 leih_umkreis = 300                          # Fahrzeuge in so vielen Metern um einen Halt oder Bahnhof zählen (25 bis 3000)
-leih_arten = ["Rad|Räder|bicycle,bike,nextbike,callabike,cab:,fifteen", "Roller|Roller|scooter,voi,bolt,zeus.city,yimi,lime,tier"]  # erste passende Art gilt
+leih_arten = ["Rad|Räder|bicycle,bike,nextbike,callabike,cab:,fifteen", "Roller|Roller|scooter,ridedott,voi,bolt,zeus,yimi,lime,tier,rideatom,hopp", "Auto|Autos|carsharing,stadtmobil,teilauto,flinkster,getaround,naturenergie,gruene-flotte,mikar,deer"]  # erste passende Art gilt
 leih_sonst = "Leihfahrzeug|Leihfahrzeuge"   # Name für Fahrzeuge ohne passendes Muster
 leih_raster = 40                            # Felder über die Breite des Kartenausschnitts (4 bis 400)
 leih_max_breite_km = 80                     # breitere Ausschnitte zeigen keine Leihfahrzeuge (1 bis 2000)

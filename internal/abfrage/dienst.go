@@ -86,6 +86,7 @@ type Dienst struct {
 	belegt        int                // Größe aller Antworten in allgemein als JSON
 	fertig        map[string]bool    // feste Tage (ankunft_lauf), siehe istFest
 	fertigBis     time.Time          // bis dahin gilt fertig, danach neu lesen
+	leih          leihStand          // Leihfahrzeuge der Karte (/karte/leihen)
 	u             *Ursachen
 	gleis         *gleisWege // Wege auf den Gleisen für die Karte (MitGleisen), nil: ohne Streckendatei
 	strasse       *gleisWege // Wege der Busse auf Straßen (MitStrassen), nil: ohne Datei

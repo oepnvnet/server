@@ -125,6 +125,7 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		go dienst.LadeWege()
 		vorab = append(vorab, dienst.Aufwaermen)
 		ak.MitRouten(dienst.Routen)
+		ak.MitEbenen(abfrage.KartenEbenen())
 		var schreiber atomic.Pointer[rekonstruktion.Faktenschreiber]
 		ak.MitInternenRouten(rekonstruktion.FaktenNeuRoute(&schreiber, ed.NeuSchreibenMaxTage))
 		go func() {

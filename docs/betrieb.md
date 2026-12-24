@@ -269,7 +269,7 @@ feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
   `anlagen_verlauf`, `bahnhoefe_im_netz`, `bahnhof_lage`, `bahnsteige_am`, `editor_datenstand`, `editor_frage`,
   `editor_werte`, `editor_zusatz`, `entstehung`, `erkunden_karte`, `erkunden_kennzahlen`, `erkunden_pivot`,
   `erkunden_rangliste`, `erkunden_verlauf`, `evas_fuer`, `gleiswechsel_je_bahnhof`, `gleiswechsel_je_stunde`,
-  `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
+  `karte_leih_frei`, `karte_leih_stationen`, `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
   `nutzung_rangliste`, `nutzung_suchen`, `nutzung_verteilt`, `orte_gemeinden`, `orte_standort`, `plan_netz`,
   `plan_version`, `puffer_am`, `suche_orte`, `ursachen`, `verbindungen_plan`, `verbindungen_werte`, `wetter_zu`,
   `zahlen_gattungen`, `zahlen_stufen`, `zahlen_tag`, `zahlen_verlauf`, `zusaetze`, `zusammenhang_land`,
@@ -1509,6 +1509,14 @@ Danach `http://127.0.0.1:18082/` öffnen.
 | `/karte/baustellen?zeit&rahmen&linien=0\|1` | Autobahn-Ereignisse im Stand des Zeitpunkts, aus `autobahn_ereignis` |
 | `/karte/baustelle?id&zeit` | ein Autobahn-Ereignis mit Beschreibung und Linie |
 | `/karte/warnungen` | aktuelle NINA-Warnflächen (mowas, dwd, lhp, police) |
+| `/karte/warnung?id` | Text einer dieser Warnungen: Beschreibung, was zu tun ist, Gebiet, Absender |
+| `/karte/halte/{z}/{x}/{y}` | Halte für die Live-Karte, je Station einer; Stufen in `/karte/konfig` unter `ebenen.halte` |
+| `/karte/ausfaelle/{z}/{x}/{y}?zeit` | Halte, an denen Abfahrten der nächsten Stunde ausfallen (`n`), im Stand der Fahrzeugkarte |
+| `/karte/linie?name&bei&zoom` | ganze Linie: Weg, Halte, Endhalte, Rahmen. `name` ist `linie_seite`; `mehrfach`: den Namen gibt es an mehreren Orten, dann wählt `bei=Breite,Länge` den nächsten |
+| `/karte/linie/fahrzeuge?name&bei&zoom&zeit` | alles, was gerade auf ihr fährt, in der Form von `/karte/fahrzeuge` |
+| `/karte/baustellen/{z}/{x}/{y}` | Baustellen, Sperrungen und Warnungen auf Autobahnen, die jetzt gelten, nur mit Titel (Zoomstufe 6) |
+| `/karte/aufzuege` | Aufzüge und Rolltreppen außer Betrieb in ganz Deutschland; `halte` nennt den Bahnhof, wie Karte und Tafel ihn nennen |
+| `/karte/leihen/{z}/{x}/{y}` | freie Räder, Roller und Autos, Stationen mit ihrer Zahl (Zoomstufe 12) |
 
 - Antworten der Karte gehen kompakt und, wenn der Browser es annimmt, gzip-gepackt raus.
   `/karte/lage` nutzt kurze Schlüssel ohne Namen (Legende in `/karte/konfig` unter
@@ -1636,6 +1644,23 @@ sie entsteht erst, wenn ein Fahrzeug den Abschnitt fährt, nicht alle beim Eintr
 Feinste Stufe 1 m und Kurven (Streckendateien Fassung 3, ganz Deutschland), dieselben Kacheln: 686 statt 628 KB roh,
 164 statt 134 KB gzip (je Fahrzeug 188 statt 153 B gzip); eine Fahrt 9,5 statt 8,6 KB roh; Verläufe im Speicher 127
 statt 81 MB.
+
+### Ebenen der Live-Karte
+
+`/karte/konfig` nennt unter `ebenen`, was dieser Server liefert und in welchen Kacheln. Jede Ebene kommt aus dem Speicher,
+damit viele Ausschnitte keine Abfragen kosten:
+
+- **Halte** entstehen beim ersten Aufruf aus dem Fahrplan (rund 1,5 s, 15 MB) und neu, sobald die Namen der Stationen da sind
+  („Marienplatz (München)“). Verbünde führen manchen Halt mehrfach: gleicher Name im Umkreis von 1 km ist ein Punkt.
+- **Ausfälle** zählt die Fahrzeugkarte beim Rechnen ihres Stands mit; eigene Rechenzeit kosten sie kaum.
+- **Linien** hängen über gemeinsame Halte zusammen. Gibt es „1 · DB Regio Bus Bayern“ in zwei Städten, sind das zwei Linien.
+  Die letzten bleiben im Speicher, höchstens 8 MB. Seltene Stücke ohne bekannten Verlauf (unter 10 % der Fahrten) fehlen.
+- **Baustellen** liest die Auskunft höchstens alle 5 Minuten, wenn jemand die Ebene zeigt.
+- **Leihfahrzeuge** ebenso: Stationen aus `gbfs_station_status`, dazu freie Fahrzeuge, die sich in `editor.leih_rueckblick`
+  gemeldet haben. Wer länger still steht als das, fehlt.
+
+Namensnennung auf der Karte: Warnungen BBK (NINA) und Deutscher Wetterdienst, Baustellen Die Autobahn GmbH des Bundes, Aufzüge DB
+InfraGO, Leihfahrzeuge MobiData BW und die Anbieter.
 
 ## Kartengrund
 

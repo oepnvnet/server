@@ -26,7 +26,9 @@ type TafelZeile struct {
 	Verspaetung *float64   `json:"verspaetung_min,omitempty"`
 	Linie       string     `json:"linie"`
 	Nummer      string     `json:"nummer,omitempty"`
-	Zug         string     `json:"zug"` // wie auf der Anzeige: „ICE 556“, im Nahverkehr die Linie
+	Fahrt       string     `json:"fahrt"`       // Kennung für /karte/fahrzeug
+	LinieSeite  string     `json:"linie_seite"` // Name für /linie/<Name> und /karte/linie
+	Zug         string     `json:"zug"`         // wie auf der Anzeige: „ICE 556“, im Nahverkehr die Linie
 	Verkehr     string     `json:"verkehr"`
 	Richtung    string     `json:"richtung"`  // Ziel bei Abfahrten, Herkunft bei Ankünften
 	ZielName    string     `json:"ziel_name"` // richtung ausgeschrieben: „Mönchengladbach Hbf/Europaplatz“ statt „MG Hbf /Europaplatz“
@@ -184,6 +186,7 @@ func (a *Auskunft) Bahntafel(ctx context.Context, name string, t time.Time, art,
 			}
 			z.Lage(p, f, basis, bisWissen, &l)
 			x := a.tafelZeile(p, f, treffer, soll, art, &l)
+			x.Fahrt, x.LinieSeite = p.fahrzeugID(tag, f), linieSeite(p.Linien[p.Fahrten[f].Linie])
 			if eff := x.Soll.Unix(); (x.Ist != nil && x.Ist.Unix() < grenze) || (x.Ist == nil && eff < grenze) {
 				continue
 			}
