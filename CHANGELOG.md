@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.0 (24.12.2026)
+
 ## 0.14.37 (24.12.2026)
 
 - Zweiter Stapel: `sammler-uebernehmen.sh` nimmt Quellen, die nur er abrief (Umweltdaten), mit in den gemeinsamen Rohspeicher
