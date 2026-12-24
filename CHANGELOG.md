@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.15 (24.12.2026)
+
 - Reise: Der erste Zug gilt nicht mehr als verpasst, wenn er laut Meldung eine Minute vor Plan abfuhr und die Quelle nur
   ganze Minuten kennt. Umstiege rechnen wie bisher. (`auskunft.reise_zeiten_stand` 10) #156
 
