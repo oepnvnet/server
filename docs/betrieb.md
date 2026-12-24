@@ -2367,6 +2367,12 @@ next.oepnv.net gilt nur dort): `sudo OBERFLAECHE_ZIEL=/daten/oepnv/zweit/oberfla
 
 ### Den bisherigen Stapel ablösen
 
+Seit dem 24.12.2026, 20:27 UTC, stehen `deploy-auskunft-1` und `deploy-strassen-1`: Beide zusammen passten nicht mehr in
+den Speicher und beendeten sich im Wechsel, 50-mal in 16 Minuten. Der Wächter ist dafür angehalten
+(`/etc/fahrtenschreiber/wachter.aus`); ohne die Datei startete er beide wieder. Sammler, Verarbeiter, `gleise` und
+ClickHouse laufen weiter. Wer die alte Seite braucht, startet erst `docker start deploy-auskunft-1` und wartet, bis
+`127.0.0.1:8082/health` bereit meldet; `systemctl stop oepnv-proxy-eingang` allein zeigt nichts mehr.
+
 Der bisherige Stapel (`deploy-*`) läuft, bis der zweite die ganze Geschichte hat und alle Quellen selbst abruft. Reihenfolge;
 jeder Schritt hat seinen eigenen Rückweg:
 
@@ -2390,9 +2396,10 @@ dürfen nie zugleich laufen: `ausrollen.sh` und `zurueck.sh` brechen dann ab. De
 mehr mit `docker compose up` angefasst werden. In einer Sandbox geprüft: Übernahme, stille Quelle (von selbst zurück),
 beide zugleich, Rückweg.
 
-Bis zur Übernahme ruft der zweite Stapel seine fünf Quellen in den eigenen Rohspeicher ab. Danach schreibt er nur noch in
-den gemeinsamen. Umweltdaten, deren Geschichte schon im eigenen liegt (`/daten/oepnv/zweit/daten/roh`), müssen vorher
-dorthin umziehen: Der Verarbeiter nimmt je Quelle nur den ersten Ordner, den er findet.
+Bis zur Übernahme ruft der zweite Stapel seine Quellen in den eigenen Rohspeicher ab (`/daten/oepnv/zweit/daten/roh`), danach
+schreibt er in den gemeinsamen. Quellen, die es nur im eigenen gibt (Umweltdaten), zieht das Skript mit Aufzeichnung und
+Gedächtnis der Abrufe um und beim Rückweg zurück: Der Verarbeiter nimmt je Quelle nur den ersten Ordner, den er findet.
+Nachträge (`*.nachtrag`) bleiben im eigenen. War der Wächter schon vorher angehalten, bleibt er es nach dem Rückweg.
 
 **Streckendienste (Schritt 5).** Erst nach Schritt 4: Eine Runde von `strassen` belegt bis zu 9,2 GB, und neben dem
 bisherigen Stapel sind rund 6 GB frei. Die erste Runde lädt die Auszüge (rund 19 GB, `gleise.auszuege_behalten` löscht sie
