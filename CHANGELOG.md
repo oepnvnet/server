@@ -5,6 +5,16 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.36 (24.12.2026)
+
+- Karte: `GET /karte/suche?text=` findet Halte und Linien in ganz Deutschland mit ihrer Lage, auch wo die Karte noch nichts
+  geladen hat, dazu ein Fahrzeug der Linie, das gerade fährt (`auskunft.karte_suche_anzahl`). (#84)
+- Karte: Die Tafel eines Fahrzeugs nennt mit `linie_seite` den Namen der Linienseite. (#85)
+- Karte: Entsteht eine Verspätung zwischen zwei Halten, steht der Zug dort, wo er vermutlich stand, statt den ganzen Abschnitt
+  zu schleichen (`beine[].steht`, `auskunft.karte_steht_ab`). (#83)
+
+## 0.14.35 (24.12.2026)
+
 - Neuaufbau der Geschichte: `neuaufbau.sh` prüft jeden Tag, bevor es tauscht (leer, unvollständig, doppelt, falscher Fahrplan,
   verdichtete Tabellen), und schreibt schlechte neu. Die letzten Tage entstehen erst, wenn alle Quellen aufgeholt haben.
   Startet die öffentliche Seite nach dem Tausch nicht, gilt von selbst wieder der Stand davor, auch nach einem harten
@@ -24,6 +34,18 @@ in Konfiguration, Datenformat oder API.
 ## 0.14.33 (24.12.2026)
 
 ## 0.14.32 (24.12.2026)
+
+- Reise: „Frankfurt“ ist Frankfurt am Main statt Frankfurt (Oder). Heißen mehrere Städte so, gewinnt die mit den meisten
+  Fahrten, und `von` und `nach` nennen die anderen unter `auch`, dazu die `gemeinde`. Gleicher Start und gleiches Ziel bekommen
+  sofort eine Meldung.
+- Reise: Unsinn wie „xyz“ führt nicht mehr zu einem Friseur in Belgien. Namen, die kein Halt sind, gelten nur für Orte in
+  Deutschland (`auskunft.photon_laender`), nicht für Läden und Büros, und jedes Wort muss im Treffer stehen.
+- Reise: „koeln“ und „muenchen“ finden Köln und München.
+- Lage: Sie zählt nur, was bis jetzt geschah. `GET /karte/lage` nennt mit `bis`, wie weit sie zählt, und mit `zukunft`, dass
+  ein Zeitpunkt noch kommt; vorher standen dort Verspätungen für später am Tag.
+- Neu: `GET /orte/aehnlich?name=Titisee` schlägt Orte vor, wenn es unter einem Namen keinen gibt.
+- Die Gemeinde Frankfurt (Oder) heißt auch so (`editor.gemeinde_namen`), nicht nur „Frankfurt“. Das gilt für neu geschriebene
+  Tage; ältere zeigen den neuen Namen nach dem Neuschreiben.
 
 ## 0.14.31 (24.12.2026)
 
@@ -70,19 +92,16 @@ in Konfiguration, Datenformat oder API.
   Bruchteilen einer Sekunde statt 4 bis 10.
 - Nach einem Neustart zählt die Auskunft `/start/zahlen` und die Gleiswechsel von heute selbst vorab; alle Besucher warten
   auf dieselbe Rechnung, statt jeder auf eine eigene.
-- Reise: „Frankfurt“ ist Frankfurt am Main statt Frankfurt (Oder). Heißen mehrere Städte so, gewinnt die mit den meisten
-  Fahrten, und `von` und `nach` nennen die anderen unter `auch`, dazu die `gemeinde`. Gleicher Start und gleiches Ziel bekommen
-  sofort eine Meldung.
-- Reise: Unsinn wie „xyz“ führt nicht mehr zu einem Friseur in Belgien. Namen, die kein Halt sind, gelten nur für Orte in
-  Deutschland (`auskunft.photon_laender`), nicht für Läden und Büros, und jedes Wort muss im Treffer stehen.
-- Reise: „koeln“ und „muenchen“ finden Köln und München.
-- Lage: Sie zählt nur, was bis jetzt geschah. `GET /karte/lage` nennt mit `bis`, wie weit sie zählt, und mit `zukunft`, dass
-  ein Zeitpunkt noch kommt; vorher standen dort Verspätungen für später am Tag.
-- Neu: `GET /orte/aehnlich?name=Titisee` schlägt Orte vor, wenn es unter einem Namen keinen gibt.
-- Die Gemeinde Frankfurt (Oder) heißt auch so (`editor.gemeinde_namen`), nicht nur „Frankfurt“. Das gilt für neu geschriebene
-  Tage; ältere zeigen den neuen Namen nach dem Neuschreiben.
 
 ## 0.14.24 (24.12.2026)
+
+- Reise: Eine Rechnung kann die Seite nicht mehr anhalten. Gestern und heute bleiben im Speicher, auch wenn eine Reise über
+  viele Tage rechnet; bisher luden Karte und Tafel sie danach jedes Mal 10 bis 17 s neu. Wer die Seite verlässt, beendet
+  seine Rechnung nach zehn Sekunden (`auskunft.reise_zeiten_verlassen`), eine einzelne Reise sofort. Einzelne Reisen
+  rechnen nacheinander (`auskunft.reise_einzeln_gleichzeitig`), und während ein neuer Fahrplan lädt, rechnet keine.
+- Reise: schneller, bei gleichem Ergebnis. Köln Hbf → Bonn Hbf über sieben Tage braucht 1,5 statt 9,8 s: Die Tage rechnen der
+  Reihe nach, das Netz reicht nur so weit wie nötig, und Tagesdateien lesen sich in einem Drittel der Zeit.
+- Zweiter Stapel: neun statt vier Tage im Speicher (`auskunft.tage_im_speicher`), sieben davon vorab geladen.
 
 ## 0.14.23 (24.12.2026)
 
@@ -91,13 +110,6 @@ in Konfiguration, Datenformat oder API.
 - Karte: „Zu meinem Standort“ darf den Browser nach dem Standort fragen (`Permissions-Policy: geolocation=(self)`).
 - Fehlermeldungen sagen Besuchern, was sie tun können, statt Einstellungen, das Log oder die Kennung des Fahrplans zu
   nennen. Die Ursache steht im Log der Auskunft.
-- Reise: Eine Rechnung kann die Seite nicht mehr anhalten. Gestern und heute bleiben im Speicher, auch wenn eine Reise über
-  viele Tage rechnet; bisher luden Karte und Tafel sie danach jedes Mal 10 bis 17 s neu. Wer die Seite verlässt, beendet
-  seine Rechnung nach zehn Sekunden (`auskunft.reise_zeiten_verlassen`), eine einzelne Reise sofort. Einzelne Reisen
-  rechnen nacheinander (`auskunft.reise_einzeln_gleichzeitig`), und während ein neuer Fahrplan lädt, rechnet keine.
-- Reise: schneller, bei gleichem Ergebnis. Köln Hbf → Bonn Hbf über sieben Tage braucht 1,5 statt 9,8 s: Die Tage rechnen der
-  Reihe nach, das Netz reicht nur so weit wie nötig, und Tagesdateien lesen sich in einem Drittel der Zeit.
-- Zweiter Stapel: neun statt vier Tage im Speicher (`auskunft.tage_im_speicher`), sieben davon vorab geladen.
 
 ## 0.14.22 (24.12.2026)
 
@@ -560,8 +572,6 @@ in Konfiguration, Datenformat oder API.
 - Der nächtliche Antwort-Abgleich bricht bei leeren Antworten nicht mehr ab: Eine leere Antwort oder eine Antwort nach
   einer leeren packt er ohne Bezug. Segmente, die deshalb liegen blieben (etwa `vbn_rt` vom 05.11.2026), legt die
   nächste Nacht ab (#18).
-
-
 
 ## 0.3.11 (17.12.2026)
 

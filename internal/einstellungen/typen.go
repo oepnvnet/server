@@ -635,6 +635,8 @@ type Auskunft struct {
 	KarteFahrzeugeTakt       Dauer    `toml:"karte_fahrzeuge_takt"`       // Fahrzeugkarte: so oft entsteht ein neuer Stand aller fahrenden Fahrzeuge, an der Uhr ausgerichtet
 	KarteFahrzeugeStufen     []string `toml:"karte_fahrzeuge_stufen"`     // Fahrzeugkarte: "ab_zoom|kachel_zoom|klassen" je Stufe, aufsteigend; andere Klassen kommen als Zahl je Zelle
 	KarteFahrzeugeRuhe       Dauer    `toml:"karte_fahrzeuge_ruhe"`       // Fahrzeugkarte: so lange nach der letzten Anfrage rechnet die Auskunft Stände im Voraus
+	KarteStehtAb             Dauer    `toml:"karte_steht_ab"`             // Fahrzeugkarte: Kommt zwischen zwei Halten mindestens so viel Verspätung dazu, stand der Zug so lange, statt den ganzen Abschnitt langsamer zu fahren; 0: aus
+	KarteSucheAnzahl         int      `toml:"karte_suche_anzahl"`         // Suche der Karte: so viele Halte und so viele Linien höchstens
 	KarteFahrzeugeMB         int      `toml:"karte_fahrzeuge_mb"`         // Fahrzeugkarte: Stände vergangener Zeitpunkte und fertige Kacheln höchstens so viele MB
 	LinienOhneGleis          bool     `toml:"linien_ohne_gleis"`          // Linien aus linien_ohne_gleis der Streckendatei mit neuem Typ führen (etwa Busse statt Straßenbahn)
 	KarteLadeLeisteAb        Dauer    `toml:"karte_lade_leiste_ab"`       // Ladeleiste oben erst nach dieser Wartezeit, kurze Anfragen flackern so nicht
