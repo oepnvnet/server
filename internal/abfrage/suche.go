@@ -24,7 +24,7 @@ type suche struct {
 func (d *Dienst) neueSuche(dim *Dimension, text string) (*suche, error) {
 	w := strings.Fields(text)
 	if len(w) > d.e.SucheMaxWoerter {
-		return nil, eingabe("Die Suche hat %d Wörter, höchstens %d sind möglich (editor.suche_max_woerter). Weniger Wörter eingeben.", len(w), d.e.SucheMaxWoerter)
+		return nil, eingabe("Die Suche hat %d Wörter, höchstens %d sind möglich. Weniger Wörter eingeben.", len(w), d.e.SucheMaxWoerter)
 	}
 	s := &suche{dim: dim, woerter: w, vorrang: d.e.SucheVorrang, vorsatz: d.e.SucheVorrangVorsatz}
 	for _, wort := range w {

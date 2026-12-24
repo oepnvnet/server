@@ -23,7 +23,7 @@ import (
 )
 
 // ErrNichtBereit: Der Fahrplan ist noch nicht geladen.
-var ErrNichtBereit = errors.New("Die Auskunft lädt noch den Fahrplan. Bitte später erneut versuchen; den Fortschritt zeigt /health.")
+var ErrNichtBereit = errors.New("Die Seite startet gerade neu. In ein, zwei Minuten geht es weiter.")
 
 // EingabeFehler betrifft Ort oder Zeit der Anfrage (HTTP 400).
 type EingabeFehler struct{ error }
@@ -517,10 +517,10 @@ func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.
 	}
 	zugang, abgang := n.Zugang(start.Lat, start.Lon), n.Zugang(ziel.Lat, ziel.Lon)
 	if len(zugang) == 0 {
-		return nil, EingabeFehler{fmt.Errorf("Im Umkreis von %d m um den Start %q liegt kein Halt. Anderen Ort wählen oder auskunft.zugang_radius erhöhen.", a.e.ZugangRadius, start.Name)}
+		return nil, EingabeFehler{fmt.Errorf("Im Umkreis von %d m um den Start „%s“ hält nichts. Such dir einen Ort in der Nähe eines Halts.", a.e.ZugangRadius, start.Name)}
 	}
 	if len(abgang) == 0 {
-		return nil, EingabeFehler{fmt.Errorf("Im Umkreis von %d m um das Ziel %q liegt kein Halt. Anderen Ort wählen oder auskunft.zugang_radius erhöhen.", a.e.ZugangRadius, ziel.Name)}
+		return nil, EingabeFehler{fmt.Errorf("Im Umkreis von %d m um das Ziel „%s“ hält nichts. Such dir einen Ort in der Nähe eines Halts.", a.e.ZugangRadius, ziel.Name)}
 	}
 	letzter := DatumAus(ab.Add(a.e.MaxReisedauer.D()).In(a.zone))
 	var tage []Tag

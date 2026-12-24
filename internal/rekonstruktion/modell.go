@@ -290,7 +290,7 @@ func (p *Fahrplan) Gueltig(d Datum) error {
 		}
 	}
 	if d < von || d > bis {
-		return fmt.Errorf("Der Fahrplan %s deckt den %s nicht ab, er gilt vom %s bis %s. Einen Tag in diesem Zeitraum wählen.", p.Version, d, von, bis)
+		return fmt.Errorf("Für den %s haben wir keinen Fahrplan, nur für die Zeit vom %s bis %s.", d.Zeit().Format("02.01.2006"), von.Zeit().Format("02.01.2006"), bis.Zeit().Format("02.01.2006"))
 	}
 	return nil
 }

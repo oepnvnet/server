@@ -144,7 +144,7 @@ func (d *Dienst) musterFensterVon(f Musterfrage) (musterFenster, error) {
 		}
 	}
 	if tage := int(bis.Sub(von).Hours()/24) + 1; tage > d.e.MaxZeitraumTage {
-		return musterFenster{}, eingabe("Der Zeitraum umfasst %d Tage, höchstens %d sind möglich (editor.max_zeitraum_tage). Einen kürzeren Zeitraum wählen.", tage, d.e.MaxZeitraumTage)
+		return musterFenster{}, eingabe("Der Zeitraum umfasst %d Tage, höchstens %d sind möglich. Einen kürzeren Zeitraum wählen.", tage, d.e.MaxZeitraumTage)
 	}
 	return musterFenster{von: von.Format(time.DateOnly), bis: bis.Format(time.DateOnly)}, nil
 }

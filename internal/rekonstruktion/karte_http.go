@@ -66,7 +66,7 @@ func (a *Auskunft) kartenFehler(w http.ResponseWriter, err error) {
 		schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{"Die Anfrage wurde beendet, bevor die Karte fertig war. Die Seite neu laden; die Echtzeit lädt im Hintergrund weiter.", "beendet"})
 	default:
 		a.log.Error("Kartenanfrage fehlgeschlagen", "fehler", err)
-		schreibeJSON(w, http.StatusInternalServerError, fehlerAntwort{"Die Karte ließ sich nicht berechnen: " + err.Error() + " Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", "intern"})
+		schreibeJSON(w, http.StatusInternalServerError, fehlerAntwort{"Die Karte ließ sich nicht berechnen. Versuch es in ein paar Minuten noch einmal.", "intern"})
 	}
 }
 
@@ -145,12 +145,12 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 	// Streckendatei unter ODbL: die abgeleitete Datenbank aus OpenStreetMap, wie es die Lizenz verlangt
 	mux.HandleFunc("GET /karte/strecken-odbl.json.gz", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
 		if a.e.KarteStreckenDatei == "" {
-			schreibeJSON(w, http.StatusNotFound, fehlerAntwort{"Die Karte nutzt keine Streckendatei (auskunft.karte_strecken_datei ist leer).", "nicht_gefunden"})
+			schreibeJSON(w, http.StatusNotFound, fehlerAntwort{"Für die Karte gibt es hier keine Strecken.", "nicht_gefunden"})
 			return
 		}
 		f, err := os.Open(a.e.KarteStreckenDatei)
 		if err != nil {
-			schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{"Die Streckendatei liegt noch nicht vor; der Dienst gleise rechnet sie. Später erneut versuchen.", "nicht_bereit"})
+			schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{"Die Strecken für die Karte sind noch nicht fertig. Versuch es später noch einmal.", "nicht_bereit"})
 			return
 		}
 		defer f.Close()

@@ -1095,17 +1095,17 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   `/vorschau.png` (der Tag, den die Anwendung beim Öffnen zeigt, für ganz Deutschland).
 - Je Seite (seit Version 0.3.25): `%%TITEL%%`, `%%BESCHREIBUNG%%`, `%%KANON%%` und `%%BILD%%` setzt die Auskunft für
   jede Anfrage nach der Adresse. Der Kanon ist `seo_adresse` plus die Adresse in der Form der Oberfläche
-  (`src/lib/weg.svelte.js`): nur die Parameter, die die Seite kennt, mit gültigen Werten, ohne Vorgaben, in fester
+  (`src/lib/weg.svelte.ts`): nur die Parameter, die die Seite kennt, mit gültigen Werten, ohne Vorgaben, in fester
   Reihenfolge. Titel: Startseite mit `tag` „Pünktlichkeit am 16. Dezember 2026“; `/ort/<Name>` „<Name>: wie pünktlich
   Bus und Bahn fahren“ (mit `tag` „… am <Tag> fuhren“) und als Beschreibung der Satz des Teilen-Bilds, wenn er in
   300 ms vorliegt; `/verbindung?von=A&nach=B` „Von A nach B: wann am besten losfahren“; `/zug/<Name>` „<Name>:
   Pünktlichkeit an jedem Halt“, `/linie/<Linie · Betreiber>` „Linie <Linie> (<Betreiber>): …“ (beide ohne Parameter);
   `/zahlen`, `/karte`, `/lage`, `/erkunden`, `/abfrage` feste Titel. Bilder: `/vorschau.png?tag=…` für die Startseite, `/vorschau/ort/<Name>.png?tag=…`
   für einen Ort (die Gemeinde, ohne Halte dort der Bahnhof dieses Namens), sonst das Bild der Startseite.
-- `/robots.txt` erlaubt alles und nennt `/sitemap.xml`; die Sitemap nennt unter `seo_adresse` die Seiten `/`, `/verbindung`,
-  `/zahlen`, `/lage`, `/erkunden`, `/abfrage` und `/ort/<Name>` für die `editor.sitemap_orte` (100) Gemeinden mit den
-  meisten Halten am Vortag, in derselben Schreibweise wie der Kanon der Seite. `/karte` kommt dazu, sobald die
-  Oberfläche die Seite zeigt; Züge und Linien stehen nicht darin (zu viele, sie ändern sich mit dem Fahrplan).
+- `/robots.txt` erlaubt alles und nennt `/sitemap.xml`; die Sitemap nennt unter `seo_adresse` alle Seiten ohne Namen
+  (`OhneNamen` in `internal/oberflaeche`, dieselbe Liste wie die Routen) und `/ort/<Name>` für die
+  `editor.sitemap_orte` (100) Gemeinden mit den meisten Halten am Vortag, in derselben Schreibweise wie der Kanon der
+  Seite. Züge und Linien stehen nicht darin (zu viele, sie ändern sich mit dem Fahrplan).
 - Teilen: Der Link `/teilen/{z}` trägt die Ansicht (Tage `v` und `b`, Toleranz `t`, Filter `f`) und einen eigenen Text
   (Feld `n`) als base64url-JSON, höchstens `teilen_max_laenge` Zeichen. Die Seite dahinter nennt Titel, Beschreibung und
   `og:image` (`/teilen/{z}/vorschau.png`), steht auf `noindex` und leitet Menschen sofort weiter: mit genau einem

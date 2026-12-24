@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -149,13 +148,13 @@ func (a *Auskunft) reiseFehler(err error, von, nach string) (int, fehlerAntwort)
 	case errors.Is(err, ErrNichtBereit):
 		return 503, fehlerAntwort{err.Error(), "nicht_bereit"}
 	case errors.Is(err, ErrAusgelastet):
-		return 503, fehlerAntwort{fmt.Sprintf("Gerade laufen schon %d Rechnungen gleichzeitig (auskunft.reise_zeiten_auftraege). Etwas später erneut versuchen; schon gerechnete Strecken kommen sofort.", a.e.ReiseZeitenAuftraege), "ausgelastet"}
+		return 503, fehlerAntwort{"Gerade rechnen wir viele Reisen gleichzeitig. Versuch es in einer Minute noch einmal.", "ausgelastet"}
 	case errors.Is(err, context.DeadlineExceeded):
-		return 503, fehlerAntwort{fmt.Sprintf("Die Rechnung brauchte länger als auskunft.reise_zeiten_frist (%s) und wurde beendet. Erneut anfragen; fertige Tage liegen im Zwischenspeicher, oder ein kleineres Zeitfenster wählen.", a.e.ReiseZeitenFrist.D()), "frist"}
+		return 503, fehlerAntwort{"Diese Reise zu rechnen hat zu lange gedauert. Versuch es noch einmal oder wähl weniger Stunden.", "frist"}
 	case errors.Is(err, context.Canceled):
-		return 503, fehlerAntwort{"Die Anfrage wurde beendet, bevor alle Tage gerechnet waren. Erneut anfragen; fertige Tage liegen im Zwischenspeicher.", "beendet"}
+		return 503, fehlerAntwort{"Die Rechnung wurde beendet, bevor alle Tage fertig waren. Frag noch einmal, dann geht es weiter.", "beendet"}
 	default:
 		a.log.Error("Reisezeiten fehlgeschlagen", "von", von, "nach", nach, "fehler", err)
-		return 500, fehlerAntwort{"Die Reisezeiten ließen sich nicht rechnen: " + err.Error() + " Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", "intern"}
+		return 500, fehlerAntwort{"Die Reisezeiten ließen sich nicht rechnen. Versuch es in ein paar Minuten noch einmal.", "intern"}
 	}
 }

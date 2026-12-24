@@ -78,7 +78,7 @@ func TestLive(t *testing.T) {
 	var f map[string]string
 	json.NewDecoder(r.Body).Decode(&f)
 	r.Body.Close()
-	if r.StatusCode != 503 || !strings.Contains(f["fehler"], "Später erneut versuchen") {
+	if r.StatusCode != 503 || !strings.Contains(f["fehler"], "gerade nicht zu bekommen") {
 		t.Fatalf("Route ohne Stand: %d %v", r.StatusCode, f)
 	}
 	c := testAuskunft(t)
