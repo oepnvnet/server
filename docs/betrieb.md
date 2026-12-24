@@ -1830,6 +1830,10 @@ Verbünde nennen Halte oft ohne die Stadt; am 15.12.2026 trugen 1.135 Namen Halt
   Name des Bahnhofs, in `halt` und `station` der Nebenhalt; `/karte/tafel` zeigt für den Bahnhof alle, für den Nebenhalt nur
   ihn. Die Zahlen eines Bahnhofs umfassen damit auch seine Stadtbahnen und Busse, wie bisher schon dort, wo sie im Fahrplan
   denselben Namen tragen.
+- Namen anderer Quellen der Bahn („Mainz Hbf“ statt „Mainz, Hauptbahnhof“) finden den Bahnhof über ihre Wörter: ohne
+  „Bahnhof“ und „S+U“, mit der Stadt, wenn der Name sie nicht nennt, und ohne Zusätze in Klammern, solange nur eine Stadt
+  passt. Von 1.377 Bahnhöfen mit Aufzügen oder Rolltreppen finden so 86 % ihre Station (vorher 33 %); `netz` in
+  `/muster/anlagen/uebersicht` nennt sie.
 - Welche Namen mehrdeutig sind, hängt am geladenen Fahrplan (Log „Gleichnamige Halte verschiedener Städte
   unterschieden“) und braucht die Gemeindegrenzen (`editor.gemeinden_url`).
 - Tage, die vorher geschrieben wurden, tragen den Namen ohne Stadt, bis sie neu geschrieben sind.

@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Aufzüge: Der Link eines Bahnhofs führt auf seine Seite, auch wenn die Bahn ihn anders schreibt als der Fahrplan („Mainz
+  Hbf“, „Mainz, Hauptbahnhof“). Tafel, Filter und Umstiege verstehen beide Schreibweisen. (#87)
+- `/erkunden/orte` nennt keine unbekannten Orte mehr, und Essen heißt „Essen“ statt „Essen (Kreisfreie Stadt Essen)“; nur
+  die Namensvettern tragen ihren Kreis. (#88)
+
 ## 0.14.23 (24.12.2026)
 
 - `/aufzuege` ist eine Seite wie die anderen: Neu laden und geteilte Links öffnen sie, mit eigenem Titel. Die Sitemap
