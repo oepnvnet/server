@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.1 (24.12.2026)
+
 - Zusammenhänge: Heimspiele werden je Haltestelle mit derselben Haltestelle am selben Wochentag verglichen, an Tagen ohne Spiel
   in der Nähe. Ein Tag rechnet erst mit vollständigem Wetter und Spielplan und rechnet neu, wenn Werte berichtigt oder Spiele
   verlegt werden.
