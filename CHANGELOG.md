@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.8 (24.12.2026)
+
 - Seite „Zusammenhänge“ unter `/zusammenhaenge` mit Titel und Beschreibung; die Sitemap nennt sie, sobald es eine Aussage gibt.
 
 ## 0.15.7 (24.12.2026)
