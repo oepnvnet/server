@@ -1314,7 +1314,7 @@ höchstens 5 Minuten nach Soll, vorher → nachher (ohne Regel): SWU Ulm 73,4 �
 ersten Gruppe wechselte der Feed zwischen zwei Ständen wie beim RE1; was die Regel jetzt durchlässt, sind vor allem
 SWU-Fahrten, deren alter Lauf nur einen Abruf nach dem letzten passierten Halt hatte.
 
-**IRIS neben den anderen Quellen (seit Version @@VERSION@@).** Die Quelle `auskunft.iris_echtzeit` (Vorgabe `iris`) ergänzt
+**IRIS neben den anderen Quellen (seit Version 0.14.22).** Die Quelle `auskunft.iris_echtzeit` (Vorgabe `iris`) ergänzt
 die Echtzeit jeder anderen Quelle, statt nur Fahrten ohne Echtzeit zu füllen: Ist-Zeiten und ausfallende Halte aus
 `iris_aenderung`, Zugnummer und Soll aus `iris_plan`, alle Gattungen (`iris_echtzeit_kategorien` leer) und die
 Verkehrsklassen `iris_echtzeit_klassen` (Zug und S-Bahn). Eine Meldung findet ihre Fahrt über Zugnummer
