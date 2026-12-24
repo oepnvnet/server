@@ -50,6 +50,17 @@ in Konfiguration, Datenformat oder API.
   Bruchteilen einer Sekunde statt 4 bis 10.
 - Nach einem Neustart zählt die Auskunft `/start/zahlen` und die Gleiswechsel von heute selbst vorab; alle Besucher warten
   auf dieselbe Rechnung, statt jeder auf eine eigene.
+- Reise: „Frankfurt“ ist Frankfurt am Main statt Frankfurt (Oder). Heißen mehrere Städte so, gewinnt die mit den meisten
+  Fahrten, und `von` und `nach` nennen die anderen unter `auch`, dazu die `gemeinde`. Gleicher Start und gleiches Ziel bekommen
+  sofort eine Meldung.
+- Reise: Unsinn wie „xyz“ führt nicht mehr zu einem Friseur in Belgien. Namen, die kein Halt sind, gelten nur für Orte in
+  Deutschland (`auskunft.photon_laender`), nicht für Läden und Büros, und jedes Wort muss im Treffer stehen.
+- Reise: „koeln“ und „muenchen“ finden Köln und München.
+- Lage: Sie zählt nur, was bis jetzt geschah. `GET /karte/lage` nennt mit `bis`, wie weit sie zählt, und mit `zukunft`, dass
+  ein Zeitpunkt noch kommt; vorher standen dort Verspätungen für später am Tag.
+- Neu: `GET /orte/aehnlich?name=Titisee` schlägt Orte vor, wenn es unter einem Namen keinen gibt.
+- Die Gemeinde Frankfurt (Oder) heißt auch so (`editor.gemeinde_namen`), nicht nur „Frankfurt“. Das gilt für neu geschriebene
+  Tage; ältere zeigen den neuen Namen nach dem Neuschreiben.
 
 ## 0.14.24 (24.12.2026)
 

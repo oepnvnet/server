@@ -1,19 +1,25 @@
 package rekonstruktion
 
 import (
+	"cmp"
+	"math"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
 )
 
 // Kürzel in Haltestellennamen und Eingaben, für die Suche ausgeschrieben.
-var kuerzel = map[string]string{"hbf": "hauptbahnhof", "bf": "bahnhof", "bhf": "bahnhof", "str": "straße", "pl": "platz"}
+var kuerzel = map[string]string{"hbf": "hauptbahnhof", "bf": "bahnhof", "bhf": "bahnhof", "str": "strasse", "pl": "platz"}
 
 // bahnhofsWoerter machen eine Eingabe zur Suche nach einem Bahnhof.
 var bahnhofsWoerter = map[string]bool{"bahnhof": true, "hauptbahnhof": true}
 
+// ohneUmlaute schreibt Umlaute und ß aus, in Namen wie Eingaben: „koeln“ und „Köln“ sind dann dasselbe Wort.
+var ohneUmlaute = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss")
+
 func woerter(s string) []string {
-	f := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	f := strings.FieldsFunc(ohneUmlaute.Replace(strings.ToLower(s)), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	for i, w := range f {
 		if l, ok := kuerzel[w]; ok {
 			f[i] = l
@@ -98,6 +104,16 @@ func baueNamen(p *Fahrplan) *namenIndex {
 // „Stuttgart Hbf“ fand sonst „Stadtwerke Stuttgart“. Bevorzugt werden genaue Treffer, Stationen und, wenn nach
 // einem Bahnhof gefragt ist, Halte mit Zügen.
 func (n *Netz) SucheHalt(text string) (int32, bool) {
+	h, _, ok := n.sucheHalt(text)
+	return h, ok
+}
+
+// hoechstensAuch: so viele andere Städte nennt eine mehrdeutige Eingabe.
+const hoechstensAuch = 4
+
+// sucheHalt findet wie SucheHalt den besten Halt und nennt dazu die Bahnhöfe anderer Städte, die die Eingabe ebenso
+// meinen kann, die mit den meisten Fahrten zuerst: „Frankfurt“ ist Frankfurt (Main) Hauptbahnhof und auch Frankfurt (Oder).
+func (n *Netz) sucheHalt(text string) (int32, []int32, bool) {
 	q := woerter(text)
 	var pflicht []string
 	bahnhof := false
@@ -111,7 +127,7 @@ func (n *Netz) SucheHalt(text string) (int32, bool) {
 		}
 	}
 	if len(pflicht) == 0 {
-		return -1, false
+		return -1, nil, false
 	}
 	var gefragtArt uint8 // Bahnhofswörter der Eingabe als Bits wie namenIndex.art
 	if gefragt["bahnhof"] {
@@ -121,6 +137,11 @@ func (n *Netz) SucheHalt(text string) (int32, bool) {
 		gefragtArt |= mitHauptbahnhof
 	}
 	best, bestWert := int32(-1), -1.0
+	type stadt struct {
+		halt int32
+		wert float64
+	}
+	staedte := map[string]stadt{} // je Gemeinde ihr bester Bahnhof, wenn nur nach der Stadt gefragt ist
 	for i, nw := range n.namen.woerter {
 		if len(nw) == 0 || (!n.bedient[i] && !n.station[i]) {
 			continue
@@ -144,6 +165,10 @@ func (n *Netz) SucheHalt(text string) (int32, bool) {
 				stadtBahnhof = art&nurBahnhof != 0
 			case 0:
 				stadtBahnhof = nurStadtUndBahnhof(nw, pflicht)
+				if !stadtBahnhof { // „Frankfurt (Main) Hauptbahnhof“: die übrigen Wörter gehören zum Namen der Gemeinde
+					gw := n.gemeindeWoerter(int32(i))
+					stadtBahnhof = nurStadtUndBahnhof(pflicht, gw) && nurStadtUndBahnhof(nw, slices.Concat(pflicht, gw))
+				}
 			}
 		}
 		if fehlt > 0 {
@@ -189,11 +214,32 @@ func (n *Netz) SucheHalt(text string) (int32, bool) {
 			wert += 3
 		}
 		wert -= 0.5 * float64(len(nw)-len(pflicht)) // kürzere Namen passen genauer
+		if stadtBahnhof {
+			g := strings.Join(n.gemeindeWoerter(int32(i)), " ")
+			if x, ok := staedte[g]; g != "" && (!ok || wert > x.wert) {
+				staedte[g] = stadt{int32(i), wert}
+			}
+		}
 		if wert > bestWert {
 			best, bestWert = int32(i), wert
 		}
 	}
-	return best, best >= 0
+	if best < 0 || staedte[strings.Join(n.gemeindeWoerter(best), " ")].halt != best {
+		return best, nil, best >= 0
+	}
+	// Nach einer Stadt gefragt, und mehrere heißen so: die mit den meisten Fahrten zuerst. Zehnmal so viele Fahrten sind gut
+	// anderthalb Punkte, ein genauerer Name geht weiter vor
+	var reihe []stadt
+	for _, x := range staedte {
+		x.wert += 0.5 * math.Log2(1+float64(n.fahrten[ort(n.p, x.halt)]))
+		reihe = append(reihe, x)
+	}
+	slices.SortFunc(reihe, func(a, b stadt) int { return cmp.Or(cmp.Compare(b.wert, a.wert), cmp.Compare(a.halt, b.halt)) })
+	var auch []int32
+	for _, x := range reihe[1:min(len(reihe), hoechstensAuch+1)] {
+		auch = append(auch, x.halt)
+	}
+	return reihe[0].halt, auch, true
 }
 
 // nurStadtUndBahnhof meldet, ob jedes Wort des Namens Bahnhof/Hauptbahnhof ist oder mit einem gefragten beginnt.

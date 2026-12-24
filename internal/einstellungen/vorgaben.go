@@ -490,6 +490,7 @@ func Vorgaben() Einstellungen {
 			ZugangRadius:            1000,
 			ZugangMax:               12,
 			MaxNeuplanungen:         10,
+			PhotonLaender:           []string{"DE"},
 			PhotonURL:               "https://photon.komoot.io/api",
 			StoerungsWoerter:        []string{"sperrung", "ausfall", "fällt", "verspätung", "bauarbeiten", "ersatzverkehr", "störung", "umleitung", "einschränkung", "streik", "unwetter", "polizei", "notarzt"},
 			PhotonParameter:         "lang=de&limit=1&bbox=5.5,47.0,15.5,55.2", // Deutschland
@@ -658,6 +659,8 @@ func Vorgaben() Einstellungen {
 			MaxZeilen:                5000,
 			MaxVorschlaege:           50,
 			SucheMaxWoerter:          5,
+			AehnlichAnzahl:           5,
+			AehnlichAbstand:          0.5,
 			SucheVorrang:             "Hbf|Hauptbahnhof",
 			SucheVorrangVorsatz:      `S\+U |S |U `,
 			// kleinere Städte: Hauptbahnhof heißt „Wismar Bahnhof“; dazu verbreitete Kurzformen großer Städte
@@ -800,6 +803,7 @@ func Vorgaben() Einstellungen {
 			Vorlaufklassen:      []int{5, 15, 30, 60, 120},
 			GrenzenURL:          "https://sgx.geodatenzentrum.de/wfs_vg2500?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=vg2500:vg2500_lan&OUTPUTFORMAT=application/json&SRSNAME=EPSG:4326",
 			// BKG VG250 Gemeinden (rund 40 MB, 10 949 Gemeinden) und VG1000 Kreise (rund 4 MB), dl-de/by-2-0
+			GemeindeNamen:    []string{"12053000|Frankfurt (Oder)"},
 			GemeindenURL:     "https://sgx.geodatenzentrum.de/wfs_vg250?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=vg250:vg250_gem&OUTPUTFORMAT=application/json&SRSNAME=EPSG:4326",
 			KreiseURL:        "https://sgx.geodatenzentrum.de/wfs_vg1000?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=vg1000:vg1000_krs&OUTPUTFORMAT=application/json&SRSNAME=EPSG:4326",
 			GrenzenZeitlimit: Dauer(3 * time.Minute),

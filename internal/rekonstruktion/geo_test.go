@@ -2,6 +2,8 @@ package rekonstruktion
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -36,7 +38,7 @@ func TestGeo(t *testing.T) {
 	if o, err := g.Finde(ctx, "halt:B1", p, nil); err != nil || o.Halt != p.HaltNach["B1"] || o.Name != "Bahnhof Gleis 1" {
 		t.Fatalf("Halt: %+v %v", o, err)
 	}
-	for text, teil := range map[string]string{"halt:XX": "unbekannt", "95,10": "außerhalb", "Nirgendwo": "nicht gefunden", "kaputt": "Status 502", "": "Ort fehlt"} {
+	for text, teil := range map[string]string{"halt:XX": "kennen wir nicht", "95,10": "außerhalb", "Nirgendwo": "kennen wir nicht", "kaputt": "antwortet gerade nicht", "": "Ort fehlt"} {
 		if _, err := g.Finde(ctx, text, p, nil); err == nil || !strings.Contains(err.Error(), teil) {
 			t.Errorf("%q: %v", text, err)
 		}
@@ -62,7 +64,7 @@ func TestSucheHalt(t *testing.T) {
 	if o, err := g.Finde(context.Background(), "Christusplatz", p, n.SucheHalt); err != nil || o.Herkunft != "haltestelle" || o.Name != "Christusplatz" {
 		t.Fatalf("Namenssuche: %+v %v", o, err)
 	}
-	if _, err := g.Finde(context.Background(), "Christusplatz 3", p, n.SucheHalt); err == nil || !strings.Contains(err.Error(), "nicht erreichbar") {
+	if _, err := g.Finde(context.Background(), "Christusplatz 3", p, n.SucheHalt); err == nil || !strings.Contains(err.Error(), "antwortet gerade nicht") {
 		t.Fatalf("Adresse geht an Photon: %v", err)
 	}
 }
@@ -100,10 +102,87 @@ func TestSucheHaltMitGemeinde(t *testing.T) {
 		}
 		return "Ulm", true
 	}
-	for text, id := range map[string]string{"Stuttgart Hbf": "SH", "Stuttgart Hauptbahnhof": "SH", "Stuttgart": "SH", "Ulm Hbf": "UH", "Ulm": "UH",
+	for text, id := range map[string]string{"Stuttgart Hbf": "SH", "Stuttgart Hauptbahnhof": "SH", "ULM HBF": "UH", "Stuttgart": "SH", "Ulm Hbf": "UH", "Ulm": "UH",
 		"Stadtwerke Stuttgart": "SW", "Stadtwerke": "SW", "Christusplatz": "C"} {
 		if h, ok := n.SucheHalt(text); !ok || p.Halte[h].ID != id {
 			t.Errorf("%q → %q, erwartet %s", text, p.Halte[h].Name, id)
 		}
+	}
+}
+
+// Ein Name, der kein Halt ist, führt nur zu einem Ort, den man damit meinen kann: im Land, kein Laden, mit jedem Wort.
+// „xyz“ war ein Friseur in Belgien. Adressen mit Hausnummer oder Komma gelten überall.
+func TestGeoWeistUnsinnAb(t *testing.T) {
+	treffer := map[string]string{
+		"xyz":                 `"osm_key":"shop","name":"XYZ","city":"Arel","countrycode":"BE"`,
+		"xyz robotics":        `"osm_key":"office","name":"XYZ Robotics","city":"Neuss","countrycode":"DE"`,
+		"Arel":                `"osm_key":"place","name":"Arel","countrycode":"BE"`,
+		"Koelner Zoo":         `"osm_key":"tourism","name":"Kölner Zoo","city":"Köln","countrycode":"DE"`,
+		"qwertz asdf":         `"osm_key":"place","name":"Qwertz","countrycode":"DE"`,
+		"Avenue de la Gare 5": `"osm_key":"place","name":"Avenue de la Gare 5","countrycode":"BE"`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"features":[{"geometry":{"coordinates":[6.9,50.9]},"properties":{` + treffer[r.URL.Query().Get("q")] + `}}]}`))
+	}))
+	defer srv.Close()
+	g := NeueGeo(srv.URL, "", "test", time.Second)
+	g.Laender = []string{"DE"}
+	for text, gilt := range map[string]bool{"xyz": false, "xyz robotics": false, "Arel": false, "Koelner Zoo": true, "qwertz asdf": false, "Avenue de la Gare 5": true} {
+		if o, err := g.Finde(context.Background(), text, testPlan(t), nil); (err == nil) != gilt {
+			t.Errorf("%q: %+v %v, erwartet gefunden=%v", text, o, err, gilt)
+		}
+	}
+}
+
+// „Frankfurt“ ist Frankfurt am Main, auch wenn beide Bahnhöfe gleich heißen: dort fahren die meisten; die Antwort nennt, wohin sie auflöste, und
+// Frankfurt (Oder) als andere Möglichkeit. Mit „Oder“ ist es eindeutig.
+func TestReiseNenntMehrdeutigeStadt(t *testing.T) {
+	p := testPlan(t)
+	n0 := int32(len(p.Halte))
+	p.Halte = append(p.Halte, Halt{ID: "FO", Name: "Frankfurt (Oder), Bahnhof", Lat: 52.336, Lon: 14.546, Station: -1},
+		Halt{ID: "FM", Name: "Frankfurt (Main) Bahnhof", Lat: 50.107, Lon: 8.663, Station: -1},
+		Halt{ID: "FS", Name: "Frankfurt (Main) Süd", Lat: 50.099, Lon: 8.686, Station: -1})
+	fahrt := func(id string, a, b int32) {
+		z := []int32{uhr(9, 0), uhr(9, 5)}
+		p.FuegeFahrt(Fahrt{ID: id, Linie: 0, Kalender: 0}, []int32{a, b}, []uint32{1, 2}, z, z)
+	}
+	fahrt("O1", n0, 0)
+	for _, id := range []string{"M1", "M2", "M3"} {
+		fahrt(id, n0+1, n0+2)
+	}
+	p.Indexe(make([]uint64, len(p.Fahrten)))
+	a, err := NeueAuskunft(testEinstellungen(), &testQuelle{p: p}, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 8, 15), 0) }
+	a.MitGemeinden(func(lat, lon float64) string {
+		switch {
+		case lat < 51:
+			return "Frankfurt am Main"
+		case lon > 14:
+			return "Frankfurt (Oder)"
+		}
+		return "Anderswo"
+	})
+	if err := a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ant, err := a.Reise(context.Background(), "Frankfurt", "halt:A", time.Unix(zeit(p, 8, 30), 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := ant.Von; v.Name != "Frankfurt (Main) Bahnhof" || v.Gemeinde != "Frankfurt am Main" || len(v.Auch) != 1 || v.Auch[0] != (OrtWahl{"halt:FO", "Frankfurt (Oder), Bahnhof", "Frankfurt (Oder)"}) {
+		t.Errorf("Frankfurt: %+v", v)
+	}
+	if ant.Nach.Gemeinde != "Anderswo" || ant.Nach.Auch != nil {
+		t.Errorf("Ziel: %+v", ant.Nach)
+	}
+	ant, err = a.Reise(context.Background(), "frankfurt oder", "halt:A", time.Unix(zeit(p, 8, 30), 0))
+	if err != nil || ant.Von.Name != "Frankfurt (Oder), Bahnhof" || ant.Von.Auch != nil {
+		t.Errorf("Frankfurt Oder: %+v %v", ant, err)
+	}
+	if _, err := a.Reise(context.Background(), "Frankfurt", "halt:FM", time.Unix(zeit(p, 8, 30), 0)); err == nil || !strings.Contains(err.Error(), "derselbe Halt") {
+		t.Errorf("Start gleich Ziel: %v", err)
 	}
 }

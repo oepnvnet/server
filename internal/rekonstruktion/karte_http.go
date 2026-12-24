@@ -116,6 +116,12 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 		summe := k.Summe(rahmen)
 		antwort := map[string]any{"zeit": t.In(a.zone).Format(time.RFC3339), "summe": summe, "halte_gesamt": summe.Halte,
 			"abschnitte_gesamt": summe.Abschnitte, "grenze": a.e.KarteMaxObjekte}
+		// bis: so weit zählt die Lage; zukunft: der Zeitpunkt kommt erst noch, es gibt nichts zu zählen
+		bis := t.Add(a.e.KarteFenster.D() / 2)
+		if jetzt := a.jetzt(); bis.After(jetzt) {
+			bis = jetzt
+		}
+		antwort["bis"], antwort["zukunft"] = bis.In(a.zone).Format(time.RFC3339), t.After(a.jetzt())
 		if q.Get("rahmen") != "" {
 			zoom, _ := strconv.ParseFloat(q.Get("zoom"), 64)
 			halte, kanten, nh, nk := k.GeoJSON(rahmen, a.e.KarteMaxObjekte, a.gleisStufe(zoom))

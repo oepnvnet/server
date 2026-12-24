@@ -48,6 +48,8 @@ func TestOrtssucheReihenfolgeEcht(t *testing.T) {
 		{"Münster", 120, []string{"Münster (Westf) Hbf"}},
 		{"Stuttgart", 300, []string{"Stuttgart Hbf"}},
 		{"Stutensee", 8, []string{"Stutensee-Blankenloch"}},
+		{"Titisee-Neustadt", 12, []string{"Titisee Bahnhof"}},
+		{"Mühldorf a.Inn", 10, []string{"Mühldorf"}},
 	}
 	var zeilen [][]any
 	soll := tag.Add(8 * time.Hour)
@@ -103,6 +105,23 @@ func TestOrtssucheReihenfolgeEcht(t *testing.T) {
 				namen = append(namen, x.Wert)
 			}
 			t.Errorf("%s %q: %v, erwartet zuerst %q", f.dimension, f.suche, namen, f.erster)
+		}
+	}
+	// Namen, unter denen es keinen Ort gibt: Vorschläge vom Vortag
+	d.jetzt = func() time.Time { return tag.Add(36 * time.Hour) }
+	for _, f := range []struct{ name, erster string }{
+		{"Titisee", "Titisee-Neustadt"},
+		{"Muehldorf (Oberbay)", "Mühldorf a.Inn"},
+		{"Münchne", "München"},
+		{"Frankfurt", "Frankfurt am Main"},
+		{"Xyzzy", ""},
+	} {
+		o, err := d.AehnlicheOrte(ctx, f.name)
+		if err != nil {
+			t.Fatalf("ähnlich %q: %v", f.name, err)
+		}
+		if erster := append(o, AehnlicherOrt{})[0].Name; erster != f.erster || len(o) > e.AehnlichAnzahl {
+			t.Errorf("ähnlich %q: %+v, erwartet zuerst %q", f.name, o, f.erster)
 		}
 	}
 }

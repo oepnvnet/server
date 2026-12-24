@@ -102,6 +102,9 @@ func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger
 	if geo != nil {
 		nutzeragent = geo.Nutzeragent
 	}
+	if geo != nil && geo.Laender == nil {
+		geo.Laender = e.PhotonLaender
+	}
 	return &Auskunft{e: e, q: q, geo: geo, log: log, zone: zone, jetzt: time.Now, gattungen: g, echtzeit: plan, tage: map[Datum]*Zeitleiste{}, genutzt: map[Datum]time.Time{},
 		ladungen: map[Datum]*tagLadung{}, planAbdruck: planAbdruck(plan), plaetze: neueRechenplaetze(e),
 		reisen: zwischenspeicher.NeuerSpeicher[reiseSchluessel, *Antwort](speicherReiseEinzeln, int64(e.ReiseEinzelnSpeicherMB)<<20),
@@ -120,6 +123,46 @@ func (a *Auskunft) gemeindeAn(lat, lon float64) (string, bool) {
 		return "", false
 	}
 	return (*g)(lat, lon), true
+}
+
+// findeOrt löst Start oder Ziel auf und sagt, in welcher Gemeinde es liegt und welche anderen Städte gemeint sein können.
+func (a *Auskunft) findeOrt(ctx context.Context, rolle, text string, p *Fahrplan, n *Netz) (Ort, error) {
+	var auch []int32
+	o, err := a.geo.Finde(ctx, text, p, func(t string) (int32, bool) {
+		h, andere, ok := n.sucheHalt(t)
+		auch = andere
+		return h, ok
+	})
+	if err != nil {
+		var st geoStoerung
+		if errors.As(err, &st) && ctx.Err() == nil {
+			a.log.Warn("Adresssuche gestört", "fehler", st.ursache)
+		}
+		return o, EingabeFehler{fmt.Errorf("%s: %w", rolle, err)}
+	}
+	o.Gemeinde, _ = a.gemeindeAn(o.Lat, o.Lon)
+	if o.Herkunft == "haltestelle" {
+		for _, h := range auch {
+			w := OrtWahl{Eingabe: "halt:" + p.Halte[h].ID, Name: p.Halte[h].Name}
+			w.Gemeinde, _ = a.gemeindeAn(p.Halte[h].Lat, p.Halte[h].Lon)
+			o.Auch = append(o.Auch, w)
+		}
+	}
+	return o, nil
+}
+
+// findeWeg löst Start und Ziel einer Reise auf; derselbe Halt für beides ist keine Reise.
+func (a *Auskunft) findeWeg(ctx context.Context, von, nach string, p *Fahrplan, n *Netz) (start, ziel Ort, err error) {
+	if start, err = a.findeOrt(ctx, "Start", von, p, n); err != nil {
+		return
+	}
+	if ziel, err = a.findeOrt(ctx, "Ziel", nach, p, n); err != nil {
+		return
+	}
+	if start.Halt >= 0 && ziel.Halt >= 0 && ort(p, start.Halt) == ort(p, ziel.Halt) {
+		err = EingabeFehler{errors.New("Start und Ziel sind derselbe Halt. Wähl ein anderes Ziel.")}
+	}
+	return
 }
 
 // Lauf lädt den Fahrplan und hält ihn und die Echtzeit der geladenen Tage aktuell, bis ctx endet.
@@ -536,13 +579,9 @@ func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.
 	if p == nil {
 		return nil, ErrNichtBereit
 	}
-	start, err := a.geo.Finde(ctx, von, p, n.SucheHalt)
+	start, ziel, err := a.findeWeg(ctx, von, nach, p, n)
 	if err != nil {
-		return nil, EingabeFehler{fmt.Errorf("Start: %w", err)}
-	}
-	ziel, err := a.geo.Finde(ctx, nach, p, n.SucheHalt)
-	if err != nil {
-		return nil, EingabeFehler{fmt.Errorf("Ziel: %w", err)}
+		return nil, err
 	}
 	d := DatumAus(ab.In(a.zone))
 	if err := p.Gueltig(d); err != nil {

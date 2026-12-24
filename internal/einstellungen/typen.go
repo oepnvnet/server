@@ -131,6 +131,8 @@ type Editor struct {
 	MaxZeilen                int      `toml:"max_zeilen"`                // höchstens so viele Zeilen je Antwort
 	MaxVorschlaege           int      `toml:"max_vorschlaege"`           // Vorschläge je Suche
 	SucheMaxWoerter          int      `toml:"suche_max_woerter"`         // Wörter je Suche (jedes Wort muss passen)
+	AehnlichAnzahl           int      `toml:"aehnlich_anzahl"`           // so viele Vorschläge zu einem Ort, den es nicht gibt (/orte/aehnlich)
+	AehnlichAbstand          float64  `toml:"aehnlich_abstand"`          // so weit dürfen ähnlich geschriebene Namen abweichen (0 gleich, 1 ganz anders)
 	SucheVorrang             string   `toml:"suche_vorrang"`             // regulärer Ausdruck: Suchwort plus dieser Zusatz steht vorn („Köln“ → „Köln Hbf“); leer: aus
 	SucheVorrangVorsatz      string   `toml:"suche_vorrang_vorsatz"`     // regulärer Ausdruck: davor erlaubt („S+U Berlin Hauptbahnhof“ für „Berlin“)
 	SucheGleich              []string `toml:"suche_gleich"`              // gleichwertige Schreibweisen je Eintrag "a|b", etwa "Hbf|Hauptbahnhof"
@@ -158,6 +160,7 @@ type Editor struct {
 	Verspaetungsklassen []int    `toml:"verspaetungsklassen"`    // Obergrenzen der Verspätungsklassen in Minuten, aufsteigend
 	Vorlaufklassen      []int    `toml:"vorlaufklassen"`         // Obergrenzen der Klassen „Meldung vorher“ in Minuten, aufsteigend
 	GrenzenURL          string   `toml:"grenzen_url"`            // Landesgrenzen als GeoJSON (WGS84)
+	GemeindeNamen       []string `toml:"gemeinde_namen"`         // „Gemeindeschlüssel|Name“: Gemeinden, die anders heißen sollen als in gemeinden_url
 	GemeindenURL        string   `toml:"gemeinden_url"`          // Gemeindegrenzen als GeoJSON (WGS84) mit Feldern ags und gen; leer: ohne Kreis und Gemeinde
 	KreiseURL           string   `toml:"kreise_url"`             // Kreise als GeoJSON mit Feldern ags, gen und bez (nur die Namen werden gebraucht)
 	GrenzenZeitlimit    Dauer    `toml:"grenzen_zeitlimit"`      // Zeitgrenze je Abruf der Grenzen
@@ -434,6 +437,17 @@ func BetreiberName(s string) (fahrplan, anzeige string, err error) {
 	return strings.TrimSpace(f), strings.TrimSpace(a), nil
 }
 
+// GemeindeNamen liest editor.gemeinde_namen („Gemeindeschlüssel|Name“); die Form ist beim Laden der Einstellungen geprüft.
+func GemeindeNamen(liste []string) map[string]string {
+	aus := map[string]string{}
+	for _, x := range liste {
+		if s, n, ok := strings.Cut(x, "|"); ok {
+			aus[strings.TrimSpace(s)] = strings.TrimSpace(n)
+		}
+	}
+	return aus
+}
+
 // BetreiberUnbekanntVorsatz beginnt den Betreiber einer Linie, deren Name im Fahrplan kein Unternehmen nennt
 // („unbekannt (Bus8)“).
 const BetreiberUnbekanntVorsatz = "unbekannt ("
@@ -576,6 +590,7 @@ type Auskunft struct {
 	ZugangRadius             int      `toml:"zugang_radius"`                // Meter um Start und Ziel
 	ZugangMax                int      `toml:"zugang_max"`                   // höchstens so viele Halte um Start und Ziel
 	MaxNeuplanungen          int      `toml:"max_neuplanungen"`             // Neuplanungen des realistischen Reisenden
+	PhotonLaender            []string `toml:"photon_laender"`               // Adresssuche ohne Hausnummer oder Komma: nur Treffer in diesen Ländern (Ländercode); leer: überall
 	PhotonURL                string   `toml:"photon_url"`                   // Geokodierung
 	StoerungsWoerter         []string `toml:"stoerungs_woerter"`            // Meldungen mit diesen Wörtern im Titel gelten als Störung
 	PhotonParameter          string   `toml:"photon_parameter"`             // feste Zusätze der Anfrage (Sprache, Suchbereich, Trefferzahl)

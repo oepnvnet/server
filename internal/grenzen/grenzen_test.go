@@ -125,3 +125,12 @@ func TestRasterVieleFlaechen(t *testing.T) {
 		t.Fatalf("Rasterzelle prüft %d Flächen, erwartet höchstens 4", n)
 	}
 }
+
+// Einzelne Gemeinden heißen anders als in den Grenzen: VG250 nennt Frankfurt (Oder) nur „Frankfurt“.
+func TestNenneUm(t *testing.T) {
+	g := &Gebiete{gemeinde: map[string]string{"12053000": "Frankfurt", "06412000": "Frankfurt am Main"}}
+	g.NenneUm(map[string]string{"12053000": "Frankfurt (Oder)", "99999999": "Nirgends"})
+	if g.gemeinde["12053000"] != "Frankfurt (Oder)" || g.gemeinde["06412000"] != "Frankfurt am Main" || len(g.gemeinde) != 2 {
+		t.Fatalf("%v", g.gemeinde)
+	}
+}

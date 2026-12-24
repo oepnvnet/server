@@ -43,6 +43,7 @@ func mitEchtzeitF1(t *testing.T, a *Auskunft) {
 
 func TestKartenlage(t *testing.T) {
 	a := testAuskunft(t)
+	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 9, 0), 0) } // das Fenster um 8:15 ist vorbei
 	mitEchtzeitF1(t, a)
 	p := a.p
 	ctx := context.Background()
@@ -93,6 +94,7 @@ func TestKartenlage(t *testing.T) {
 
 func TestKartenHTTP(t *testing.T) {
 	a := testAuskunft(t)
+	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 9, 0), 0) } // das Fenster um 8:15 ist vorbei
 	mitTestOberflaeche(t, a)
 	srv := httptest.NewServer(a.Handler())
 	defer srv.Close()
@@ -137,10 +139,41 @@ func TestKartenHTTP(t *testing.T) {
 	r.Body.Close()
 }
 
+// Die Lage zählt nur, was schon geschah: Um 8:15 fehlen die Ankünfte ab 8:16, um 8:40 gibt es nichts zu zählen.
+func TestKartenlageNurBisJetzt(t *testing.T) {
+	a := testAuskunft(t) // jetzt ist 8:15
+	mitEchtzeitF1(t, a)
+	hole := func(zeit string) (ankuenfte float64, mittel any, bis string, zukunft bool) {
+		w := httptest.NewRecorder()
+		a.OeffentlicherHandler().ServeHTTP(w, httptest.NewRequest("GET", "/karte/lage?zeit=2026-10-06%20"+zeit, nil))
+		var m struct {
+			Summe   map[string]any `json:"summe"`
+			Bis     string         `json:"bis"`
+			Zukunft bool           `json:"zukunft"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil || w.Code != 200 {
+			t.Fatalf("%s: %d %v", zeit, w.Code, err)
+		}
+		return m.Summe["ankuenfte"].(float64), m.Summe["mittel_min"], m.Bis, m.Zukunft
+	}
+	n, _, bis, zukunft := hole("08:15")
+	if n != 5 || bis != "2026-10-06T08:15:00+02:00" || zukunft {
+		t.Errorf("jetzt: %v Ankünfte bis %s, Zukunft %v; erwartet die fünf bis 8:15", n, bis, zukunft)
+	}
+	if n, mittel, _, zukunft := hole("08:40"); n != 0 || mittel != nil || !zukunft {
+		t.Errorf("um 8:40: %v Ankünfte, Mittel %v, Zukunft %v", n, mittel, zukunft)
+	}
+	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 9, 0), 0) } // später zählt dieselbe Zeit das ganze Fenster
+	if n, _, bis, _ := hole("08:15"); n <= 5 || bis != "2026-10-06T08:30:00+02:00" {
+		t.Errorf("um 9 Uhr zu 8:15: %v Ankünfte bis %s", n, bis)
+	}
+}
+
 // /karte/lage: ohne Rahmen nur die Summe über ganz Deutschland, mit Rahmen die Objekte darin; die Summe zählt alle
 // Halte im Rahmen, auch über karte_max_objekte hinaus.
 func TestKartenlageSummeUndRahmen(t *testing.T) {
 	a := testAuskunft(t)
+	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 9, 0), 0) } // das Fenster um 8:15 ist vorbei
 	mitEchtzeitF1(t, a)
 	a.e.KarteMaxObjekte = 1
 	srv := httptest.NewServer(a.OeffentlicherHandler())

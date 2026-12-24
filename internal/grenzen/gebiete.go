@@ -83,6 +83,16 @@ func NeueGebiete(laender, gemeinden, kreise *Grenzen, unbekannt string) *Gebiete
 	return g
 }
 
+// NenneUm gibt einzelnen Gemeinden einen anderen Namen (Gemeindeschlüssel → Name). VG250 nennt Frankfurt (Oder) nur
+// „Frankfurt“; so heißt für Besucher Frankfurt am Main. Vor der ersten Bestimmung aufrufen.
+func (g *Gebiete) NenneUm(namen map[string]string) {
+	for s, n := range namen {
+		if _, ok := g.gemeinde[s]; ok {
+			g.gemeinde[s] = n
+		}
+	}
+}
+
 // MitGemeinden meldet, ob Gemeinden geladen sind (sonst bleibt der Gemeindeschlüssel immer leer).
 func (g *Gebiete) MitGemeinden() bool { return g != nil && g.gemeinden != nil }
 
