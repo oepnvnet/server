@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.19 (24.12.2026)
+
 - Fahrten, die der Fahrplan unter zwei Unternehmen nennt, zählen nur noch einmal, etwa der RE1 der ODEG (rund 4.000 am Tag);
   auf Tafel und Karte stehen sie auch nur einmal (`auskunft.doppelte_fahrten_meter`). (#78)
 - Verkehrsunternehmen heißen überall gleich: Zählnummern („vlexx1“) und Unterstriche fallen weg, bekannte Kennungen

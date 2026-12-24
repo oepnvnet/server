@@ -1030,14 +1030,14 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   VVS, VGN, VBN, VMT, VMS, KVV, HVV (nur im festen Kern) und MVV (mit den Beitritten bis 1.1.2026), seit 14.10.2026 auch RMV, VRR, NVV, AVV Aachen, VVO (ohne den nur teilweise zugehörigen Landkreis Bautzen), MDV (ohne Anhalt-Bitterfeld) und rund 60 weitere Verbünde und Verkehrsgemeinschaften (VRN, VRM, RNN, VRT, Westfalentarif, NAH.SH, GVH, VRB, VSN, VEJ, ZVON, marego, bodo, DING, naldo, RVF, AVV Augsburg, NVM, RVV, VGI und die Verbünde einzelner Landkreise in Baden-Württemberg, Bayern und Niedersachsen). Kreise ohne Verbundtarif für den ganzen Kreis stehen in fünf Sammelgruppen je Land („Übrige Kreise in Mecklenburg-Vorpommern, Sachsen-Anhalt, Thüringen, Bayern, Niedersachsen“), damit jeder Kreis eine Zuordnung hat; Gebiete, die nur Teile eines Kreises umfassen, sind dem ersten nennenden Verbund zugeordnet. Gleiche Kürzel sind erlaubt, solange Kürzel und Name zusammen nur einmal vorkommen. Kreisnamen der Aufzeichnung:
   `SELECT landkreis FROM ankunft_linie WHERE tag >= today() - 3 GROUP BY landkreis`.
 - Namen der Unternehmen: Der Fahrplan nennt manche nur mit dem Kreis („Nordwestmecklenburg“ für nahbus), unter zwei
-  Namen, mit angehängter Zählnummer („vlexx1“) oder mit einer Kennung aus der Planung („Bus8“). Seit Version @@VERSION@@
+  Namen, mit angehängter Zählnummer („vlexx1“) oder mit einer Kennung aus der Planung („Bus8“). Seit Version 0.14.19
   setzt die Auskunft die Namen beim Laden des Fahrplans, darum gleich für Fakten, Linien, Tafel und Karte:
   `editor.betreiber_namen` ("Name im Fahrplan|Anzeigename") zuerst, sonst fallen Unterstriche und angehängte Zählnummern
   weg. Was dann noch auf ein Muster aus `editor.betreiber_unbekannt` passt, heißt in den Fakten „unbekannt (Bus8)“, damit
   gleichnamige Linien verschiedener Gegenden getrennt bleiben; die Dimension `betreiber` zeigt dafür „unbekannt“, Karte
   und Fahrten nennen kein Unternehmen. Tage, die vorher geschrieben wurden, behalten die alten Namen bis zum Neuschreiben.
 - Doppelte Fahrten: Der DELFI-Fahrplan enthält manche Fahrt zweimal, einmal je Unternehmen, das sie liefert (15.12.2026:
-  rund 4.400 Paare, etwa der RE1 der ODEG). Seit Version @@VERSION@@ zählt je Tag nur eine: gleicher Linienname, gleiches
+  rund 4.400 Paare, etwa der RE1 der ODEG). Seit Version 0.14.19 zählt je Tag nur eine: gleicher Linienname, gleiches
   Verkehrsmittel, gleich viele Halte, an jedem Halt dieselbe Zeit und höchstens `auskunft.doppelte_fahrten_meter` (500 m)
   Abstand; bei gleicher Fahrtnummer genügen erster und letzter Halt. Es bleibt die Fahrt mit bekanntem Unternehmen, sonst
   die der Linie mit mehr Fahrten; fehlt ihr Echtzeit, gilt die der anderen. Gleiche Fahrten desselben Unternehmens
