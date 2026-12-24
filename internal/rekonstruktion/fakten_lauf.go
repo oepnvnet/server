@@ -360,7 +360,7 @@ func (fs *Faktenschreiber) kontext(ctx context.Context, p *Fahrplan, tag Datum, 
 		return nil, err
 	}
 	_, spaet := p.Zeitraum()
-	return &faktenKontext{p: p, z: z, tag: tag, zone: fs.a.zone, ort: fs.ortVon(p), kalender: fs.tagVon(ctx, tag),
+	return &faktenKontext{p: p, z: z, tag: tag, zone: fs.a.zone, ort: fs.ortVon(p), namen: fs.a.benenneStationen(p), kalender: fs.tagVon(ctx, tag),
 		wetter:   fs.wetterVon(ctx, tag, tag.Basis(p.Zone), spaet),
 		schwelle: int16(fs.e.VorlaufSchwelle.D().Seconds()), jetzt: jetzt, quelle: fs.a.e.FahrplanQuelle}, nil
 }

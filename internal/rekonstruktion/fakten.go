@@ -13,6 +13,7 @@ type faktenKontext struct {
 	tag      Datum
 	zone     *time.Location
 	ort      func(station int32) grenzen.Gebiet
+	namen    *stationsnamen             // Halte gleichen Namens mit Stadt, nil: Namen aus dem Fahrplan
 	kalender func(ags string) [3]string // Tagesart, Feiertag, Ferien
 	wetter   *Wetterlage
 	schwelle int16 // editor.vorlauf_schwelle in Sekunden
@@ -106,7 +107,7 @@ func (k *faktenKontext) zeilen(fahrt int32, l *Lage) [][]any {
 			tagZeit, f.ID, uint16(i), soll, istAn, verspaetung, status, echtzeit, vorlauf,
 			uint8(ortszeit.Hour()), uint16(ortszeit.Hour()*60 + ortszeit.Minute()), wochentag,
 			li.Name, f.Nummer, f.Ziel, klasse, li.Typ, li.Betreiber,
-			sh.ID, sh.Name, p.Halte[h].Name, float32(sh.Lat), float32(sh.Lon), g.Land,
+			sh.ID, k.namen.von(p, st), p.Halte[h].Name, float32(sh.Lat), float32(sh.Lon), g.Land,
 			fahrplan, k.jetzt.UTC(), k.quelle, echtzeitQuelle, lage, g.Kreis, g.Gemeinde, g.AGS, tagesart[0], tagesart[1], tagesart[2], schwere, ereignis,
 		})
 	}

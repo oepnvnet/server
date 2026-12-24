@@ -2,7 +2,6 @@ package rekonstruktion
 
 import (
 	"cmp"
-	"math"
 	"slices"
 )
 
@@ -96,9 +95,7 @@ func (p *Fahrplan) gleicherLauf(f, g int32, nurEnden bool, meter float64) bool {
 		if !nurEnden && (p.An[a+i] != p.An[b+i] || p.Ab[a+i] != p.Ab[b+i]) {
 			return false
 		}
-		x, y := p.Halte[p.HaltIdx[a+i]], p.Halte[p.HaltIdx[b+i]]
-		grad := 111_320.0 // Meter je Breitengrad
-		if math.Hypot((x.Lon-y.Lon)*grad*math.Cos(x.Lat*math.Pi/180), (x.Lat-y.Lat)*grad) > meter {
+		if p.abstand(p.HaltIdx[a+i], p.HaltIdx[b+i]) > meter {
 			return false
 		}
 	}

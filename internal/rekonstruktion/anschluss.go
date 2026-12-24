@@ -68,10 +68,8 @@ func (a *Auskunft) Anschluesse(ctx context.Context, name, von, bis string) (*Ans
 		d0 = d1 - Datum(a.e.AnschlussMaxTage-1)
 	}
 	station := map[int32]bool{}
-	for h := range p.Halte {
-		if s := ort(p, int32(h)); p.Halte[s].Name == name {
-			station[s] = true
-		}
+	for _, s := range a.stationenMitNamen(p, name) {
+		station[s] = true
 	}
 	if len(station) == 0 {
 		return nil, EingabeFehler{fmt.Errorf("Den Bahnhof %q kennt der Fahrplan nicht. Den Namen aus der Suche wählen.", name)}

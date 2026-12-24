@@ -405,9 +405,9 @@ func (d *Dienst) PufferAm(ctx context.Context, f Musterfrage) (*Puffer, error) {
 	defer d.frei()
 	anteil := float64(d.e.PufferProzent) / 100
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfragePufferAm, "SELECT countIf(status = 'gefahren'), quantilesExactIf(0.5, @anteil, 0.95)(toFloat64(greatest(verspaetung_s, 0)), status = 'gefahren'),"+
-		" countIf(status IN ('ausgefallen', 'ausgelassen')) FROM ankunft_aktuell WHERE tag BETWEEN toDate(@von) AND toDate(@bis) AND station_name = @bahnhof"+
+		" countIf(status IN ('ausgefallen', 'ausgelassen')) FROM ankunft_aktuell WHERE tag BETWEEN toDate(@von) AND toDate(@bis) AND station_name IN (@bahnhof)"+
 		" AND echtzeit = 1 AND verkehrsmittel IN (@vm)",
-		clickhouse.Named("anteil", anteil), clickhouse.Named("von", von), clickhouse.Named("bis", bis), clickhouse.Named("bahnhof", f.Bahnhof),
+		clickhouse.Named("anteil", anteil), clickhouse.Named("von", von), clickhouse.Named("bis", bis), clickhouse.Named("bahnhof", d.v.stationsnamen(f.Bahnhof)),
 		clickhouse.Named("vm", d.e.MusterVerkehrsmittel))
 	if err != nil {
 		return nil, uebersetze(err)

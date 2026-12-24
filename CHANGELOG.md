@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Gleichnamige Halte verschiedener Städte zählen in den Auswertungen getrennt: Aus „Marienplatz“ werden „Marienplatz
+  (München)“, „Marienplatz (Stuttgart)“ und „Marienplatz (Ingolstadt)“. Namen, die ihre Stadt schon nennen oder nur
+  einmal vorkommen, bleiben. Alte Links auf „Marienplatz“ zeigen weiter alle Städte. Gilt für Tage, die ab dieser Version
+  geschrieben werden. (#69)
+
 ## 0.14.19 (24.12.2026)
 
 - Fahrten, die der Fahrplan unter zwei Unternehmen nennt, zählen nur noch einmal, etwa der RE1 der ODEG (rund 4.000 am Tag);

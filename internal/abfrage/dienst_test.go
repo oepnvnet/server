@@ -3,6 +3,7 @@ package abfrage
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"reflect"
 	"regexp"
@@ -444,4 +445,44 @@ func TestWerteKuerzel(t *testing.T) {
 	if _, err := LadeVerzeichnis(e, vorgabeGattungen); err == nil || !strings.Contains(err.Error(), "gibtsnicht") {
 		t.Fatalf("unbekannte Dimension: %v", err)
 	}
+}
+
+// stationenTest kennt den Marienplatz in zwei Städten.
+type stationenTest struct{}
+
+func (stationenTest) NamenZu(n string) []string {
+	if n == "Marienplatz" {
+		return []string{"Marienplatz", "Marienplatz (München)", "Marienplatz (Stuttgart)"}
+	}
+	return []string{n}
+}
+
+func (stationenTest) StationenZu(n string) (string, []string) {
+	if n == "Marienplatz (München)" {
+		return "Marienplatz", []string{"de:09162:2"}
+	}
+	return n, nil
+}
+
+// Ein Filter auf einen Halt nimmt die Namen aus den Fakten (#69): „Marienplatz“ aus einem alten Link meint alle Städte,
+// der Name mit Stadt nur diese; im Fahrplan gilt der Name ohne Stadt und die Station.
+func TestFilterGleichnamigeHalte(t *testing.T) {
+	d, l := anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"SELECT version", [][]any{{"v1"}}})
+	d.MitStationen(stationenTest{})
+	for wert, w := range map[string]string{"Marienplatz": "[Marienplatz Marienplatz (München) Marienplatz (Stuttgart)]", "Marienplatz (München)": "[Marienplatz (München)]"} {
+		_, par, _, _, err := d.v.bedingungen(Frage{Filter: []Filter{{"bahnhof", "ist", []string{wert}}}}, d.e, d.jetzt())
+		if err != nil || !strings.Contains(fmt.Sprint(par), "{f0 "+w) {
+			t.Errorf("Filter %s: %v %v, erwartet %s", wert, par, err, w)
+		}
+	}
+	d.Verbindungen(context.Background(), Kartenfrage{Von: "2026-10-06", Bis: "2026-10-06", Filter: []Filter{{"bahnhof", "ist", []string{"Marienplatz (München)"}}}})
+	for i, sql := range l.sqls {
+		if strings.Contains(sql, "@halt_ids") {
+			if par := fmt.Sprint(l.par[i]); !strings.Contains(par, "{halt_namen [Marienplatz]") || !strings.Contains(par, "{halt_ids [de:09162:2]") {
+				t.Fatalf("Verbindungen: %s", par)
+			}
+			return
+		}
+	}
+	t.Fatalf("Verbindungen ohne Abfrage der Halte im Fahrplan: %v", l.sqls)
 }

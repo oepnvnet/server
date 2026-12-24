@@ -1777,6 +1777,19 @@ sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer
   eine abgebrochene Runde kann Fahrten geschrieben haben, die die nächste noch einmal schreibt.
 - Die CSP der öffentlichen Seiten erlaubt `cdn.jsdelivr.net`, `blob:` und `'wasm-unsafe-eval'` für Perspective.
 
+### Gleichnamige Halte
+
+Verbünde nennen Halte oft ohne die Stadt; am 15.12.2026 trugen 1.135 Namen Halte in mehreren Städten. Seit Version
+@@VERSION@@ schreibt der Faktenschreiber dort die Stadt in `station_name`: „Marienplatz (München)“.
+
+- Ohne Zusatz bleibt ein Name, den nur eine Stadt hat, und in der Stadt, die er selbst nennt („Köln Hbf“). Stationen
+  gleichen Namens bis 1 km auseinander sind derselbe Ort, auch über eine Gemeindegrenze.
+- Tafel, Karte und Fahrten zeigen den Namen aus dem Fahrplan. `bahnhof` in `/karte/tafel`, `/karte/anschluesse`,
+  `/muster/…` und Filter auf `bahnhof` nehmen beide Formen; ein Name ohne Stadt meint alle Städte.
+- Welche Namen mehrdeutig sind, hängt am geladenen Fahrplan (Log „Gleichnamige Halte verschiedener Städte
+  unterschieden“) und braucht die Gemeindegrenzen (`editor.gemeinden_url`).
+- Tage, die vorher geschrieben wurden, tragen den Namen ohne Stadt, bis sie neu geschrieben sind.
+
 ### Der laufende Tag
 
 Eine Fahrt steht erst in `ankunft`, wenn ihr Ende plus `auskunft.verspaetung_puffer` (3 h) vorbei ist. Bis dahin hält der
