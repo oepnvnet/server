@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/oepnvnet/server/internal/datenbank"
@@ -59,11 +60,15 @@ var abfrageIrisGattungen = datenbank.Benenne("iris_gattungen")
 
 // IRISGattungen liest je Zugnummer die häufigste Gattung aus kategorien in iris_plan der letzten tage Tage.
 func (q CHQuelle) IRISGattungen(ctx context.Context, kategorien []string, tage int) (map[string]string, error) {
+	heute := time.Now().UTC()
+	if !q.FahrplanStand.IsZero() { // die Tage, an denen dieser Fahrplan galt; Zugnummern wechseln mit dem Fahrplan
+		heute = q.FahrplanStand.AddDate(0, 0, tage)
+	}
 	rows, err := q.CH.Zeilen(ctx, abfrageIrisGattungen, `SELECT zugnummer, argMax(kategorie, n) FROM (
 		SELECT zugnummer, kategorie, count() AS n FROM iris_plan
-		WHERE betriebstag >= today() - @tage AND kategorie IN (@kategorien) AND zugnummer != ''
+		WHERE betriebstag BETWEEN toDate(@heute) - @tage AND toDate(@heute) + 2 AND kategorie IN (@kategorien) AND zugnummer != ''
 		GROUP BY zugnummer, kategorie) GROUP BY zugnummer`,
-		clickhouse.Named("tage", tage), clickhouse.Named("kategorien", kategorien))
+		clickhouse.Named("heute", heute.Format(time.DateOnly)), clickhouse.Named("tage", tage), clickhouse.Named("kategorien", kategorien))
 	if err != nil {
 		return nil, fmt.Errorf("Gattungen aus IRIS lassen sich nicht lesen: %w", err)
 	}

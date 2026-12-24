@@ -89,6 +89,7 @@ sperr_text = "Von Ihrem Standort aus ({land}) ist dieser Dienst gesperrt. Wenn S
 iris_gattungen = ["ICE", "IC", "EC", "ECE", "ICD", "RJ", "RJX", "NJ", "EN", "FLX", "TGV", "EST", "THA", "IR", "WB"] # IRIS-Gattung vor Liniennamen aus Ziffern (DB Fernverkehr „62“ → „ICE 62“); leer: aus
 iris_gattungen_tage = 7                     # IRIS-Fahrpläne so vieler Tage lesen (1 bis 60)
 fahrplan_quelle = "delfi_original_gtfs" # Quelle mit format = "gtfs" für das Soll
+fahrplan_stand = ""                         # JJJJ-MM-TT: mit dem Fahrplan rechnen, der an diesem Tag galt (Neuaufbau alter Fakten); leer: neuester
 sollzeiten_mindesthalte = 3                 # Fahrten mit so vielen Halten und überall derselben Soll-Zeit: ohne Sollzeiten, nicht in Pünktlichkeit, Karte, Reisen (0: aus)
 sollzeiten_ersatz = ["vbn_gtfs", "nahsh_gtfs"] # GTFS-Quellen, aus denen die Zeiten solcher Fahrten übernommen werden (gleiche Linie, Startzeit, erster Halt)
 sollzeiten_toleranz = "1m"                  # Startzeit der Ersatzfahrt darf so weit abweichen (0 bis 1h)
@@ -385,6 +386,7 @@ vorlauf_schwelle = "1m"                     # Abweichung ab dieser Größe zähl
 nachholen_je_runde = 1                      # Vortage je Runde nachholen (0 bis 31)
 neu_schreiben_max_tage = 31                 # höchstens so viele Tage je Auftrag „fakten-neu“ (1 bis 3660)
 ab_tag = "2026-10-06"                       # frühester Betriebstag für ankunft
+bis_tag = ""                                # letzter Betriebstag für ankunft (Neuaufbau); leer: heute
 # Seite /erkunden: Kacheln, Verlauf, Bestenlisten, Karte und Pivot über ankunft
 erkunden_tage = 7                           # Vorgabe-Zeitraum in Tagen (1 bis max_zeitraum_tage)
 erkunden_dimensionen = ["gattung", "bereich", "bundesland", "landkreis", "gemeinde", "betreiber", "linie", "bahnhof", "tageszeit", "wochentag", "tagesart", "wetter", "echtzeitquelle"]

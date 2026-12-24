@@ -28,19 +28,34 @@ type Quelle interface {
 }
 
 // CHQuelle liest aus ClickHouse.
-type CHQuelle struct{ CH *datenbank.ClickHouse }
+type CHQuelle struct {
+	CH *datenbank.ClickHouse
+	// FahrplanStand (auskunft.fahrplan_stand): Fahrplan und Gattungen wie an diesem Tag; Nullzeit: heute
+	FahrplanStand time.Time
+}
 
 const ohneZeit = math.MinInt32
+
+// versionenBis: nur GTFS-Versionen, die davor abgerufen waren, zählen; mit FahrplanStand das Ende dieses Tages (UTC).
+func (q CHQuelle) versionenBis() time.Time {
+	if q.FahrplanStand.IsZero() {
+		return time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return q.FahrplanStand.AddDate(0, 0, 1)
+}
 
 var abfrageNeuesteVersion = datenbank.Benenne("neueste_version")
 
 func (q CHQuelle) NeuesteVersion(ctx context.Context, quelle string) (string, error) {
-	rows, err := q.CH.Zeilen(ctx, abfrageNeuesteVersion, "SELECT version FROM gtfs_version WHERE quelle = ? ORDER BY abgerufen DESC LIMIT 1", quelle)
+	rows, err := q.CH.Zeilen(ctx, abfrageNeuesteVersion, "SELECT version FROM gtfs_version WHERE quelle = ? AND abgerufen < ? ORDER BY abgerufen DESC LIMIT 1", quelle, q.versionenBis())
 	if err != nil {
 		return "", fmt.Errorf("GTFS-Versionen von %s lassen sich nicht lesen: %w", quelle, err)
 	}
 	defer rows.Close()
 	if !rows.Next() {
+		if !q.FahrplanStand.IsZero() {
+			return "", fmt.Errorf("Für %s liegt bis zum %s keine GTFS-Version in ClickHouse. Einen späteren Tag für auskunft.fahrplan_stand wählen.", quelle, q.FahrplanStand.Format(time.DateOnly))
+		}
 		return "", fmt.Errorf("Für %s liegt noch keine GTFS-Version in ClickHouse. Verarbeiter prüfen (format = \"gtfs\").", quelle)
 	}
 	var v string
@@ -549,13 +564,13 @@ func (q CHQuelle) FremdeLinien(ctx context.Context, quelle, strom string, routeI
 
 var abfrageSollFahrten = datenbank.Benenne("soll_fahrten")
 
-// SollFahrten liefert die Sollfahrten einer GTFS-Quelle (neueste Version je Strom) zu Liniennamen, je Inhalt
+// SollFahrten liefert die Sollfahrten einer GTFS-Quelle (neueste Version je Strom, höchstens vom Tag FahrplanStand) zu Liniennamen, je Inhalt
 // und Linie einmal. behalte entscheidet je Fahrt, ob sie in das Ergebnis kommt; so bleibt der Speicher klein.
 func (q CHQuelle) SollFahrten(ctx context.Context, quelle string, linien []string, behalte func(*FremdeFahrt) bool) ([]*FremdeFahrt, error) {
 	if len(linien) == 0 {
 		return nil, nil
 	}
-	rows, err := q.CH.Zeilen(ctx, abfrageSollFahrten, `WITH versionen AS (SELECT argMax(version, abgerufen) FROM gtfs_version WHERE quelle = @quelle GROUP BY strom),
+	rows, err := q.CH.Zeilen(ctx, abfrageSollFahrten, `WITH versionen AS (SELECT argMax(version, abgerufen) FROM gtfs_version WHERE quelle = @quelle AND abgerufen < @bis GROUP BY strom),
 		l AS (SELECT version AS l_version, route_id AS l_route, any(short_name) AS l_name FROM gtfs_linie
 		      WHERE quelle = @quelle AND version IN versionen AND short_name IN (@linien) GROUP BY version, route_id),
 		f AS (SELECT DISTINCT g.inhalt AS f_inhalt, l.l_name AS f_linie FROM gtfs_fahrt AS g
@@ -565,7 +580,7 @@ func (q CHQuelle) SollFahrten(ctx context.Context, quelle string, linien []strin
 		FROM gtfs_fahrtinhalt AS h INNER JOIN f ON f.f_inhalt = h.inhalt
 		WHERE h.quelle = @quelle AND h.inhalt IN (SELECT f_inhalt FROM f)
 		ORDER BY f.f_inhalt, f.f_linie, h.stop_sequence`,
-		clickhouse.Named("quelle", quelle), clickhouse.Named("linien", linien))
+		clickhouse.Named("bis", q.versionenBis()), clickhouse.Named("quelle", quelle), clickhouse.Named("linien", linien))
 	if err != nil {
 		return nil, fmt.Errorf("Sollfahrten von %s lassen sich nicht laden: %w", quelle, err)
 	}

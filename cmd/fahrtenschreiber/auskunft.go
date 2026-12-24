@@ -43,7 +43,14 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 	defer ch.Schliesse()
 	a := e.Auskunft
 	geo := rekonstruktion.NeueGeo(a.PhotonURL, a.PhotonParameter, e.Abruf.Nutzeragent, a.GeoZeitlimit.D())
-	ak, err := rekonstruktion.NeueAuskunft(a, rekonstruktion.CHQuelle{CH: ch}, geo, log)
+	quelle := rekonstruktion.CHQuelle{CH: ch}
+	if a.FahrplanStand != "" {
+		if quelle.FahrplanStand, err = time.Parse(time.DateOnly, a.FahrplanStand); err != nil {
+			return fmt.Errorf("auskunft.fahrplan_stand %q ist kein Datum: %w", a.FahrplanStand, err)
+		}
+		log.Info("Fahrplan eines vergangenen Tages (auskunft.fahrplan_stand); nur für den Neuaufbau alter Fakten", "stand", a.FahrplanStand)
+	}
+	ak, err := rekonstruktion.NeueAuskunft(a, quelle, geo, log)
 	if err != nil {
 		return err
 	}
@@ -120,7 +127,7 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 				if ed.FeiertageURL != "" {
 					kal = kalender.Neu(ed.FeiertageURL, ed.FerienURL, e.Abruf.Nutzeragent, ed.KalenderZeitlimit.D(), ed.KalenderPause.D())
 				}
-				fs := rekonstruktion.NeuerFaktenschreiber(ak, rekonstruktion.CHQuelle{CH: ch}, ed, g, kal)
+				fs := rekonstruktion.NeuerFaktenschreiber(ak, quelle, ed, g, kal)
 				fs.BeiLoeschen(dienst.VergissTag) // fakten-neu: feste Antworten des Zwischenspeichers verwerfen
 				fs.NachRunde(dienst.NeueFakten)   // neue Zeilen: Antworten zu offenen Tagen verwerfen
 				schreiber.Store(fs)

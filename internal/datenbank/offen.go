@@ -47,7 +47,9 @@ func (c *ClickHouse) legeOffeneAn(ctx context.Context) error {
 			return "(SELECT toString(groupArray((partition_key, sorting_key))) FROM system.tables WHERE database = currentDatabase() AND name = '" + t + "')"
 		}
 		if err := c.conn.QueryRow(ctx, abfrageOffenAnlegen, "SELECT "+spalten(t)+" AS s, (SELECT any(engine_full) FROM system.tables WHERE database = currentDatabase() AND name = '"+t+"'),"+
-			" s = "+spalten(Offen(t))+" AND "+schluessel(t)+" = "+schluessel(Offen(t))+", s = "+spalten(Aktuell(t))).Scan(&bauplan, &engine, &offenPasst, &aktuellPasst); err != nil {
+			" s = "+spalten(Offen(t))+" AND "+schluessel(t)+" = "+schluessel(Offen(t))+", s = "+spalten(Aktuell(t))+
+			// die Sicht nennt ihre Datenbank beim Namen; nach einem Umbenennen (deploy/zweit/neuaufbau.sh) läse sie die falsche
+			" AND startsWith((SELECT any(engine_full) FROM system.tables WHERE database = currentDatabase() AND name = '"+Aktuell(t)+"'), concat('Merge(\\'', currentDatabase(), '\\','))").Scan(&bauplan, &engine, &offenPasst, &aktuellPasst); err != nil {
 			return fmt.Errorf("Aufbau von %s lässt sich nicht lesen: %w", Offen(t), err)
 		}
 		var schritte []string
