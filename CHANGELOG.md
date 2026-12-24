@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zweiter Stapel: `ausrollen.sh` und `zurueck.sh` starten die Go-Dienste über die ID des Abbilds
+  (`/opt/oepnv-zweit/abbild.env`) statt über das Tag `oepnv-zweit:aktuell` (#61). Geänderte Einstellungen von ClickHouse
+  erstellen deren Container beim Ausrollen neu; bisher galten sie erst nach einem Neustart von Hand.
+
 ## 0.14.12 (24.12.2026)
 
 - Fahrzeugkarte: Neue Dateien der Dienste `gleise` und `strassen` gelten nach höchstens `auskunft.karte_gleise_pruefen`
