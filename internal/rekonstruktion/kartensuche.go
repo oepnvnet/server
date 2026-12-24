@@ -101,6 +101,9 @@ func (a *Auskunft) sucheKartenHalte(p *Fahrplan, n *Netz, q []string, aus *Karte
 		if strings.HasPrefix(nw[0], q[0]) {
 			wert++
 		}
+		if fehlt == 0 && n.namen.art[i]&mitHauptbahnhof != 0 {
+			wert += 2 // „Köln H“: der Hauptbahnhof vor dem Heumarkt, den mehr Bahnen anfahren
+		}
 		// viele Fahrten: der Hauptbahnhof vor der Bushaltestelle daneben; kürzere Namen passen genauer
 		alle = append(alle, treffer{h, wert + 0.3*math.Log2(1+float64(n.fahrten[h])) - 0.3*float64(len(nw)-len(q))})
 	}
