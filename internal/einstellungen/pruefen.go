@@ -697,6 +697,8 @@ func (e Einstellungen) Pruefe() error {
 	p.dauer("auskunft.karte_gleise_pruefen", a.KarteGleisePruefen, time.Second, 24*time.Hour)
 	p.dauer("auskunft.karte_fahrzeuge_takt", a.KarteFahrzeugeTakt, 5*time.Second, 5*time.Minute)
 	p.dauer("auskunft.karte_fahrzeuge_ruhe", a.KarteFahrzeugeRuhe, 0, time.Hour)
+	p.dauer("auskunft.karte_steht_ab", a.KarteStehtAb, 0, 2*time.Hour)
+	p.zahl("auskunft.karte_suche_anzahl", int64(a.KarteSucheAnzahl), 1, 50)
 	p.zahl("auskunft.karte_fahrzeuge_mb", int64(a.KarteFahrzeugeMB), 0, 4096)
 	if _, err := a.FahrzeugStufen(); err != nil {
 		p.melde("%s", err.Error())

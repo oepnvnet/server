@@ -38,6 +38,8 @@ type fzBeinAus struct {
 	AnSoll int64  `json:"an_soll"`
 	An     int64  `json:"an"`
 	Weg    string `json:"weg"`
+	// Steht: von … bis stand das Fahrzeug vermutlich, davor und danach fährt es gleichmäßig; fehlt meistens
+	Steht []int64 `json:"steht,omitempty"`
 }
 
 type fzAus struct {
@@ -49,6 +51,7 @@ type fzAus struct {
 	Klasse      string      `json:"klasse"`
 	Ziel        string      `json:"ziel"`
 	Betreiber   string      `json:"betreiber"`
+	LinieSeite  string      `json:"linie_seite"` // Name für /linie/<Name>
 	Echtzeit    bool        `json:"echtzeit"`
 	Verspaetung *int32      `json:"verspaetung"`
 	Lon         float64     `json:"lon"`
@@ -89,7 +92,7 @@ func (a *Auskunft) fahrzeugAus(x *fahrzeugStand, f *fahrzeug, stufe int, halte m
 	ft := p.Fahrten[f.fahrt]
 	l := p.Linien[ft.Linie]
 	aus := fzAus{ID: p.fahrzeugID(f.tag, f.fahrt), Linie: l.Name, Nummer: ZugNummer(ft.Nummer), Art: a.art(l), Klasse: einstellungen.FahrzeugKlassen[f.klasse],
-		Ziel: ft.Ziel, Betreiber: betreiberAnzeige(l.Betreiber), Echtzeit: f.echtzeit, Lon: rund5(f.lon), Lat: rund5(f.lat), Ende: f.ende, Beine: make([]fzBeinAus, 0, len(f.beine))}
+		Ziel: ft.Ziel, Betreiber: betreiberAnzeige(l.Betreiber), LinieSeite: linieSeite(l), Echtzeit: f.echtzeit, Lon: rund5(f.lon), Lat: rund5(f.lat), Ende: f.ende, Beine: make([]fzBeinAus, 0, len(f.beine))}
 	if z := a.zugname(p, f.fahrt); z != l.Name {
 		aus.Zug = z
 	}
@@ -110,7 +113,11 @@ func (a *Auskunft) fahrzeugAus(x *fahrzeugStand, f *fahrzeug, stufe int, halte m
 		if _, ok := wege[name]; !ok {
 			wege[name] = fzWegAus{gleise.Kodiere(v), art, x.wege.tempo(kette(p, f.fahrt, b.von, b.nach), einstellungen.FahrzeugKlassen[f.klasse])}
 		}
-		aus.Beine = append(aus.Beine, fzBeinAus{Von: p.Halte[von].ID, Nach: p.Halte[nach].ID, AbSoll: b.abSoll, Ab: b.ab, AnSoll: b.anSoll, An: b.an, Weg: name})
+		bein := fzBeinAus{Von: p.Halte[von].ID, Nach: p.Halte[nach].ID, AbSoll: b.abSoll, Ab: b.ab, AnSoll: b.anSoll, An: b.an, Weg: name}
+		if b.faehrt > b.steht {
+			bein.Steht = []int64{b.steht, b.faehrt}
+		}
+		aus.Beine = append(aus.Beine, bein)
 	}
 	return aus
 }
@@ -220,6 +227,14 @@ func (a *Auskunft) fahrzeugRouten(mux *frische.Mux) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Write(b)
 	})
+	mux.HandleFunc("GET /karte/suche", frische.Laufend, func(w http.ResponseWriter, r *http.Request) {
+		t, err := a.Kartensuche(r.Context(), r.URL.Query().Get("text"))
+		if err != nil {
+			a.kartenFehler(w, err)
+			return
+		}
+		schreibeKompakt(w, r, http.StatusOK, t)
+	})
 	mux.HandleFunc("GET /karte/fahrzeug", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
 		t, abgeschlossen, err := a.fahrzeugZeit(r)
 		if err != nil {
@@ -276,6 +291,7 @@ type FahrzeugDetail struct {
 	Ziel        string         `json:"ziel"`
 	ZielName    string         `json:"ziel_name"` // letzter Halt, ausgeschrieben
 	Betreiber   string         `json:"betreiber"`
+	LinieSeite  string         `json:"linie_seite"` // Name für /linie/<Name>
 	Echtzeit    bool           `json:"echtzeit"`
 	Ausgefallen bool           `json:"ausgefallen"`
 	Verspaetung *int32         `json:"verspaetung"`
@@ -313,7 +329,7 @@ func (a *Auskunft) FahrzeugDetail(ctx context.Context, x *fahrzeugStand, id stri
 	li := p.Linien[ft.Linie]
 	klasse := Verkehrsklasse(li.Typ)
 	d := &FahrzeugDetail{ID: id, Stand: x.stand, Naechster: x.stand + x.takt, Linie: li.Name, Nummer: ZugNummer(ft.Nummer), Art: a.art(li), Klasse: klasse,
-		Ziel: ft.Ziel, Betreiber: betreiberAnzeige(li.Betreiber), Echtzeit: l.Echtzeit, Ausgefallen: l.Ausgefallen, Halte: []FahrzeugHalt{}, Wege: []fzWegAus{}}
+		Ziel: ft.Ziel, Betreiber: betreiberAnzeige(li.Betreiber), LinieSeite: linieSeite(li), Echtzeit: l.Echtzeit, Ausgefallen: l.Ausgefallen, Halte: []FahrzeugHalt{}, Wege: []fzWegAus{}}
 	s, e := p.Positionen(f)
 	d.Zug, d.ZielName = a.zugname(p, f), a.zielName(p, p.HaltIdx[e-1])
 	for i := range e - s {
@@ -334,7 +350,7 @@ func (a *Auskunft) FahrzeugDetail(ctx context.Context, x *fahrzeugStand, id stri
 		v, art := x.wege.verlauf(p, k, klasse, stufe)
 		d.Wege = append(d.Wege, fzWegAus{gleise.Kodiere(v), art, x.wege.tempo(k, klasse)})
 	}
-	if fz, ok := baueFahrzeug(p, x.wege, f, basis, &l, x.stand, x.takt, klassenIndex(klasse), nil); ok && fz.echtzeit {
+	if fz, ok := baueFahrzeug(p, x.wege, f, basis, &l, x.stand, x.takt, klassenIndex(klasse), nil, int64(a.e.KarteStehtAb.D().Seconds()), meldungen(z, f)); ok && fz.echtzeit {
 		v := fz.verspaetung
 		d.Verspaetung = &v
 	} else if l.Echtzeit && !l.Ausgefallen { // noch nicht los oder schon da: Verspätung am letzten bedienten Halt davor
