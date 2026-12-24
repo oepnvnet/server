@@ -112,13 +112,12 @@ func (a *Auskunft) Anschluesse(ctx context.Context, name, von, bis string) (*Ans
 			}
 			z.Lage(p, f, basis, Ist, &l)
 			k := s + int32(pos)
-			fuhr := !l.Ausgefallen && l.Bedient[pos]
 			linie := p.Linien[x.Linie].Name
 			if pos > 0 {
-				an = append(an, anschlussHalt{f, linie, p.Halte[ort(p, p.HaltIdx[s])].Name, basis + int64(p.An[k]), l.An[pos], l.Echtzeit, fuhr})
+				an = append(an, anschlussHalt{f, linie, p.Halte[ort(p, p.HaltIdx[s])].Name, basis + int64(p.An[k]), l.An[pos], l.Echtzeit, !l.AnAus[pos]})
 			}
 			if k < e-1 {
-				ab = append(ab, anschlussHalt{f, linie, p.Halte[ort(p, p.HaltIdx[e-1])].Name, basis + int64(p.Ab[k]), l.Ab[pos], l.Echtzeit, fuhr})
+				ab = append(ab, anschlussHalt{f, linie, p.Halte[ort(p, p.HaltIdx[e-1])].Name, basis + int64(p.Ab[k]), l.Ab[pos], l.Echtzeit, !l.AbAus[pos]})
 			}
 		}
 		sort.Slice(ab, func(i, j int) bool { return ab[i].soll < ab[j].soll })

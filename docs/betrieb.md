@@ -1356,8 +1356,18 @@ Verkehrsklassen `iris_echtzeit_klassen` (Zug und S-Bahn). Eine Meldung findet ih
 (`trip_short_name`) und Soll-Minute am Halt, ohne Namen der Bahnhöfe; Schlüssel, die auf mehrere Fahrten passen, bleiben
 ungenutzt. `Zeitleiste.Lage` führt beide je Halt zusammen:
 
-- Ausfall: Was IRIS zuletzt als ausgefallen meldete, fällt aus, bis IRIS es zurücknimmt. Halte ohne Angabe aus IRIS fallen
-  mit aus, wenn die nächsten Halte mit Angabe davor und dahinter ausfallen.
+- Ausfall: Was IRIS zuletzt als ausgefallen meldete, fällt aus, bis IRIS es zurücknimmt, auch wenn die neue Prognose
+  selbst nicht zählt. IRIS meldet Ankunft und Abfahrt getrennt: Endet ein Zug vorzeitig, entfällt am letzten Halt nur die
+  Abfahrt (`Lage.AbAus`), beginnt er später, nur die Ankunft (`Lage.AnAus`). Die Tafel zeigt die Seite, nach der gefragt
+  ist; `ankunft` zählt die Ankunft, am ersten Halt die Abfahrt.
+- Hinter einem Ausfall zählt keine alte Prognose: Lässt die andere Quelle einen Halt aus oder beginnt der Zug laut IRIS erst
+  dort, gilt die Abfahrt aus IRIS.
+- Halte ohne Ausfall: `iris_aenderung` nennt nur Änderungen. Zu Zügen mit Ausfällen lädt die Auskunft deshalb aus
+  `iris_plan` die Halte, die IRIS weiter führt; sie fallen nicht mit aus. Halte, die IRIS gar nicht führt, fallen nur aus,
+  wenn sie zwischen ausgefallenen liegen (höchstens so viele wie dort zusammen ausfallen) oder am Ende der Fahrt neben
+  mindestens zwei und höchstens so vielen, wie dort ausfallen.
+- Nennt der Fahrplan eine Fahrt doppelt, gilt die beste andere Quelle beider Fahrten und dazu alles aus IRIS, gleich unter
+  welcher der beiden es steht.
 - Zeit: Es gilt die jüngste Meldung. Eine Zeit aus IRIS zählt aber nur, wenn der Zug beim Abruf schon da war, wenn für den
   Halt sonst nichts bekannt ist oder wenn sie später ist: Der Sammler fragt jeden Bahnhof nur alle paar Minuten ab, eine
   kleinere Prognose aus IRIS ist meist die ältere.
@@ -1378,6 +1388,12 @@ sollte. Der DELFI-Feed meldet Ausfälle aber fast nie. Gemessen am 15.12.2026, Z
 (Prognosen: jede zweite Fahrt.) Dazu bekommen rund 2.000 Fahrten am Tag Echtzeit, die vorher keine hatten. Kosten: 15 MB
 Arbeitsspeicher je Tag und 14 MB für das Verzeichnis der Fahrten je offenem Tag; die Abfrage beim Nachladen braucht 0,08 s
 Rechenzeit in ClickHouse je Minute (vorher 0,18 s), ein ganzer Tag 1,5 s und 250 MiB.
+
+Seit Version @@VERSION@@ reißt ein ausgefallener Halt nicht mehr den ganzen Zug mit. Gemessen an Zügen und S-Bahnen vom
+14. und 15.12.2026: 20 und 25 Züge galten als ganz ausgefallen, obwohl sie Teile ihres Wegs fuhren; an 700 bis 760
+Halten je Tag kam der Zug an, stand aber als ausgelassen da, und an 560 bis 680 zählte eine Ankunft, die ausfiel. Die
+Ausfallquote sinkt um 0,04 Prozentpunkte; Busse und Bahnen ohne IRIS ändern sich nicht. An 550 bis 600 Halten hinter
+ausgefallenen ändert sich die Verspätung: Sie weicht im Mittel 1,4 statt 9,7 und 4,1 Minuten vom Endstand von IRIS ab.
 
 ## Kennzahlen der Aufzeichnung
 

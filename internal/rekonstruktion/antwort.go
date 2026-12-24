@@ -208,7 +208,7 @@ func (b antwortBauer) halteZeiten(a Abschnitt, basis int64, s int32) ([]HaltZeit
 				h.IstAb = &istAb
 			}
 			h.Geschaetzt = l.an[k] == keinWert && l.ab[k] == keinWert
-			h.Ausgelassen = !l.Bedient[k]
+			h.Ausgelassen = !l.Bedient[k] || k == a.PosVon && l.AbAus[k] || k == a.PosNach && l.AnAus[k]
 		}
 		halte = append(halte, h)
 	}

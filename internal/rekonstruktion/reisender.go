@@ -143,7 +143,7 @@ func (rs *Reisender) fahre(v *Verlauf, plan Weg, jetzt int64, gesperrt map[Fahrt
 		// Entscheidung bei Ankunft am Halt: Was ist jetzt bekannt?
 		z.Lage(p, a.Fahrt, basis, uint32(zeit), &stand)
 		i := a.PosVon
-		if stand.Ausgefallen || !stand.Bedient[i] {
+		if stand.Ausgefallen || stand.AbAus[i] {
 			ereignis(zeit, "anschluss_unerreichbar", fmt.Sprintf("%s fällt nach damaligem Wissen in %s aus.", name, rs.text(h)))
 			return false, rs.startAn(h, zeit, kamMitFahrt), zeit, h
 		}
@@ -158,7 +158,7 @@ func (rs *Reisender) fahre(v *Verlauf, plan Weg, jetzt int64, gesperrt map[Fahrt
 			gesperrt[fa] = true
 			return false, rs.startAn(h, max(int64(k), bereit), false), max(int64(k), bereit), h
 		}
-		if ist.Ausgefallen || !ist.Bedient[i] {
+		if ist.Ausgefallen || ist.AbAus[i] {
 			t := max(bereit, stand.Ab[i])
 			ereignis(t, "zug_kam_nicht", fmt.Sprintf("%s kam in %s nicht.", name, rs.text(h)))
 			gesperrt[fa] = true
@@ -174,18 +174,19 @@ func (rs *Reisender) fahre(v *Verlauf, plan Weg, jetzt int64, gesperrt map[Fahrt
 		// Ausstieg: geplanter Halt, sonst der letzte bediente davor, sonst der nächste danach
 		j := a.PosNach
 		raus := -1
-		if ist.Bedient[j] {
+		endet := ist.EndetNach(i)
+		if j <= endet && !ist.AnAus[j] {
 			raus = j
 		} else {
-			for k := j - 1; k > i; k-- {
-				if ist.Bedient[k] {
+			for k := min(j-1, endet); k > i; k-- {
+				if !ist.AnAus[k] {
 					raus = k
 					break
 				}
 			}
 			if raus < 0 {
-				for k := j + 1; k < len(ist.Bedient); k++ {
-					if ist.Bedient[k] {
+				for k := j + 1; k <= endet; k++ {
+					if !ist.AnAus[k] {
 						raus = k
 						break
 					}

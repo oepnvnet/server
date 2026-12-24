@@ -59,7 +59,7 @@ func (k *faktenKontext) zeilen(fahrt int32, l *Lage) [][]any {
 			status = "ohne_echtzeit"
 		case l.Ausgefallen:
 			status = "ausgefallen"
-		case !l.Bedient[i]:
+		case i > 0 && l.AnAus[i] || !l.Bedient[i]: // gezählt wird die Ankunft; endet der Zug hier vorzeitig, kam er an
 			status = "ausgelassen"
 		default:
 			t := time.Unix(ist, 0).UTC()

@@ -162,7 +162,7 @@ func (r *Router) verbindungen(n *Netzstand, s Suche, bis int64) {
 				if !l.Bedient[i] {
 					continue
 				}
-				if vorher >= 0 && l.Ab[vorher] >= s.Ab && l.Ab[vorher] <= bis {
+				if vorher >= 0 && !l.AbAus[vorher] && !l.AnAus[i] && l.Ab[vorher] >= s.Ab && l.Ab[vorher] <= bis {
 					v = append(v, verbindung{ab: int32(l.Ab[vorher] - s.Ab), an: int32(l.An[i] - s.Ab), von: r.p.HaltIdx[a+int32(vorher)], nach: r.p.HaltIdx[a+int32(i)], ff: fi, posVon: uint16(vorher), posNach: uint16(i)})
 					genutzt = true
 				}
