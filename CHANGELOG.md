@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.21 (24.12.2026)
+
 - Ausfälle und Verspätungen von Zügen gehen im laufenden Betrieb nicht mehr verloren, wenn die Bahn sie meldet, bevor der
   Fahrplan des Halts da ist: Am 15.12. betraf das rund 2.800 ausgefallene Halte von 650 Zügen, die als angefahren galten.
   Ein Tag ergibt dieselben Zahlen, gleich in wie vielen Schritten er lädt.

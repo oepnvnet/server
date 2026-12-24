@@ -1406,7 +1406,7 @@ sollte. Der DELFI-Feed meldet Ausfälle aber fast nie. Gemessen am 15.12.2026, Z
 | dasselbe gegen den Endstand von DELFI | 79,2 / 79,6 % | 74,4 / 76,3 % | 78,4 / 80,0 % |
 
 **Laden in Schritten.** Ein Tag, den die Auskunft jede Minute nachlädt, muss dasselbe ergeben wie einer, der am Stück lädt.
-Bis Version @@VERSION@@ war das nicht so: `iris_plan` nennt einen Halt oft erst nach den ersten Meldungen zu ihm (am 15.12.2026
+Bis Version 0.15.21 war das nicht so: `iris_plan` nennt einen Halt oft erst nach den ersten Meldungen zu ihm (am 15.12.2026
 bei 23 % der Meldungen), und diese gingen beim Nachladen verloren. Nachgespielt in Schritten von 30 Minuten standen so am
 15.12. rund 2.800 ausgefallene Halte von 650 Zügen als angefahren da. Jetzt lädt jede Abfrage auch, was durch neue Zeilen in
 der jeweils anderen Tabelle dazukommt, und der Tag gleicht in 99 Schritten dem am Stück Halt für Halt. `TestEigenschaften…`
