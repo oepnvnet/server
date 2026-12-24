@@ -385,7 +385,7 @@ func (fs *Faktenschreiber) schreibeOffene(ctx context.Context, k *faktenKontext,
 	err := ziel.BeginneOffene(ctx, k.tag)
 	var n uint64
 	if err == nil {
-		n, err = fs.schreibe(ctx, &offen, fahrten, basis, func(z [][]any) error { return ziel.SchreibeOffene(ctx, k.tag, z) })
+		n, err = fs.schreibe(ctx, &offen, fahrten, basis, min(fs.e.SchreibStapel, offenerStapel), func(z [][]any) error { return ziel.SchreibeOffene(ctx, k.tag, z) })
 	}
 	if err == nil {
 		err = ziel.TauscheOffene(ctx, k.tag, verdichten)
@@ -417,18 +417,22 @@ func (fs *Faktenschreiber) fahrten(k *faktenKontext, passt func(erste, letzte in
 // schreibeTag schreibt die Fahrten des Tags, deren letzte Soll-Ankunft in (von, bis] liegt.
 func (fs *Faktenschreiber) schreibeTag(ctx context.Context, k *faktenKontext, von, bis int64) (uint64, error) {
 	fahrten := fs.fahrten(k, func(_, letzte int64) bool { return letzte > von && letzte <= bis })
-	return fs.schreibe(ctx, k, fahrten, k.tag.Basis(k.p.Zone), func(z [][]any) error { return fs.ziel.SchreibeFakten(ctx, z) })
+	return fs.schreibe(ctx, k, fahrten, k.tag.Basis(k.p.Zone), fs.e.SchreibStapel, func(z [][]any) error { return fs.ziel.SchreibeFakten(ctx, z) })
 }
 
-// schreibe gibt die Zeilen der Fahrten in Stapeln von editor.schreib_stapel an ab und liefert ihre Zahl.
-func (fs *Faktenschreiber) schreibe(ctx context.Context, k *faktenKontext, fahrten []int32, basis int64, ab func([][]any) error) (uint64, error) {
+// offenerStapel: höchstens so viele vorläufige Zeilen hält eine Runde zugleich. Zwischen den Runden der vollsten Stunde
+// (3,5 Mio. Zeilen alle fünf Minuten) belegten 100.000 Zeilen am Stück rund 250 MB, 25.000 rund 50 MB (24.12.2026).
+const offenerStapel = 25_000
+
+// schreibe gibt die Zeilen der Fahrten in Stapeln an ab und liefert ihre Zahl.
+func (fs *Faktenschreiber) schreibe(ctx context.Context, k *faktenKontext, fahrten []int32, basis int64, groesse int, ab func([][]any) error) (uint64, error) {
 	var stapel [][]any
 	var n uint64
 	var l Lage
 	for i, f := range fahrten {
 		k.z.Lage(k.p, f, basis, Ist, &l)
 		stapel = append(stapel, k.zeilen(f, &l)...)
-		if len(stapel) >= fs.e.SchreibStapel || i == len(fahrten)-1 && len(stapel) > 0 {
+		if len(stapel) >= groesse || i == len(fahrten)-1 && len(stapel) > 0 {
 			if err := ab(stapel); err != nil {
 				return n, err
 			}

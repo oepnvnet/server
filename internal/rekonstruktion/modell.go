@@ -129,6 +129,11 @@ type Fahrplan struct {
 	// nachHash: alle Fahrten nach (fahrtHash, Fahrt) sortiert, für FahrtNachHash; 4 Byte je Fahrt statt einer Map
 	// (3,6 Mio. Fahrten: 15 MB statt rund 100 MB, aufgebaut in einem Bruchteil der Zeit)
 	nachHash []int32
+	// hashFach: je Wert der obersten hashFachBits Bits die erste Stelle in nachHash. Hashes sind gleichverteilt, ein Fach
+	// hält so nur wenige Fahrten: Eine Tagesdatei sucht rund 500.000 Fahrten, die Suche über alle war zwei Fünftel der
+	// Rechenzeit einer Reise. Entsteht bei der ersten Suche.
+	hashFach      []int32
+	hashFachBauen sync.Once
 
 	mu             sync.Mutex // schützt aktiv und zeitraum, die bei gleichzeitigen Anfragen entstehen
 	aktiv          map[Datum][]int32
@@ -187,9 +192,25 @@ func (p *Fahrplan) ZieleErgaenzen() {
 // Positionen liefert Anfang und Ende (exklusiv) der Halte einer Fahrt.
 func (p *Fahrplan) Positionen(f int32) (int32, int32) { return p.Start[f], p.Ende[f] }
 
+const hashFachBits = 20
+
 // FahrtNachHash findet eine Fahrt über cityHash64 ihrer trip_id.
 func (p *Fahrplan) FahrtNachHash(h uint64) (int32, bool) {
-	i, _ := slices.BinarySearchFunc(p.nachHash, h, func(f int32, h uint64) int { return cmp.Compare(p.fahrtHash[f], h) })
+	p.hashFachBauen.Do(func() {
+		x := make([]int32, 1<<hashFachBits+1)
+		for _, f := range p.nachHash {
+			x[p.fahrtHash[f]>>(64-hashFachBits)+1]++
+		}
+		for i := 1; i < len(x); i++ {
+			x[i] += x[i-1]
+		}
+		p.hashFach = x
+	})
+	fach := h >> (64 - hashFachBits)
+	i, ende := int(p.hashFach[fach]), int(p.hashFach[fach+1])
+	for i < ende && p.fahrtHash[p.nachHash[i]] < h {
+		i++
+	}
 	if i >= len(p.nachHash) || p.fahrtHash[p.nachHash[i]] != h {
 		return 0, false
 	}
@@ -310,7 +331,7 @@ func (p *Fahrplan) Gueltig(d Datum) error {
 		}
 	}
 	if d < von || d > bis {
-		return fmt.Errorf("Der Fahrplan %s deckt den %s nicht ab, er gilt vom %s bis %s. Einen Tag in diesem Zeitraum wählen.", p.Version, d, von, bis)
+		return fmt.Errorf("Für den %s haben wir keinen Fahrplan, nur für die Zeit vom %s bis %s.", d.Zeit().Format("02.01.2006"), von.Zeit().Format("02.01.2006"), bis.Zeit().Format("02.01.2006"))
 	}
 	return nil
 }

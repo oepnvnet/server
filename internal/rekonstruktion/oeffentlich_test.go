@@ -3,10 +3,14 @@ package rekonstruktion
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -147,5 +151,46 @@ func TestZusatzRouten(t *testing.T) {
 		if r.StatusCode != 200 {
 			t.Fatalf("Zusatzroute: %d", r.StatusCode)
 		}
+	}
+}
+
+// Besucher lesen Meldungen ohne Einstellungen, Kennungen des Fahrplans und Hinweise für Betreiber.
+func TestMeldungenFuerBesucher(t *testing.T) {
+	technisch := regexp.MustCompile(`auskunft\.|editor\.|/health|Log des|ClickHouse|geheim|[0-9a-f]{16}`)
+	hole := func(a *Auskunft, pfad string) (int, string) {
+		w := httptest.NewRecorder()
+		a.OeffentlicherHandler().ServeHTTP(w, httptest.NewRequest("GET", pfad, nil))
+		return w.Code, w.Body.String()
+	}
+	laedt, err := NeueAuskunft(testEinstellungen(), &testQuelle{}, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bereit := testAuskunft(t)
+	bereit.p.Version = "74529bcd42807f70"
+	for _, f := range []struct {
+		a      *Auskunft
+		pfad   string
+		status int
+	}{
+		{laedt, "/karte/tafel?bahnhof=Bahnhof", 503},
+		{laedt, "/reise/zeiten?von=halt:A&nach=halt:D", 503},
+		{bereit, "/reise/einzeln?von=halt:A&nach=halt:D&ab=2030-01-01%2008:00", 400},
+		{bereit, "/karte/prognosen?tag=2030-01-01", 400},
+		{bereit, "/reise/zeiten?von=0,0&nach=halt:D", 400},
+	} {
+		status, text := hole(f.a, f.pfad)
+		if status != f.status || technisch.MatchString(text) {
+			t.Errorf("%s: %d %s", f.pfad, status, text)
+		}
+	}
+	// „Zu meinem Standort“ auf der Karte: die Seite selbst darf nach dem Standort fragen, eingebettete fremde nicht
+	w := httptest.NewRecorder()
+	bereit.OeffentlicherHandler().ServeHTTP(w, httptest.NewRequest("GET", "/bereit", nil))
+	if k := w.Header().Get("Permissions-Policy"); !strings.Contains(k, "geolocation=(self)") {
+		t.Errorf("Permissions-Policy: %s", k)
+	}
+	if s := laedt.nichtBereit(errors.New("code 241, geheim")); technisch.MatchString(s) {
+		t.Errorf("Fehler der Datenbank beim Besucher: %s", s)
 	}
 }

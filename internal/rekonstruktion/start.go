@@ -120,6 +120,8 @@ type startSpeicher struct {
 	z      *Startzahlen
 	bis    time.Time
 	laeuft bool
+	erste  chan struct{} // geschlossen, sobald die erste Rechnung nach dem Start endet; nil: keine läuft
+	fehler error         // warum die erste Rechnung keinen Stand ergab
 }
 
 // Startzahlen liefert die Kennzahlen; neu berechnet höchstens alle auskunft.startseite_takt. Ein veralteter
@@ -136,8 +138,31 @@ func (a *Auskunft) Startzahlen(ctx context.Context) (*Startzahlen, error) {
 		s.mu.Unlock()
 		return z, nil
 	}
+	// noch kein Stand: alle Anfragen warten auf dieselbe Rechnung, statt jede selbst zu zählen
+	warte := s.erste
+	if warte == nil {
+		warte = make(chan struct{})
+		s.erste = warte
+		go func() {
+			_, err := a.berechneStart(context.WithoutCancel(ctx))
+			s.mu.Lock()
+			s.erste, s.fehler = nil, err
+			s.mu.Unlock()
+			close(warte)
+		}()
+	}
 	s.mu.Unlock()
-	return a.berechneStart(ctx)
+	select {
+	case <-warte:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.z == nil {
+		return nil, s.fehler
+	}
+	return s.z, nil
 }
 
 func (a *Auskunft) berechneStart(ctx context.Context) (*Startzahlen, error) {

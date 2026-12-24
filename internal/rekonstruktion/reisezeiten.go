@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Reisezeiten beantworten „Ich will von A nach B: wann fahre ich am besten los?“. Für jede Abfahrtszeit im
@@ -88,7 +91,49 @@ type reiseSpeicher struct {
 	mu    sync.Mutex
 	m     map[string][]ReiseFahrt
 	reihe []string
-	sem   chan struct{}
+}
+
+// rechenplaetze begrenzen, wie viele Reisen zugleich rechnen, damit ihr Speicher eine feste Obergrenze hat: Tage von
+// /reise/zeiten (auskunft.reise_zeiten_gleichzeitig) und einzelne Reisen (auskunft.reise_einzeln_gleichzeitig) getrennt,
+// damit eine einzelne Reise nicht hinter einer langen Rechnung wartet.
+type rechenplaetze struct{ tage, einzeln chan struct{} }
+
+func neueRechenplaetze(e einstellungen.Auskunft) rechenplaetze {
+	return rechenplaetze{tage: make(chan struct{}, e.ReiseZeitenGleichzeitig), einzeln: make(chan struct{}, e.ReiseGleichzeitig)}
+}
+
+// belege wartet auf einen Platz; frei gibt ihn zurück. Der Fehler ist das Ende der Anfrage.
+func belege(ctx context.Context, plaetze chan struct{}) (frei func(), err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case plaetze <- struct{}{}:
+		return func() { <-plaetze }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// alle belegt sämtliche Plätze: Solange ein neuer Fahrplan neben dem alten lädt, rechnet keine Reise.
+func (x rechenplaetze) alle(ctx context.Context) (frei func(), err error) {
+	var belegt []func()
+	frei = func() {
+		for _, f := range belegt {
+			f()
+		}
+	}
+	for _, p := range []chan struct{}{x.tage, x.einzeln} {
+		for range cap(p) {
+			f, err := belege(ctx, p)
+			if err != nil {
+				frei()
+				return nil, err
+			}
+			belegt = append(belegt, f)
+		}
+	}
+	return frei, nil
 }
 
 func (s *reiseSpeicher) hole(k string) ([]ReiseFahrt, bool) {
@@ -173,7 +218,7 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 		if len(zugang) > 0 {
 			ort = ziel.Name
 		}
-		return nil, EingabeFehler{fmt.Errorf("Im Umkreis von %d m um %q liegt kein Halt. Anderen Ort wählen oder auskunft.zugang_radius erhöhen.", a.e.ZugangRadius, ort)}
+		return nil, EingabeFehler{fmt.Errorf("Im Umkreis von %d m um „%s“ hält nichts. Such dir einen Ort in der Nähe eines Halts.", a.e.ZugangRadius, ort)}
 	}
 	direkt := int32(-1)
 	if g, ok := n.Direkt(start.Lat, start.Lon, ziel.Lat, ziel.Lon); ok {
@@ -209,12 +254,6 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	for _, m := range minuten {
 		ant.Abfahrten = append(ant.Abfahrten, ReiseAbfahrt{Ab: fmt.Sprintf("%02d:%02d", m/60, m%60), Fahrten: []ReiseFahrt{}})
 	}
-	a.reise.mu.Lock()
-	if a.reise.sem == nil {
-		a.reise.sem = make(chan struct{}, a.e.ReiseZeitenGleichzeitig)
-	}
-	sem := a.reise.sem
-	a.reise.mu.Unlock()
 	// dauerhafter Speicher: gefragte Strecke merken, schon gerechnete Tage lesen
 	k := Reiseschluessel{Stand: a.e.ReiseZeitenStand, Von: start.Name, Nach: ziel.Name, Raster: a.e.ReiseZeitenRasterMin, VonH: vonStunde, BisH: bisStunde}
 	rs, mitSpeicher := a.q.(Reisespeicher)
@@ -238,11 +277,13 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	fehler := make([]error, len(tage))
 	tagCtx, abbruch := context.WithCancel(ctx)
 	defer abbruch()
-	var wg sync.WaitGroup
+	schluesselVon := func(d Datum) string {
+		return fmt.Sprintf("%d|%s|%s|%d|%d-%d|%d", k.Stand, k.Von, k.Nach, k.Raster, k.VonH, k.BisH, d)
+	}
+	var offen []int // Tage, die noch zu rechnen sind
 	for i, d := range tage {
 		ant.Tage = append(ant.Tage, d.String())
-		schluessel := fmt.Sprintf("%d|%s|%s|%d|%d-%d|%d", k.Stand, k.Von, k.Nach, k.Raster, k.VonH, k.BisH, d)
-		f, ok := a.reise.hole(schluessel)
+		f, ok := a.reise.hole(schluesselVon(d))
 		speicherReiseZeiten.Zugriff(ok)
 		if ok {
 			ergebnis[i] = f
@@ -251,37 +292,51 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 		}
 		if f, ok := gespeichert[d]; ok && len(f) == len(minuten) {
 			ergebnis[i] = f
-			a.reise.lege(schluessel, f, a.e.ReiseZeitenSpeicher)
+			a.reise.lege(schluesselVon(d), f, a.e.ReiseZeitenSpeicher)
 			sage(d.String(), "aus der Datenbank", i, ReiseSchritt{TagAnteil: 1, Fertig: len(minuten)})
 			continue
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			reiseTageWartend.Add(1)
-			select {
-			case sem <- struct{}{}:
-				reiseTageWartend.Add(-1)
-			case <-tagCtx.Done():
-				reiseTageWartend.Add(-1)
-				fehler[i] = tagCtx.Err()
-				return
+		offen = append(offen, i)
+	}
+	rechne := func(i int) error {
+		d := tage[i]
+		reiseTageWartend.Add(1)
+		frei, err := belege(tagCtx, a.plaetze.tage)
+		reiseTageWartend.Add(-1)
+		if err != nil {
+			return err
+		}
+		defer frei()
+		f, err := a.reisezeitenTag(tagCtx, p, n, r, d, zugang, abgang, direkt, minuten, func(s ReiseSchritt) { sage(d.String(), s.Text, i, s) })
+		if err != nil {
+			return err
+		}
+		a.reise.lege(schluesselVon(d), f, a.e.ReiseZeitenSpeicher)
+		if mitSpeicher {
+			if err := rs.SchreibeReisezeiten(context.WithoutCancel(tagCtx), k, d, f); err != nil {
+				a.log.Warn("Reisezeiten eines Tages nicht gespeichert; sie bleiben bis zum Neustart im Arbeitsspeicher", "tag", d.String(), "fehler", err)
 			}
-			defer func() { <-sem }()
-			f, err := a.reisezeitenTag(tagCtx, p, n, r, d, zugang, abgang, direkt, minuten, func(s ReiseSchritt) { sage(d.String(), s.Text, i, s) })
-			if err != nil {
-				fehler[i] = err
-				abbruch()
-				return
-			}
-			a.reise.lege(schluessel, f, a.e.ReiseZeitenSpeicher)
-			if mitSpeicher {
-				if err := rs.SchreibeReisezeiten(context.WithoutCancel(tagCtx), k, d, f); err != nil {
-					a.log.Warn("Reisezeiten eines Tages nicht gespeichert; sie bleiben bis zum Neustart im Arbeitsspeicher", "tag", d.String(), "fehler", err)
+		}
+		ergebnis[i] = f
+		return nil
+	}
+	// der Reihe nach: Jeder Tag braucht auch die Echtzeit der Nachbartage, so liegt sie vom vorigen noch im Speicher.
+	// In zufälliger Folge lud jeder Tag bis zu drei Tage neu und verdrängte die des nächsten.
+	var wg sync.WaitGroup
+	var naechster atomic.Int64
+	for range min(a.e.ReiseZeitenGleichzeitig, len(offen)) {
+		wg.Go(func() {
+			for {
+				j := int(naechster.Add(1)) - 1
+				if j >= len(offen) {
+					return
+				}
+				if fehler[offen[j]] = rechne(offen[j]); fehler[offen[j]] != nil {
+					abbruch()
+					return
 				}
 			}
-			ergebnis[i] = f
-		}()
+		})
 	}
 	wg.Wait()
 	for i := range tage {
@@ -346,6 +401,30 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 	ergebnis := make([]ReiseFahrt, len(minuten))
 	block := int64(a.e.ReiseZeitenBlock.D().Seconds())
 	rs := NeuerReisender(r, tage, abgang)
+	// Das Fenster nach der letzten Abfahrt wächst nach Bedarf bis auskunft.reise_zeiten_spanne: Was erst nach der
+	// gefundenen Ankunft abfährt, kann sie nicht verbessern. Der nächste Block beginnt mit dem Fenster, das genügte.
+	// Der erste rechnet mit einer Stunde und 100 km/h Luftlinie; reicht das nicht, verdoppelt es sich.
+	von, nach := p.Halte[zugang[0].Halt], p.Halte[abgang[0].Halt]
+	fenster := min(3600+int64(n.meter(von.Lat, von.Lon, nach.Lat, nach.Lon)/100_000*3600), spanne)
+	// sucheAlle baut den Netzstand zu s und lässt suche damit arbeiten, bis es genügt (true) oder das Fenster voll ist
+	sucheAlle := func(s Suche, tEnde int64, gebaut func(*Netzstand), suche func(n *Netzstand, bis int64) bool) error {
+		for {
+			bis := tEnde + fenster
+			n := r.BaueNetzstand(s, bis)
+			genug := ctx.Err() == nil
+			if genug {
+				gebaut(n)
+				genug = suche(n, bis) || fenster >= spanne
+			}
+			r.GibFrei(n)
+			if err := ctx.Err(); err != nil || genug {
+				return err
+			}
+			fenster = min(2*fenster, spanne)
+		}
+	}
+	// ein Weg steht fest, wenn er im Fenster ankommt, in dem er gefunden wurde; sonst sucht das nächste Fenster ihn neu
+	steht := func(w Weg, bis int64) bool { return w.Gefunden && w.Ankunft <= bis }
 	for i := 0; i < len(minuten); {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -356,17 +435,35 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 			j++
 		}
 		tEnde := basis + int64(minuten[j-1])*60
-		s := Suche{Ab: t0, Start: startAb(t0), Ziel: abgang, Direkt: direkt, Bis: Soll, Tage: tage}
+		s := Suche{Ab: t0, Start: startAb(t0), Ziel: abgang, Direkt: direkt, Bis: Soll, Tage: tage, Kontext: ctx}
 		melde(fmt.Sprintf("Verbindungen laut Plan für %s–%s Uhr werden gebaut", uhrMin(p, t0), uhrMin(p, tEnde)), anteil(i))
-		soll := r.BaueNetzstand(s, tEnde+spanne)
-		melde(fmt.Sprintf("%s Verbindungen laut Plan im Korridor, %d Abfahrtszeiten werden gesucht", tausender(soll.Verbindungen()), j-i), anteil(i), soll.Verbindungen())
-		plaene := make([]Weg, j-i)
-		for k := i; k < j; k++ {
-			t := basis + int64(minuten[k])*60
-			plaene[k-i] = r.SucheIn(soll, Suche{Ab: t, Start: startAb(t), Ziel: abgang, Direkt: direkt, Bis: Soll, Tage: tage})
+		plaene, fest := make([]Weg, j-i), make([]bool, j-i)
+		err := sucheAlle(s, tEnde, func(n *Netzstand) {
+			melde(fmt.Sprintf("%s Verbindungen laut Plan im Korridor, %d Abfahrtszeiten werden gesucht", tausender(n.Verbindungen()), j-i), anteil(i), n.Verbindungen())
+		}, func(n *Netzstand, bis int64) bool {
+			alle := true
+			for k := i; k < j; k++ {
+				if t := basis + int64(minuten[k])*60; !fest[k-i] {
+					plaene[k-i] = r.SucheIn(n, Suche{Ab: t, Start: startAb(t), Ziel: abgang, Direkt: direkt, Bis: Soll, Tage: tage, Kontext: ctx})
+					fest[k-i] = steht(plaene[k-i], bis)
+					alle = alle && fest[k-i]
+				}
+			}
+			return alle
+		})
+		if err != nil {
+			return nil, err
 		}
-		soll = nil
-		var ist *Netzstand // erst bauen, wenn ein Plan reißt
+		// erst fahren, wie der Tag wirklich lief; was reißt, sucht danach gemeinsam im Netz nach Ist-Zeiten weiter
+		type gerissen struct {
+			k        int
+			ab       int64
+			start    []Startpunkt
+			weg      Weg
+			fest     bool
+			gefahren []Abschnitt
+		}
+		var risse []gerissen
 		for k := i; k < j; k++ {
 			t := basis + int64(minuten[k])*60
 			plan := plaene[k-i]
@@ -384,7 +481,6 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 			}
 			var v Verlauf
 			fertig, weiter, jetzt, _ := rs.fahre(&v, plan, t, map[FahrtAmTag]bool{})
-			gefahren := v.Abschnitte
 			if fertig {
 				m := int((jetzt - t) / 60)
 				f.IstMin = &m
@@ -394,23 +490,45 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 				if len(v.Ereignisse) > 0 {
 					f.Grund = v.Ereignisse[len(v.Ereignisse)-1].Text
 				}
-				if ist == nil {
-					melde(fmt.Sprintf("%s: %s Verbindungen nach Ist-Zeiten für %s–%s Uhr werden gebaut", uhrMin(p, t), kuerze(f.Grund), uhrMin(p, t0), uhrMin(p, tEnde)), anteil(k))
-					s.Bis = Ist
-					ist = r.BaueNetzstand(s, tEnde+spanne)
-					melde(fmt.Sprintf("%s Verbindungen nach Ist-Zeiten im Korridor", tausender(ist.Verbindungen())), anteil(k), ist.Verbindungen())
-				}
-				if w := r.SucheIn(ist, Suche{Ab: jetzt, Start: weiter, Ziel: abgang, Direkt: -1, Bis: Ist, Tage: tage}); w.Gefunden {
-					m := int((w.Ankunft - t) / 60)
-					f.IstMin = &m
-					gefahren = append(gefahren, w.Abschnitte...)
-				}
+				risse = append(risse, gerissen{k: k, ab: jetzt, start: weiter, gefahren: v.Abschnitte})
 			}
-			if !rs.mitEchtzeit(gefahren) {
+			if fertig && !rs.mitEchtzeit(v.Abschnitte) {
 				f.OhneEchtzeit, f.IstMin = true, nil
 			}
 			ergebnis[k] = f
 			gerechnet++
+		}
+		if len(risse) > 0 {
+			x := risse[0]
+			melde(fmt.Sprintf("%s: %s Verbindungen nach Ist-Zeiten für %s–%s Uhr werden gebaut", uhrMin(p, basis+int64(minuten[x.k])*60), kuerze(ergebnis[x.k].Grund), uhrMin(p, t0), uhrMin(p, tEnde)), anteil(j-1))
+			s.Bis = Ist
+			err := sucheAlle(s, tEnde, func(n *Netzstand) {
+				melde(fmt.Sprintf("%s Verbindungen nach Ist-Zeiten im Korridor", tausender(n.Verbindungen())), anteil(j-1), n.Verbindungen())
+			}, func(n *Netzstand, bis int64) bool {
+				alle := true
+				for i := range risse {
+					if x := &risse[i]; !x.fest {
+						x.weg = r.SucheIn(n, Suche{Ab: x.ab, Start: x.start, Ziel: abgang, Direkt: -1, Bis: Ist, Tage: tage, Kontext: ctx})
+						x.fest = steht(x.weg, bis)
+						alle = alle && x.fest
+					}
+				}
+				return alle
+			})
+			if err != nil {
+				return nil, err
+			}
+			for _, x := range risse {
+				f := &ergebnis[x.k]
+				if x.weg.Gefunden {
+					m := int((x.weg.Ankunft - basis - int64(minuten[x.k])*60) / 60)
+					f.IstMin = &m
+					x.gefahren = append(x.gefahren, x.weg.Abschnitte...)
+				}
+				if !rs.mitEchtzeit(x.gefahren) {
+					f.OhneEchtzeit, f.IstMin = true, nil
+				}
+			}
 		}
 		melde(fmt.Sprintf("Abfahrten %s–%s Uhr gerechnet", uhrMin(p, t0), uhrMin(p, tEnde)), anteil(j))
 		i = j

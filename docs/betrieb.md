@@ -864,8 +864,16 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   13.11. bis 15.12.2026 (7 bis 9 Uhr, 18 Tage): Kassel Hbf → Göttingen 129 von 144 Fahrten ohne Echtzeit (RE98 und
   RT5 bis Wilhelmshöhe; Tage vor dem Fahrplanwechsel am 13.12. haben kaum passende Echtzeit, Issue #19), Berlin Hbf →
   Potsdam Hbf 13 von 144.
-- Jede Rechnung läuft als Auftrag unabhängig von der Verbindung (höchstens `auskunft.reise_zeiten_auftraege`
-  zugleich, längstens `auskunft.reise_zeiten_frist`); gleiche Anfragen teilen sich einen. Mit `fortschritt=1`
+- Jede Rechnung läuft als Auftrag (höchstens `auskunft.reise_zeiten_auftraege` zugleich, längstens
+  `auskunft.reise_zeiten_frist`); gleiche Anfragen teilen sich einen. Fragt `auskunft.reise_zeiten_verlassen` (10 s) lang
+  niemand mehr nach, endet die Rechnung; ihre fertigen Tage bleiben im Zwischenspeicher. Auch eine einzelne Reise
+  (`/reise/einzeln`) hört auf zu suchen, sobald ihre Anfrage endet; davon rechnen `auskunft.reise_einzeln_gleichzeitig`
+  (1) zugleich, weitere warten.
+- Eine Rechnung nimmt ihre Tage der Reihe nach und liest so jeden Tag höchstens einmal aus seiner Datei. Gestern und heute
+  weichen dabei nie aus dem Speicher: Karte und Tafel brauchen sie, und sie laden 10 bis 17 s aus ClickHouse. Solange ein
+  neuer Fahrplan neben dem alten lädt, wartet jede Reise.
+- Die Verbindungen reichen zuerst nur eine Stunde und die Luftlinie mit 100 km/h über die letzte Abfahrt hinaus; reicht das
+  nicht, verdoppelt sich das Fenster bis `auskunft.reise_zeiten_spanne`. Das Ergebnis ist dasselbe wie mit dem vollen Fenster. Mit `fortschritt=1`
   antwortet die Auskunft in Abschnitten von `auskunft.reise_zeiten_abschnitt` (Vorgabe 2 s) und schließt mit
   `{"weiter": n, "auftrag": id}`; die Seite fragt mit `ab=n&auftrag=id` weiter. Grund: ein vorgeschalteter Proxy gibt eine
   Antwort erst am Ende weiter und bricht lange Antworten ab. Eine fertige Rechnung bleibt
@@ -1095,17 +1103,17 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   `/vorschau.png` (der Tag, den die Anwendung beim Öffnen zeigt, für ganz Deutschland).
 - Je Seite (seit Version 0.3.25): `%%TITEL%%`, `%%BESCHREIBUNG%%`, `%%KANON%%` und `%%BILD%%` setzt die Auskunft für
   jede Anfrage nach der Adresse. Der Kanon ist `seo_adresse` plus die Adresse in der Form der Oberfläche
-  (`src/lib/weg.svelte.js`): nur die Parameter, die die Seite kennt, mit gültigen Werten, ohne Vorgaben, in fester
+  (`src/lib/weg.svelte.ts`): nur die Parameter, die die Seite kennt, mit gültigen Werten, ohne Vorgaben, in fester
   Reihenfolge. Titel: Startseite mit `tag` „Pünktlichkeit am 16. Dezember 2026“; `/ort/<Name>` „<Name>: wie pünktlich
   Bus und Bahn fahren“ (mit `tag` „… am <Tag> fuhren“) und als Beschreibung der Satz des Teilen-Bilds, wenn er in
   300 ms vorliegt; `/verbindung?von=A&nach=B` „Von A nach B: wann am besten losfahren“; `/zug/<Name>` „<Name>:
   Pünktlichkeit an jedem Halt“, `/linie/<Linie · Betreiber>` „Linie <Linie> (<Betreiber>): …“ (beide ohne Parameter);
   `/zahlen`, `/karte`, `/lage`, `/erkunden`, `/abfrage` feste Titel. Bilder: `/vorschau.png?tag=…` für die Startseite, `/vorschau/ort/<Name>.png?tag=…`
   für einen Ort (die Gemeinde, ohne Halte dort der Bahnhof dieses Namens), sonst das Bild der Startseite.
-- `/robots.txt` erlaubt alles und nennt `/sitemap.xml`; die Sitemap nennt unter `seo_adresse` die Seiten `/`, `/verbindung`,
-  `/zahlen`, `/lage`, `/erkunden`, `/abfrage` und `/ort/<Name>` für die `editor.sitemap_orte` (100) Gemeinden mit den
-  meisten Halten am Vortag, in derselben Schreibweise wie der Kanon der Seite. `/karte` kommt dazu, sobald die
-  Oberfläche die Seite zeigt; Züge und Linien stehen nicht darin (zu viele, sie ändern sich mit dem Fahrplan).
+- `/robots.txt` erlaubt alles und nennt `/sitemap.xml`; die Sitemap nennt unter `seo_adresse` alle Seiten ohne Namen
+  (`OhneNamen` in `internal/oberflaeche`, dieselbe Liste wie die Routen) und `/ort/<Name>` für die
+  `editor.sitemap_orte` (100) Gemeinden mit den meisten Halten am Vortag, in derselben Schreibweise wie der Kanon der
+  Seite. Züge und Linien stehen nicht darin (zu viele, sie ändern sich mit dem Fahrplan).
 - Teilen: Der Link `/teilen/{z}` trägt die Ansicht (Tage `v` und `b`, Toleranz `t`, Filter `f`) und einen eigenen Text
   (Feld `n`) als base64url-JSON, höchstens `teilen_max_laenge` Zeichen. Die Seite dahinter nennt Titel, Beschreibung und
   `og:image` (`/teilen/{z}/vorschau.png`), steht auf `noindex` und leitet Menschen sofort weiter: mit genau einem
@@ -1836,6 +1844,10 @@ Verbünde nennen Halte oft ohne die Stadt; am 15.12.2026 trugen 1.135 Namen Halt
   Name des Bahnhofs, in `halt` und `station` der Nebenhalt; `/karte/tafel` zeigt für den Bahnhof alle, für den Nebenhalt nur
   ihn. Die Zahlen eines Bahnhofs umfassen damit auch seine Stadtbahnen und Busse, wie bisher schon dort, wo sie im Fahrplan
   denselben Namen tragen.
+- Namen anderer Quellen der Bahn („Mainz Hbf“ statt „Mainz, Hauptbahnhof“) finden den Bahnhof über ihre Wörter: ohne
+  „Bahnhof“ und „S+U“, mit der Stadt, wenn der Name sie nicht nennt, und ohne Zusätze in Klammern, solange nur eine Stadt
+  passt. Von 1.377 Bahnhöfen mit Aufzügen oder Rolltreppen finden so 86 % ihre Station (vorher 33 %); `netz` in
+  `/muster/anlagen/uebersicht` nennt sie.
 - Welche Namen mehrdeutig sind, hängt am geladenen Fahrplan (Log „Gleichnamige Halte verschiedener Städte
   unterschieden“) und braucht die Gemeindegrenzen (`editor.gemeinden_url`).
 - Tage, die vorher geschrieben wurden, tragen den Namen ohne Stadt, bis sie neu geschrieben sind.
@@ -1947,6 +1959,9 @@ Gemessen auf dem Server ohne Zwischenspeicher; Ausgangslage aus `system.query_lo
 |---|---|---|---|
 | Suche beim Tippen, ein Tag | 0,24–0,66 s | 0,09–0,19 s | kleinste Tabelle mit allen Spalten (`ankunft_bahnhof`), Dimensionen mit `zusatz_spalten` |
 | Suche beim Tippen, 30 Tage | 1,1–4,1 s | 0,36–1,08 s | ebenso |
+| Seite eines Zugs, 28 Tage, je Abfrage (24.12.2026) | 5,5 s, 155 Mio. Zeilen | 0,3 s, 4 Mio. Zeilen | Bedingung auf Zug oder Linie nennt auch die Spalte `linie`, nach der `ankunft` sortiert ist (`linie_vor` in `verzeichnis.toml`) |
+| Suche nach Zügen beim Tippen (24.12.2026) | 2–12 s | 0,5–1 s | ein Wort muss im Zug stehen (`suche_im_namen`), alles andere fällt vor dem Gruppieren weg |
+| Linien eines Halts (`/erkunden/verbindungen` mit `nur_linien`, 24.12.2026) | 4–10 s | 0,1–0,3 s | ohne Laufwege und Fahrplan |
 | Netz einer Linie oder eines Zugs | 3,0–3,6 s | 0,46–0,72 s | `planFahrten` mit Vorfilter auf `gtfs_fahrt`, Name je Linie per Fensterfunktion, Verläufe über die Obermenge |
 | Verbindungen am Bahnhof Hamburg Hbf | 4,5–8,1 s | 1,4–1,7 s | ebenso; Gleis- und Straßendatei lädt die Auskunft beim Start |
 
@@ -2086,6 +2101,23 @@ Kernel beendet; jeder Neustart kostete die öffentliche Seite rund 20 Sekunden b
 - 22-mal, weil der VM der Speicher ausging: Der Dienst `strassen` des bisherigen Stapels lud alle sechs Stunden das ganze
   Straßennetz (5,7 bis 7,3 GiB), auch wenn es nichts zu tun gab, und `oom_score_adj` 500 machte die öffentliche Seite zum
   ersten Opfer. Der Verarbeiter wurde dabei 6-mal beendet.
+
+Seit den festen Rechenplätzen, den wiederverwendeten Listen und den Tagen der Reihe nach (0.14.x, 24.12.2026), gemessen
+mit den aufgezeichneten Tagen 9. bis 16.12.2026 im Container mit 5 GiB und 2 Kernen, `GOMEMLIMIT` 4000 MiB:
+
+| | vorher | nachher |
+|---|---|---|
+| Köln Hbf → Bonn Hbf, 6 bis 9 Uhr, sieben Tage | 9,8 s | 1,5 s |
+| danach Freiburg Hbf → Titisee | nach 26 s nicht fertig | 0,1 s |
+| Tafel eines Bahnhofs währenddessen, längste | 42,7 s | 0,1 s |
+| Köln → Bonn, nachdem drei Besucher lange Reisen verließen | nach 25 s nicht fertig | 8,2 s |
+| Tafel währenddessen, längste | 74,7 s | 0,1 s |
+| heute oder gestern neu aus ClickHouse geladen | 2-mal | nie |
+
+Zehn Vergleichsreisen (kurz, lang, über Mitternacht, Wochenende) gaben Zeichen für Zeichen dieselbe Antwort. Der Heap darf
+bis `GOMEMLIMIT` wachsen und tut es unter Last auch (Spitze 4,2 GiB); mit 3000 MiB rechnete derselbe Ablauf gleich schnell,
+gebraucht wird also weniger als 3 GiB. Auf dem Server kommen die Zwischenspeicher der Karte und der Auswertungen dazu
+(höchstens rund 0,8 GiB).
 
 **Speicher von ClickHouse (#97).** `system.metric_log` hat je Kennzahl eine Spalte (1.435 in 25.8). Sobald ein
 zusammengeführter Teil größer als `min_bytes_for_wide_part` (10 MiB) wird, schreibt ClickHouse ihn breit, mit einem

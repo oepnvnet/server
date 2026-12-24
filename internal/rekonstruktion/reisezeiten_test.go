@@ -5,7 +5,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -70,6 +72,77 @@ func TestReisezeiten(t *testing.T) {
 	if w.Code != 400 || !strings.Contains(w.Body.String(), "ganze Stunde") {
 		t.Fatalf("falsche Stunde: %d %s", w.Code, w.Body.String())
 	}
+}
+
+// zaehlendeQuelle merkt sich, welche Tage sie in welcher Folge lud.
+type zaehlendeQuelle struct {
+	testQuelle
+	mu    sync.Mutex
+	folge []Datum
+}
+
+func (q *zaehlendeQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, e Echtzeitplan) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.folge = append(q.folge, z.Datum)
+	return q.testQuelle.LadeEchtzeit(ctx, p, z, e)
+}
+
+// Eine Reise rechnet ihre Tage der Reihe nach und lädt dabei jeden Tag nur einmal, auch wenn nur wenige in den Speicher
+// passen; das erste Fenster der Suche (hier eine gute Stunde) wächst, bis die erste Fahrt acht Stunden später gefunden ist.
+func TestReisezeitenTageDerReiheNach(t *testing.T) {
+	p := testPlan(t)
+	e := testEinstellungen()
+	e.ReiseZeitenMaxTage, e.TageImSpeicher, e.ReiseZeitenGleichzeitig = 8, 4, 1
+	q := &zaehlendeQuelle{testQuelle: testQuelle{p: p}}
+	a, _ := NeueAuskunft(e, q, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a.jetzt = func() time.Time { return testTag.Zeit().Add(5 * 24 * time.Hour) }
+	if err := a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	a.q = struct {
+		*zaehlendeQuelle
+		festerBeginn
+	}{q, festerBeginn((testTag - 5).Zeit().Unix())}
+	z, err := a.Reisezeiten(context.Background(), "halt:A", "halt:D", 0, 1, "alle", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(z.Tage) != 8 || !slices.IsSorted(q.folge) || len(q.folge) != len(slices.Compact(slices.Clone(q.folge))) {
+		t.Fatalf("%d Tage gerechnet, geladen in der Folge %v: jeder Tag soll einmal und der Reihe nach laden", len(z.Tage), q.folge)
+	}
+	if f := z.Abfahrten[0].Fahrten[0]; f.SollMin == nil || *f.SollMin != 8*60+35 {
+		t.Fatalf("00:00 soll die Fahrt um 08:00 finden: %v", deref(f.SollMin))
+	}
+}
+
+// Kommt der erste gefundene Weg erst nach dem Fenster der Suche an, kann eine spätere, schnellere Fahrt ihn schlagen:
+// Um 07:00 reicht das erste Fenster bis 08:20 und kennt nur den Bus an 08:35, der RE9 ab 08:26 ist um 08:31 da.
+func TestReisezeitenSchnellereFahrtNachDemFenster(t *testing.T) {
+	p := testPlan(t)
+	p.Linien = append(p.Linien, Linie{ID: "L9", Name: "RE9", Typ: 2})
+	p.FuegeFahrt(Fahrt{ID: "F9", Linie: int32(len(p.Linien) - 1), Ziel: "Dorf"}, []int32{3, 4}, []uint32{1, 2}, []int32{uhr(8, 26), uhr(8, 31)}, []int32{uhr(8, 26), uhr(8, 31)})
+	p.Indexe(make([]uint64, len(p.Fahrten)))
+	e := testEinstellungen()
+	e.ReiseZeitenRasterMin, e.ReiseZeitenMaxTage = 60, 1
+	a, _ := NeueAuskunft(e, &testQuelle{p: p}, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
+	if err := a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	z, err := a.Reisezeiten(context.Background(), "halt:A", "halt:D", 7, 8, "alle", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := z.Abfahrten[0].Fahrten[0]; f.SollMin == nil || *f.SollMin != 91 {
+		t.Fatalf("07:00: %v Minuten, erwartet 91 (an 08:31)", deref(f.SollMin))
+	}
+}
+
+type festerBeginn int64
+
+func (b festerBeginn) Aufzeichnungsbeginn(context.Context, []string) (time.Time, error) {
+	return time.Unix(int64(b), 0), nil
 }
 
 // mitEchtzeitQuelle gibt am Testtag zusätzlich RE1 (eine Minute später in Bahnhof), RB2 und Bus 6 Echtzeit.

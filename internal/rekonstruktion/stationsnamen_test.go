@@ -196,3 +196,43 @@ func TestNebenhalte(t *testing.T) {
 		t.Fatalf("Umkreis 100 m: %s", n)
 	}
 }
+
+// Bahnhöfe unter Namen anderer Quellen der Bahn, etwa der Aufzüge (#87): dieselben Wörter in anderer Schreibweise finden den
+// Bahnhof, Zusätze in Klammern dürfen fehlen, solange nur eine Stadt passt.
+func TestBahnhofNachWoertern(t *testing.T) {
+	p := &Fahrplan{Linien: []Linie{{Name: "RE1", Typ: 106}, {Name: "18", Typ: 3}}}
+	halt := func(name string, lat float64, linie int32) {
+		p.Halte = append(p.Halte, Halt{ID: name, Name: name, Lat: lat, Lon: 9, Station: -1})
+		h := int32(len(p.Halte) - 1)
+		p.FuegeFahrt(Fahrt{ID: name, Linie: linie}, []int32{h, h}, []uint32{1, 2}, []int32{0, 60}, []int32{0, 60})
+	}
+	halt("Mainz, Hauptbahnhof", 50, 0)
+	halt("S+U Berlin Hauptbahnhof", 52, 0)
+	halt("Kassel Bahnhof Wilhelmshöhe", 51, 0)
+	halt("Hauptbahnhof", 48, 0) // Stuttgart
+	halt("Münster, Hauptbahnhof", 53, 0)
+	halt("Neustadt (Weinstr), Hbf", 49, 0)
+	halt("Neustadt (Holst), Hbf", 54, 0)
+	halt("Beispieldorf Rathaus", 47, 1) // nur Busse
+	p.Indexe(make([]uint64, len(p.Fahrten)))
+	a := &Auskunft{}
+	a.stationen.Store(baueStationsnamen(p, func(lat, _ float64) string {
+		return map[float64]string{50: "Mainz", 52: "Berlin", 51: "Kassel", 48: "Stuttgart", 53: "Münster (Kreisfreie Stadt Münster)", 49: "Neustadt an der Weinstraße", 54: "Neustadt in Holstein", 47: "Beispieldorf"}[lat]
+	}, 400))
+	for name, w := range map[string]string{
+		"Mainz Hbf": "Mainz, Hauptbahnhof", "Berlin Hauptbahnhof": "S+U Berlin Hauptbahnhof", "Kassel-Wilhelmshöhe": "Kassel Bahnhof Wilhelmshöhe",
+		"Stuttgart Hbf": "Hauptbahnhof", "Münster (Westf) Hbf": "Münster, Hauptbahnhof", "Neustadt (Weinstr) Hbf": "Neustadt (Weinstr), Hbf",
+		"Neustadt Hbf": "", "Neustadt (Aisch) Hbf": "", "Rathaus Beispieldorf": "", "Bahnhof": "", "Mainz, Hauptbahnhof": "",
+	} {
+		erwartet := []string{name}
+		if w != "" {
+			erwartet = append(erwartet, w)
+		}
+		if n := a.NamenZu(name); !slices.Equal(n, erwartet) {
+			t.Errorf("NamenZu(%s) = %v, erwartet %v", name, n, erwartet)
+		}
+		if s := a.stationenMitNamen(p, name); w != "" && (len(s) != 1 || p.Halte[s[0]].Name != w) {
+			t.Errorf("Tafel für %s: Stationen %v, erwartet %s", name, s, w)
+		}
+	}
+}

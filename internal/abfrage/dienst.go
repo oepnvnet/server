@@ -66,7 +66,7 @@ type WerteFrage struct {
 }
 
 // ErrBelegt meldet, dass editor.warten lang alle editor.gleichzeitig Plätze belegt waren.
-var ErrBelegt = &Fehler{Text: "Gerade laufen zu viele Abfragen. Kurz warten und erneut versuchen.", Art: "belegt"}
+var ErrBelegt = &Fehler{Text: "Gerade fragen viele gleichzeitig. Versuch es gleich noch einmal.", Art: "belegt"}
 
 // Dienst beantwortet Fragen mit Grenzen je Abfrage und einem Zwischenspeicher.
 type Dienst struct {
@@ -140,9 +140,9 @@ func uebersetze(err error) error {
 	}
 	var ex *clickhouse.Exception
 	if errors.As(err, &ex) && (ex.Code == 159 || ex.Code == 241 || ex.Code == 396 || ex.Code == 158) {
-		return &Fehler{Text: "Die Abfrage war zu groß für die Grenzen des Editors. Zeitraum verkleinern oder eine Bedingung setzen.", Art: "grenze"}
+		return &Fehler{Text: "Das sind zu viele Daten auf einmal. Wähl einen kürzeren Zeitraum oder grenze die Auswahl ein.", Art: "grenze"}
 	}
-	return &Fehler{Text: "Die Datenbank hat die Abfrage nicht beantwortet. Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", Art: "datenbank"}
+	return &Fehler{Text: "Das hat gerade nicht geklappt. Versuch es in ein paar Minuten noch einmal.", Art: "datenbank"}
 }
 
 var abfrageEditorFrage = datenbank.Benenne("editor_frage")
@@ -328,7 +328,11 @@ func (d *Dienst) Werte(ctx context.Context, wf WerteFrage) ([]Wert, error) {
 		bed, reihe = "("+bed+") OR w IN (@kuerzel_werte)", "w IN (@kuerzel_werte) DESC, "+reihe
 		spar = append(spar, clickhouse.Named("kuerzel_werte", slices.Sorted(maps.Keys(kz))))
 	}
-	sql := "SELECT toString(" + dim.Ausdruck + ") AS w, " + tab.halte + " AS n FROM " + tab.name + " WHERE " + strings.Join(wo, " AND ") +
+	nur := slices.Clone(wo)
+	if v := s.vorab(); v != "" && len(kz) == 0 {
+		nur = append(nur, v)
+	}
+	sql := "SELECT toString(" + dim.Ausdruck + ") AS w, " + tab.halte + " AS n FROM " + tab.name + " WHERE " + strings.Join(nur, " AND ") +
 		" GROUP BY w HAVING " + bed + " ORDER BY " + reihe + " LIMIT @grenze"
 	frage := par
 	par = append(append(slices.Clone(par), spar...), clickhouse.Named("grenze", d.e.MaxVorschlaege))
@@ -352,6 +356,9 @@ func (d *Dienst) Werte(ctx context.Context, wf WerteFrage) ([]Wert, error) {
 	werte := make([]string, len(w))
 	for i, x := range w {
 		werte[i] = x.Wert
+	}
+	if linien := dim.linienAus(werte); linien != nil { // Halte und Zusatz nur aus den Zeilen dieser Linien
+		wo, frage = append(slices.Clone(wo), "linie IN (@linien_gezeigt)"), append(slices.Clone(frage), clickhouse.Named("linien_gezeigt", linien))
 	}
 	orte, err := d.orte(ctx, s, wo, frage, werte, ortTab)
 	if err != nil {

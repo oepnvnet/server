@@ -2,9 +2,12 @@ package abfrage
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
@@ -79,6 +82,37 @@ func TestKlassen(t *testing.T) {
 	}
 	if !strings.Contains(d.Ausdruck, "vorlauf_s IS NULL, 'keine Abweichung gemeldet'") || !strings.Contains(d.Ausdruck, "vorlauf_s <= 1200") {
 		t.Fatalf("Ausdruck: %s", d.Ausdruck)
+	}
+}
+
+// Eine Bedingung auf einen Zug oder eine Linie nennt auch die Spalte linie, nach der ankunft sortiert ist; bei „ohne
+// Nummer“ und Ausschlüssen nicht, sie gelten für jede Linie.
+func TestFilterGrenztLinieEin(t *testing.T) {
+	e := einstellungen.Vorgaben().Editor
+	v, _ := LadeVerzeichnis(e, vorgabeGattungen)
+	for _, f := range []struct {
+		dimension, operator, wert string
+		linien                    []string
+	}{
+		{"zugnummer", "ist", "ICE 42 618", []string{"ICE", "ICE 42"}},
+		{"linie", "ist", "RE4 · DB Regio NRW", []string{"RE4"}},
+		{"zugnummer", "ist", "ohne Nummer", nil},
+		{"zugnummer", "ist_nicht", "ICE 42 618", nil},
+		{"bahnhof", "ist", "Köln Hbf", nil},
+	} {
+		wo, par, _, _, err := v.bedingungen(Frage{Von: "2026-10-06", Bis: "2026-10-07", Filter: []Filter{{f.dimension, f.operator, []string{f.wert}}}}, e, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var linien []string
+		for _, p := range par {
+			if n := p.(driver.NamedValue); n.Name == "f0_linie" {
+				linien = n.Value.([]string)
+			}
+		}
+		if !slices.Equal(linien, f.linien) || strings.Contains(strings.Join(wo, " "), "linie IN (@f0_linie)") != (f.linien != nil) {
+			t.Errorf("%s %s %q: %v, erwartet %v (%v)", f.dimension, f.operator, f.wert, linien, f.linien, wo)
+		}
 	}
 }
 

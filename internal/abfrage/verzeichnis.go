@@ -46,7 +46,13 @@ type Dimension struct {
 	SucheOrte   int      `toml:"suche_orte" json:"-"`
 	// NameEnde trennt im Wert den Namen vom Zusatz (Linie: „RE5 · National Express“); die Suche wertet einen Treffer
 	// auf den ganzen Namen davor am höchsten. Leer: der ganze Wert ist der Name.
-	NameEnde     string `toml:"name_ende" json:"-"`
+	NameEnde string `toml:"name_ende" json:"-"`
+	// LinieVor trennt im Wert den Namen der Linie vom Rest („ICE 42 618“: Leerzeichen, „RE4 · DB Regio NRW“: „ · “).
+	// Bedingungen grenzen damit zusätzlich die Spalte linie ein, nach der ankunft sortiert ist (vorfilter)
+	LinieVor string `toml:"linie_vor" json:"-"`
+	// SucheImNamen: Mindestens ein Wort der Suche muss im Wert selbst stehen. „ICE Fulda“ findet die ICE in Fulda, „Köln
+	// Hbf“ keine Züge, nur weil sie dort halten
+	SucheImNamen bool   `toml:"suche_im_namen" json:"-"`
 	SucheHinweis string `toml:"suche_hinweis" json:"suche_hinweis,omitempty"` // Platzhalter im Suchfeld
 	Sortierung   string `toml:"sortierung" json:"sortierung"`
 	Erklaerung   string `toml:"erklaerung" json:"erklaerung"`

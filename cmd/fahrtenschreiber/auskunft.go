@@ -86,6 +86,7 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		go z.Lauf(ctx)
 		go raeumeNutzungAuf(ctx, ch, st.Aufbewahrung, log)
 	}
+	vorab := []func(context.Context) error{func(ctx context.Context) error { _, err := ak.Startzahlen(ctx); return err }}
 	if ed := e.Editor; ed.Aktiv {
 		lesepasswort := getenv("CLICKHOUSE_EDITOR_PASSWORT")
 		if lesepasswort == "" {
@@ -117,6 +118,7 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		})
 		ob.MitKenntnis(dienst.Kenntnis(), dienst.OrtSatz) // Titel, Beschreibung und Kanon je Seite
 		go dienst.LadeWege()
+		vorab = append(vorab, dienst.Aufwaermen)
 		ak.MitRouten(dienst.Routen)
 		var schreiber atomic.Pointer[rekonstruktion.Faktenschreiber]
 		ak.MitInternenRouten(rekonstruktion.FaktenNeuRoute(&schreiber, ed.NeuSchreibenMaxTage))
@@ -155,6 +157,13 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		go oeff.Serve(lo)
 		log.Info("Öffentliche Seiten laufen", "adresse", lo.Addr().String())
 	}
+	go func() { // die ersten Besucher nach dem Start sollen nicht auf die teuersten Zahlen warten
+		for _, f := range vorab {
+			if err := f(ctx); err != nil && ctx.Err() == nil {
+				log.Warn("Zahlen nicht vorab gerechnet; sie entstehen bei der ersten Anfrage", "fehler", err)
+			}
+		}
+	}()
 	log.Info("Auskunft läuft", "adresse", l.Addr().String(), "fahrplan", a.FahrplanQuelle, "echtzeit", a.EchtzeitVorrang)
 	if w, err := stillstandswaechter(e, getenv, log, ch); err != nil {
 		return err

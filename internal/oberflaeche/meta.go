@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -39,10 +40,10 @@ func langesDatum(tag string) string {
 
 // seiteVon liefert Seite und Namen (ort, zug, linie) zum Pfad einer Seite der Oberfläche.
 func seiteVon(pfad string) (string, string) {
-	switch pfad {
-	case "/":
+	if pfad == "/" {
 		return "ueberblick", ""
-	case "/verbindung", "/zahlen", "/karte", "/lage", "/erkunden", "/abfrage":
+	}
+	if slices.Contains(OhneNamen, pfad) {
 		return pfad[1:], ""
 	}
 	for _, seite := range []string{"ort", "zug", "linie"} {
@@ -117,6 +118,9 @@ func (o *Oberflaeche) meta(r *http.Request) Meta {
 	case "lage":
 		m.Titel = "Lage im Netz zu jeder Uhrzeit"
 		m.Beschreibung = "Wie viele Züge und S-Bahnen zu einer Uhrzeit ankamen, wie verspätet, und warum es an dem Tag hakte."
+	case "aufzuege":
+		m.Titel = "Aufzüge und Rolltreppen: welche gerade stillstehen"
+		m.Beschreibung = "Welche Aufzüge und Rolltreppen an Bahnhöfen in Deutschland gerade außer Betrieb sind und wie lange schon."
 	case "erkunden":
 		m.Titel = "Erkunden: Pünktlichkeit nach Ort, Linie und Zeit"
 		m.Beschreibung = "Pünktlichkeit von Bus und Bahn nach Bahnhof, Linie, Gattung und Stunde, aus der Aufzeichnung jeder Fahrt."

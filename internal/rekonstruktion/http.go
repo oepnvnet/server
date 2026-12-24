@@ -40,7 +40,7 @@ func schreibeKompakt(w http.ResponseWriter, r *http.Request, status int, v any) 
 	if err != nil {
 		slog.Error("Antwort ließ sich nicht als JSON schreiben", "pfad", r.URL.Path, "fehler", err)
 		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(fehlerAntwort{"Die Antwort ließ sich nicht zusammenstellen (" + err.Error() + "). Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", "intern"})
+		json.NewEncoder(w).Encode(fehlerAntwort{"Das hat gerade nicht geklappt. Versuch es in ein paar Minuten noch einmal.", "intern"})
 		return
 	}
 	roh = append(roh, '\n')
@@ -51,6 +51,19 @@ func schreibeKompakt(w http.ResponseWriter, r *http.Request, status int, v any) 
 type fehlerAntwort struct {
 	Fehler string `json:"fehler"`
 	Art    string `json:"art"`
+}
+
+// nichtBereit ist der Text für Besucher, wenn Zahlen fehlen: die eigene Meldung, wenn es eine ist, sonst eine allgemeine;
+// die Ursache (etwa ein Fehler der Datenbank) steht dann im Log.
+func (a *Auskunft) nichtBereit(err error) string {
+	var ein EingabeFehler
+	if errors.Is(err, ErrNichtBereit) || errors.As(err, &ein) {
+		return err.Error()
+	}
+	if !errors.Is(err, context.Canceled) {
+		a.log.Error("Zahlen nicht geladen", "fehler", err)
+	}
+	return "Die Zahlen sind gerade nicht zu bekommen. Versuch es in ein paar Minuten noch einmal."
 }
 
 // Handler liefert /reise, /health, /metrics, die Prüfungen unter /debug/ und alles, was auch der öffentliche Handler liefert.
@@ -186,7 +199,7 @@ func (a *Auskunft) seitenRouten(mux *frische.Mux) {
 	mux.HandleFunc("GET /start/zahlen", frische.Laufend, func(w http.ResponseWriter, r *http.Request) {
 		z, err := a.Startzahlen(r.Context())
 		if err != nil {
-			schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{err.Error(), "nicht_bereit"})
+			schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{a.nichtBereit(err), "nicht_bereit"})
 			return
 		}
 		// alter_s: wie alt der Stand ist; die Seite zählt ab dort mit den Raten weiter
@@ -199,7 +212,7 @@ func (a *Auskunft) seitenRouten(mux *frische.Mux) {
 	mux.HandleFunc("GET /start/live", frische.Laufend, func(w http.ResponseWriter, r *http.Request) {
 		st, err := a.Live(r.Context())
 		if err != nil {
-			schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{err.Error(), "nicht_bereit"})
+			schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{a.nichtBereit(err), "nicht_bereit"})
 			return
 		}
 		schreibeKompakt(w, r, http.StatusOK, st)
@@ -223,7 +236,7 @@ func (a *Auskunft) seitenRouten(mux *frische.Mux) {
 			schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{"Die Anfrage wurde beendet, bevor die Prognosen geprüft waren. Erneut laden.", "beendet"})
 		default:
 			a.log.Error("Güte der Prognosen fehlgeschlagen", "fehler", err)
-			schreibeJSON(w, http.StatusInternalServerError, fehlerAntwort{"Die Prognosen ließen sich nicht prüfen: " + err.Error() + " Später erneut versuchen.", "intern"})
+			schreibeJSON(w, http.StatusInternalServerError, fehlerAntwort{"Die Prognosen ließen sich nicht prüfen. Versuch es in ein paar Minuten noch einmal.", "intern"})
 		}
 	})
 	a.kartenRouten(mux)
@@ -270,7 +283,7 @@ func (a *Auskunft) OeffentlicherHandler() http.Handler {
 		k.Set("X-Content-Type-Options", "nosniff")
 		k.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		k.Set("X-Frame-Options", "SAMEORIGIN")
-		k.Set("Permissions-Policy", "geolocation=(), camera=(), microphone=()")
+		k.Set("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
 		k.Set("Content-Security-Policy", a.e.OeffentlichCSP)
 		gezaehlt.ServeHTTP(w, r)
 	})
@@ -310,6 +323,7 @@ func (a *Auskunft) reisezeitenHTTP(w http.ResponseWriter, r *http.Request) {
 		schreibeJSON(w, status, f)
 		return
 	}
+	defer x.hoere(a.e.ReiseZeitenVerlassen.D())()
 	if q.Get("fortschritt") != "1" {
 		ant, err := x.warte(r.Context())
 		if err != nil {
@@ -398,7 +412,7 @@ func (a *Auskunft) tafelHTTP(w http.ResponseWriter, r *http.Request) {
 		schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{"Die Anfrage wurde beendet, bevor die Tafel fertig war. Erneut laden; die Echtzeit lädt im Hintergrund weiter.", "beendet"})
 	default:
 		a.log.Error("Bahntafel fehlgeschlagen", "bahnhof", q.Get("bahnhof"), "fehler", err)
-		schreibeJSON(w, http.StatusInternalServerError, fehlerAntwort{"Die Tafel ließ sich nicht zusammenstellen: " + err.Error() + " Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", "intern"})
+		schreibeJSON(w, http.StatusInternalServerError, fehlerAntwort{"Die Tafel ließ sich nicht zusammenstellen. Versuch es in ein paar Minuten noch einmal.", "intern"})
 	}
 }
 
@@ -434,7 +448,7 @@ func (a *Auskunft) reiseHTTP(w http.ResponseWriter, r *http.Request) {
 		schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{"Die Anfrage wurde beendet, bevor die Reise berechnet war. Erneut anfragen; die Echtzeit lädt im Hintergrund weiter.", "beendet"})
 	default:
 		a.log.Error("Reiseanfrage fehlgeschlagen", "von", q.Get("von"), "nach", q.Get("nach"), "ab", q.Get("ab"), "fehler", err)
-		schreibeJSON(w, http.StatusInternalServerError, fehlerAntwort{"Die Anfrage ließ sich nicht beantworten: " + err.Error() + " Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", "intern"})
+		schreibeJSON(w, http.StatusInternalServerError, fehlerAntwort{"Die Anfrage ließ sich nicht beantworten. Versuch es in ein paar Minuten noch einmal.", "intern"})
 	}
 }
 
@@ -511,6 +525,6 @@ func (a *Auskunft) anschluesseHTTP(w http.ResponseWriter, r *http.Request) {
 		schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{"Die Anfrage wurde beendet, bevor die Umstiege ausgewertet waren. Erneut laden; die Echtzeit lädt im Hintergrund weiter.", "beendet"})
 	default:
 		a.log.Error("Anschlüsse fehlgeschlagen", "bahnhof", q.Get("bahnhof"), "fehler", err)
-		schreibeJSON(w, http.StatusInternalServerError, fehlerAntwort{"Die Umstiege ließen sich nicht auswerten: " + err.Error() + " Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", "intern"})
+		schreibeJSON(w, http.StatusInternalServerError, fehlerAntwort{"Die Umstiege ließen sich nicht auswerten. Versuch es in ein paar Minuten noch einmal.", "intern"})
 	}
 }

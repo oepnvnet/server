@@ -58,7 +58,8 @@ var (
 // Verbindungen liefert alle Linien, die laut Fahrplan editor.netz_fahrplan am gewählten Bahnhof halten (gleich an
 // welchem Tag; höchstens editor.ansicht_verbindungen_anzahl, Fernverkehr zuerst, geordnet nach den Gattungen aus
 // auskunft.gattungen), mit Pünktlichkeit, Verspätung, Ausfällen und Zeiten aus den Ankünften im gewählten Zeitraum,
-// dazu die Laufwege dieser Linien mit ihren Halten und Strecken.
+// dazu die Laufwege dieser Linien mit ihren Halten und Strecken. Mit nur_linien nur die Linien, die im Zeitraum dort
+// ankamen, ohne Laufwege und ohne den Fahrplan (fahrten_plan und ziele bleiben 0, halte und kanten leer).
 func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindungen, error) {
 	var namen []string
 	for _, f := range kf.Filter {
@@ -108,9 +109,11 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 		}
 		ids = append(ids, je...)
 	}
-	pv, err := d.planVersion(ctx)
-	if err != nil {
-		return nil, err
+	pv := ""
+	if !kf.NurLinien {
+		if pv, err = d.planVersion(ctx); err != nil {
+			return nil, err
+		}
 	}
 	bedingung := strings.Join(wo, " AND ")
 	l := "toString(" + linie.Ausdruck + ")"
@@ -128,26 +131,13 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 	// 1. Linien laut Fahrplan, benannt wie in den Ankünften; Gattung und Bereich mit den Ausdrücken der Dimensionen auf
 	// Name und route_type
 	je := map[string]*VerbindungLinie{}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageVerbindungenPlan, "SELECT l, toString(arrayElement(topK(1)("+gattung.Ausdruck+"), 1)), toString(arrayElement(topK(1)("+bereich.Ausdruck+"), 1)) AS bb,"+
-		" count() AS f, "+haeufigste(3, "headsign")+" FROM ("+planFahrten(amHalt, amHalt, l)+") GROUP BY l ORDER BY bb = @fern DESC, f DESC, l LIMIT @anzahl_mehr", par...)
-	if err != nil {
-		return nil, uebersetze(err)
-	}
-	for rows.Next() {
-		x := &VerbindungLinie{}
-		if err := rows.Scan(&x.Linie, &x.Gattung, &x.Bereich, &x.FahrtenPlan, &x.Richtungen); err != nil {
-			rows.Close()
-			return nil, uebersetze(err)
+	if !kf.NurLinien {
+		if err := d.linienLautPlan(ctx, je, gattung, bereich, amHalt, l, par); err != nil {
+			return nil, err
 		}
-		je[x.Linie] = x
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, uebersetze(err)
-	}
-
 	// 2. Werte im Zeitraum aus den Ankünften; Linien ohne Eintrag im Fahrplan (andere Fassung) kommen dazu
-	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageVerbindungenWerte, "SELECT "+l+" AS l, toString(arrayElement(topK(1)("+vm+"), 1)), toString(arrayElement(topK(1)("+gattung.Ausdruck+"), 1)),"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageVerbindungenWerte, "SELECT "+l+" AS l, toString(arrayElement(topK(1)("+vm+"), 1)), toString(arrayElement(topK(1)("+gattung.Ausdruck+"), 1)),"+
 		" toString(arrayElement(topK(1)("+bereich.Ausdruck+"), 1)), uniqExact(tag, fahrt) AS f, "+
 		alsZahl(rohTabelle.ausdruck(a.k))+", "+alsZahl(rohTabelle.ausdruck(mittel))+", "+alsZahl(rohTabelle.ausdruck(ausfall))+
 		", "+haeufigste(3, "richtung")+", ifNull(min(formatDateTime(soll_an, '%H:%i', @zone)), ''), ifNull(max(formatDateTime(soll_an, '%H:%i', @zone)), '')"+
@@ -201,7 +191,7 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 	if len(v.Linien) > d.e.AnsichtVerbindungenAnzahl {
 		v.Linien, v.Gekappt = v.Linien[:d.e.AnsichtVerbindungenAnzahl], true
 	}
-	if len(v.Linien) == 0 {
+	if len(v.Linien) == 0 || kf.NurLinien {
 		d.inSpeicher(schluessel, v, a.bis.Format(time.DateOnly))
 		return v, nil
 	}
@@ -258,6 +248,28 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 	}
 	d.inSpeicher(schluessel, v, a.bis.Format(time.DateOnly))
 	return v, nil
+}
+
+// linienLautPlan füllt je mit den Linien, die laut Fahrplan am Bahnhof halten, gleich an welchem Tag.
+func (d *Dienst) linienLautPlan(ctx context.Context, je map[string]*VerbindungLinie, gattung, bereich *Dimension, amHalt, l string, par []any) error {
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageVerbindungenPlan, "SELECT l, toString(arrayElement(topK(1)("+gattung.Ausdruck+"), 1)), toString(arrayElement(topK(1)("+bereich.Ausdruck+"), 1)) AS bb,"+
+		" count() AS f, "+haeufigste(3, "headsign")+" FROM ("+planFahrten(amHalt, amHalt, l)+") GROUP BY l ORDER BY bb = @fern DESC, f DESC, l LIMIT @anzahl_mehr", par...)
+	if err != nil {
+		return uebersetze(err)
+	}
+	for rows.Next() {
+		x := &VerbindungLinie{}
+		if err := rows.Scan(&x.Linie, &x.Gattung, &x.Bereich, &x.FahrtenPlan, &x.Richtungen); err != nil {
+			rows.Close()
+			return uebersetze(err)
+		}
+		je[x.Linie] = x
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return uebersetze(err)
+	}
+	return nil
 }
 
 // passtFilter prüft einen Wert gegen die Filter auf eine Dimension (ist: einer der Werte, ist_nicht: keiner).

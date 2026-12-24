@@ -12,6 +12,43 @@ in Konfiguration, Datenformat oder API.
   Beginn ihres Betriebstags abfahren, zählen nicht (`auskunft.sollzeit_spaetester_beginn`). (#102)
 - Fällt ein Zug an allen Halten aus, steht er auf Tafel und Karte als „ausgefallen“ statt als „Halt entfällt“.
 
+## 0.14.26 (24.12.2026)
+
+- Die vorläufigen Fakten des laufenden Tages brauchen beim Schreiben rund 200 MB weniger Arbeitsspeicher.
+- Aufzüge: Der Link eines Bahnhofs führt auf seine Seite, auch wenn die Bahn ihn anders schreibt als der Fahrplan („Mainz
+  Hbf“, „Mainz, Hauptbahnhof“). Tafel, Filter und Umstiege verstehen beide Schreibweisen. (#87)
+- `/erkunden/orte` nennt keine unbekannten Orte mehr, und Essen heißt „Essen“ statt „Essen (Kreisfreie Stadt Essen)“; nur
+  die Namensvettern tragen ihren Kreis. (#88)
+
+## 0.14.25 (24.12.2026)
+
+- Seiten eines Zugs und einer Linie laden in rund einer statt in 10 bis 23 Sekunden: Die Abfragen lesen nur noch die Zeilen
+  der Linie statt aller Fahrten des Zeitraums.
+- Suche: Züge erscheinen nur noch, wenn ein Wort im Zug selbst steht. „Köln Hbf“ findet keine Straßenbahnfahrten mit
+  Betriebsnummern mehr, „ICE Fulda“ weiter die ICE in Fulda. Die Suche nach Zügen braucht so rund eine statt 2 bis 12 Sekunden.
+- Suche ohne Umlaute: „koeln“ und „muenchen“ finden Köln und München.
+- `POST /erkunden/verbindungen` liefert mit `nur_linien: true` nur die Linien eines Halts mit ihren Werten, ohne Laufwege, in
+  Bruchteilen einer Sekunde statt 4 bis 10.
+- Nach einem Neustart zählt die Auskunft `/start/zahlen` und die Gleiswechsel von heute selbst vorab; alle Besucher warten
+  auf dieselbe Rechnung, statt jeder auf eine eigene.
+
+## 0.14.24 (24.12.2026)
+
+## 0.14.23 (24.12.2026)
+
+- `/aufzuege` ist eine Seite wie die anderen: Neu laden und geteilte Links öffnen sie, mit eigenem Titel. Die Sitemap
+  nennt sie und die Karte.
+- Karte: „Zu meinem Standort“ darf den Browser nach dem Standort fragen (`Permissions-Policy: geolocation=(self)`).
+- Fehlermeldungen sagen Besuchern, was sie tun können, statt Einstellungen, das Log oder die Kennung des Fahrplans zu
+  nennen. Die Ursache steht im Log der Auskunft.
+- Reise: Eine Rechnung kann die Seite nicht mehr anhalten. Gestern und heute bleiben im Speicher, auch wenn eine Reise über
+  viele Tage rechnet; bisher luden Karte und Tafel sie danach jedes Mal 10 bis 17 s neu. Wer die Seite verlässt, beendet
+  seine Rechnung nach zehn Sekunden (`auskunft.reise_zeiten_verlassen`), eine einzelne Reise sofort. Einzelne Reisen
+  rechnen nacheinander (`auskunft.reise_einzeln_gleichzeitig`), und während ein neuer Fahrplan lädt, rechnet keine.
+- Reise: schneller, bei gleichem Ergebnis. Köln Hbf → Bonn Hbf über sieben Tage braucht 1,5 statt 9,8 s: Die Tage rechnen der
+  Reihe nach, das Netz reicht nur so weit wie nötig, und Tagesdateien lesen sich in einem Drittel der Zeit.
+- Zweiter Stapel: neun statt vier Tage im Speicher (`auskunft.tage_im_speicher`), sieben davon vorab geladen.
+
 ## 0.14.22 (24.12.2026)
 
 - Ausgefallene Regionalzüge und S-Bahnen stehen auf der Tafel und in den Auswertungen als ausgefallen. Bisher kannte die

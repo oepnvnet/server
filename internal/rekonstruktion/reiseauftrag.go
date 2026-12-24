@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,7 +15,8 @@ import (
 // Reisezeiten als Auftrag: Eine Rechnung läuft unabhängig von der Verbindung, die sie angestoßen hat. Gleiche
 // Anfragen teilen sich einen Auftrag. Die Seite holt die Schritte in Abschnitten von auskunft.reise_zeiten_abschnitt
 // (je Abschnitt eine kurze Antwort, die auch ein puffernder Proxy sofort weitergibt) und setzt mit ab= und auftrag=
-// fort. Bricht die Verbindung ab, rechnet der Auftrag weiter und legt das Ergebnis ab; die nächste Anfrage findet es.
+// fort. Bricht die Verbindung kurz ab, rechnet der Auftrag weiter. Fragt auskunft.reise_zeiten_verlassen lang niemand
+// mehr nach ihm, endet er; seine fertigen Tage bleiben im Zwischenspeicher.
 
 // ErrAusgelastet: es laufen schon auskunft.reise_zeiten_auftraege Rechnungen.
 var ErrAusgelastet = errors.New("ausgelastet")
@@ -30,6 +30,37 @@ type reiseAuftrag struct {
 	err    error
 	ende   time.Time
 	neu    chan struct{} // wird bei jeder neuen Zeile geschlossen und ersetzt
+
+	hoerer    int         // Anfragen, die gerade auf den Auftrag warten
+	verlassen *time.Timer // läuft, solange niemand wartet, und beendet dann die Rechnung
+	abbruch   func()      // beendet die Rechnung
+}
+
+// hoere meldet eine Anfrage an, die auf den Auftrag wartet; die Rückgabe meldet sie ab. Wartet danach frist lang niemand,
+// endet die Rechnung (frist 0: nie).
+func (x *reiseAuftrag) hoere(frist time.Duration) func() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.hoerer++
+	if x.verlassen != nil {
+		x.verlassen.Stop()
+	}
+	return func() {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		x.hoerer--
+		if x.hoerer == 0 && frist > 0 && !x.fertig && x.abbruch != nil {
+			x.verlassen = time.AfterFunc(frist, x.beendeVerlassen)
+		}
+	}
+}
+
+func (x *reiseAuftrag) beendeVerlassen() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.hoerer == 0 && !x.fertig {
+		x.abbruch()
+	}
 }
 
 type reiseAuftraege struct {
@@ -113,8 +144,9 @@ func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string
 	if x, ok := s.m[k]; ok {
 		x.mu.Lock()
 		gescheitert := x.fertig && x.err != nil
+		beendet := x.fertig && errors.Is(x.err, context.Canceled) // niemand hat mehr gefragt; wer jetzt fragt, braucht eine neue Rechnung
 		x.mu.Unlock()
-		if !(neu && gescheitert) {
+		if !(neu && gescheitert) && !beendet {
 			return x, nil
 		}
 	}
@@ -123,10 +155,10 @@ func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string
 		return nil, ErrAusgelastet
 	}
 	s.n++
-	x := &reiseAuftrag{id: strconv.Itoa(s.n), neu: make(chan struct{})}
+	ctx, stop := context.WithTimeout(context.Background(), a.e.ReiseZeitenFrist.D())
+	x := &reiseAuftrag{id: strconv.Itoa(s.n), neu: make(chan struct{}), abbruch: stop}
 	s.m[k] = x
 	go func() {
-		ctx, stop := context.WithTimeout(context.Background(), a.e.ReiseZeitenFrist.D())
 		defer stop()
 		ctx = nutzung.MitBesucher(ctx, besucher) // zählt die Verbindung unter dem Besucher, der sie fragte
 		ant, err := a.Reisezeiten(ctx, von, nach, vonH, bisH, art, func(s ReiseSchritt) { x.zeile(s) })
@@ -149,13 +181,13 @@ func (a *Auskunft) reiseFehler(err error, von, nach string) (int, fehlerAntwort)
 	case errors.Is(err, ErrNichtBereit):
 		return 503, fehlerAntwort{err.Error(), "nicht_bereit"}
 	case errors.Is(err, ErrAusgelastet):
-		return 503, fehlerAntwort{fmt.Sprintf("Gerade laufen schon %d Rechnungen gleichzeitig (auskunft.reise_zeiten_auftraege). Etwas später erneut versuchen; schon gerechnete Strecken kommen sofort.", a.e.ReiseZeitenAuftraege), "ausgelastet"}
+		return 503, fehlerAntwort{"Gerade rechnen wir viele Reisen gleichzeitig. Versuch es in einer Minute noch einmal.", "ausgelastet"}
 	case errors.Is(err, context.DeadlineExceeded):
-		return 503, fehlerAntwort{fmt.Sprintf("Die Rechnung brauchte länger als auskunft.reise_zeiten_frist (%s) und wurde beendet. Erneut anfragen; fertige Tage liegen im Zwischenspeicher, oder ein kleineres Zeitfenster wählen.", a.e.ReiseZeitenFrist.D()), "frist"}
+		return 503, fehlerAntwort{"Diese Reise zu rechnen hat zu lange gedauert. Versuch es noch einmal oder wähl weniger Stunden.", "frist"}
 	case errors.Is(err, context.Canceled):
-		return 503, fehlerAntwort{"Die Anfrage wurde beendet, bevor alle Tage gerechnet waren. Erneut anfragen; fertige Tage liegen im Zwischenspeicher.", "beendet"}
+		return 503, fehlerAntwort{"Die Rechnung wurde beendet, bevor alle Tage fertig waren. Frag noch einmal, dann geht es weiter.", "beendet"}
 	default:
 		a.log.Error("Reisezeiten fehlgeschlagen", "von", von, "nach", nach, "fehler", err)
-		return 500, fehlerAntwort{"Die Reisezeiten ließen sich nicht rechnen: " + err.Error() + " Später erneut versuchen; besteht das Problem weiter, das Log des Dienstes auskunft prüfen.", "intern"}
+		return 500, fehlerAntwort{"Die Reisezeiten ließen sich nicht rechnen. Versuch es in ein paar Minuten noch einmal.", "intern"}
 	}
 }

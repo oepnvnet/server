@@ -24,11 +24,11 @@ type suche struct {
 func (d *Dienst) neueSuche(dim *Dimension, text string) (*suche, error) {
 	w := strings.Fields(text)
 	if len(w) > d.e.SucheMaxWoerter {
-		return nil, eingabe("Die Suche hat %d Wörter, höchstens %d sind möglich (editor.suche_max_woerter). Weniger Wörter eingeben.", len(w), d.e.SucheMaxWoerter)
+		return nil, eingabe("Die Suche hat %d Wörter, höchstens %d sind möglich. Weniger Wörter eingeben.", len(w), d.e.SucheMaxWoerter)
 	}
 	s := &suche{dim: dim, woerter: w, vorrang: d.e.SucheVorrang, vorsatz: d.e.SucheVorrangVorsatz}
 	for _, wort := range w {
-		f := []string{wort}
+		f := append([]string{wort}, mitUmlauten(wort)...)
 		for _, g := range d.e.SucheGleich {
 			teile := strings.Split(g, "|")
 			if slices.ContainsFunc(teile, func(t string) bool { return strings.EqualFold(strings.TrimSpace(t), wort) }) {
@@ -42,6 +42,20 @@ func (d *Dienst) neueSuche(dim *Dimension, text string) (*suche, error) {
 		s.formen = append(s.formen, f)
 	}
 	return s, nil
+}
+
+// mitUmlauten liefert die Schreibweisen mit Umlaut und ß zu einem Wort ohne sie: „koeln“ → „köln“, „strasse“ → „straße“,
+// „duesseldorf“ → „düsseldorf“ und „düßeldorf“.
+func mitUmlauten(wort string) []string {
+	umlaut := strings.NewReplacer("ae", "ä", "oe", "ö", "ue", "ü", "Ae", "Ä", "Oe", "Ö", "Ue", "Ü", "AE", "Ä", "OE", "Ö", "UE", "Ü")
+	eszett := strings.NewReplacer("ss", "ß", "SS", "ß")
+	var aus []string
+	for _, x := range []string{umlaut.Replace(wort), eszett.Replace(wort), eszett.Replace(umlaut.Replace(wort))} {
+		if x != wort && !slices.Contains(aus, x) {
+			aus = append(aus, x)
+		}
+	}
+	return aus
 }
 
 func (s *suche) leer() bool { return len(s.woerter) == 0 }
@@ -101,6 +115,15 @@ func (s *suche) alternativen(kompakt bool) string {
 	return "(?:" + strings.Join(t, "|") + ")"
 }
 
+// vorab ist eine Bedingung je Zeile für Dimensionen mit suche_im_namen: Ein Wort der Suche steht im Wert selbst. Alles
+// andere kann kein Treffer sein und wird gar nicht erst gruppiert. Leer ohne Eingrenzung.
+func (s *suche) vorab() string {
+	if s.leer() || !s.dim.SucheImNamen {
+		return ""
+	}
+	return "multiSearchAnyCaseInsensitiveUTF8(toString(" + s.dim.Ausdruck + "), @formen_alle)"
+}
+
 // bedingung liefert die HAVING-Bedingung über den Alias w samt Parametern. wo sind die Bedingungen der Frage
 // (auf ankunft gültig); die Suche über Halte schaut nur in Zeilen, die sie erfüllen.
 // tab ist die Tabelle der Unterabfrage über Halte (ankunft oder eine verdichtete mit den Spalten aus suche_auch).
@@ -121,15 +144,22 @@ func (s *suche) bedingung(wo []string, tab string) (string, []any) {
 	par := []any{clickhouse.Named("kompakt_genau", `(?i)^`+k+ende), clickhouse.Named("kompakt_anfang", `(?i)^`+k),
 		clickhouse.Named("vorrang", `(?i)^(?:`+s.vorsatz+`)?`+s.alternativen(false)+`\s*(`+s.vorrang+`)$`),
 		clickhouse.Named("vorrang_ort", `(?i)^(?:`+s.vorsatz+`)?(`+s.vorrang+`)([^\p{L}\p{N}]|$)`)}
+	if s.dim.SucheImNamen {
+		par = append(par, clickhouse.Named("formen_alle", slices.Concat(s.formen...)))
+	}
 	for i, w := range s.woerter {
 		par = append(par, clickhouse.Named(fmt.Sprintf("ort_%d", i), ortMuster(w, s.formen[i][1:]...)),
 			clickhouse.Named(fmt.Sprintf("formen_%d", i), s.formen[i]))
 		name := fmt.Sprintf("multiSearchAnyCaseInsensitiveUTF8(w, @formen_%d)", i)
-		if len(s.dim.SucheAuch) == 0 {
+		if len(s.dim.SucheAuch) == 0 || (s.dim.SucheImNamen && len(s.woerter) == 1) {
 			teile = append(teile, name)
 			continue
 		}
-		ort := "w IN (SELECT DISTINCT toString(" + s.dim.Ausdruck + ") FROM " + tab + " WHERE " + strings.Join(wo, " AND ") + " AND " + s.ortTreffer(i) + ")"
+		nur := strings.Join(wo, " AND ")
+		if v := s.vorab(); v != "" {
+			nur += " AND " + v
+		}
+		ort := "w IN (SELECT DISTINCT toString(" + s.dim.Ausdruck + ") FROM " + tab + " WHERE " + nur + " AND " + s.ortTreffer(i) + ")"
 		teile = append(teile, "("+name+" OR "+ort+")")
 	}
 	return strings.Join(teile, " AND "), par

@@ -109,8 +109,8 @@ func TestAuskunftUndHTTP(t *testing.T) {
 		"/reise?von=halt:A&nach=halt:D":                          "Parameter",
 		"/reise?von=halt:A&nach=halt:D&ab=morgen":                "nicht lesbar",
 		"/reise?von=halt:X&nach=halt:D&ab=2026-10-06%2008:00":    "Start",
-		"/reise?von=halt:A&nach=halt:D&ab=2027-01-01%2008:00":    "deckt",
-		"/reise?von=10.0,10.0&nach=halt:D&ab=2026-10-06%2008:00": "kein Halt",
+		"/reise?von=halt:A&nach=halt:D&ab=2027-01-01%2008:00":    "keinen Fahrplan",
+		"/reise?von=10.0,10.0&nach=halt:D&ab=2026-10-06%2008:00": "hält nichts",
 	} {
 		if s, m := hole(pfad); s != 400 || !strings.Contains(m["fehler"].(string), teil) {
 			t.Errorf("%s: %d %v", pfad, s, m)

@@ -109,8 +109,9 @@ func TestAnlagenUebersicht(t *testing.T) {
 			{"r1", "ESCALATOR", "Berlin Hbf", "zu Gleis 2/3", "", jetzt - 50*h, int64(0), uint8(0), true},
 			{"r2", "ESCALATOR", "Berlin Hbf", "zu Gleis 5", "not available", jetzt - 10*h, int64(0), uint8(0), false}}},
 		regel{"argMax(erlaeuterung, abgerufen) AS erl", [][]any{{"a1", "under maintenance"}, {"r2", "not available"}}},
-		regel{"SELECT DISTINCT station_name", [][]any{{"Köln Hbf"}, {"Berlin Hbf"}}},
+		regel{"SELECT DISTINCT station_name", [][]any{{"Köln Hbf"}, {"S+U Berlin Hauptbahnhof"}}},
 	)
+	d.MitStationen(berlinTest{}) // die Fakten nennen Berlin Hbf anders als die Quelle der Aufzüge (#87)
 	u, err := d.AnlagenUebersicht(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -132,6 +133,9 @@ func TestAnlagenUebersicht(t *testing.T) {
 	}
 	if u.Typen[0].Aus != 1 || u.Typen[1].Aus != 2 || u.Ausfaelle != 6 || u.Verlauf.SchrittS != 3600 || u.Stand == "" {
 		t.Fatalf("Zahlen der Sicht fehlen: %+v", u.ZahlenAnlagen.Typen)
+	}
+	if p := fmt.Sprint(l.par[len(l.par)-1]); !strings.Contains(p, "S+U Berlin Hauptbahnhof") {
+		t.Fatalf("gefragt sind die Namen in den Fakten: %s", p)
 	}
 	// der Zeitraum für „im Netz“ folgt editor.anlagen_netz_tage
 	if p := fmt.Sprint(l.par[len(l.par)-1]); !strings.Contains(p, "2026-10-05") {
@@ -211,3 +215,15 @@ func TestBahnhofListen(t *testing.T) {
 		t.Fatal("Länge der Liste")
 	}
 }
+
+// berlinTest kennt den Berliner Hauptbahnhof unter dem Namen des Fahrplans.
+type berlinTest struct{}
+
+func (berlinTest) NamenZu(n string) []string {
+	if n == "Berlin Hbf" {
+		return []string{n, "S+U Berlin Hauptbahnhof"}
+	}
+	return []string{n}
+}
+
+func (berlinTest) StationenZu(n string) ([]string, []string) { return []string{n}, nil }

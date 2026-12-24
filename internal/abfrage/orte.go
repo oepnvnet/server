@@ -3,6 +3,8 @@ package abfrage
 import (
 	"context"
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +24,31 @@ type Ort struct {
 	Ausfall        *float64 `json:"ausfall"`
 	Halte          uint64   `json:"halte"`
 	MitEchtzeit    uint64   `json:"mit_echtzeit"`
+}
+
+// eigeneStadt ist die Form, in der Fakten bis Dezember 2026 kreisfreie Städte mit Namensvettern nennen: „Essen (Kreisfreie
+// Stadt Essen)“. Seither heißt die Stadt „Essen“, und nur die Namensvettern tragen ihren Kreis (grenzen.NeueGebiete).
+var eigeneStadt = regexp.MustCompile(`^(.+) \((?:Kreisfreie Stadt|Stadtkreis) (.+)\)$`)
+
+func ohneEigeneStadt(gemeinde string) string {
+	if m := eigeneStadt.FindStringSubmatch(gemeinde); m != nil && m[1] == m[2] {
+		return m[1]
+	}
+	return gemeinde
+}
+
+// gemeindenamen liefert zu Gemeinden beide Formen des Namens, für Fakten von vorher und nachher und für alte Links.
+func gemeindenamen(namen []string) []string {
+	aus := slices.Clone(namen)
+	for _, n := range namen {
+		k := ohneEigeneStadt(n)
+		for _, x := range []string{k, k + " (Kreisfreie Stadt " + k + ")", k + " (Stadtkreis " + k + ")"} {
+			if !slices.Contains(aus, x) && (k != n || !strings.HasSuffix(n, ")")) {
+				aus = append(aus, x)
+			}
+		}
+	}
+	return aus
 }
 
 var (
@@ -52,7 +79,7 @@ func (d *Dienst) Orte(ctx context.Context, kf Kartenfrage) ([]Ort, error) {
 	if err != nil {
 		return nil, err
 	}
-	wo = append(wo, "toString(gemeinde) != ''")
+	wo = append(wo, "toString(gemeinde) NOT IN ('', 'unbekannt')") // unbekannt: außerhalb der Gemeindegrenzen, meist im Ausland
 	par = append(par, clickhouse.Named("grenze", d.e.OrteAnzahl))
 	t := d.tabelleFuer(a, kennzahlen, nil, "gemeinde", "station", "station_name", "lat", "lon")
 	bedingung := strings.Join(wo, " AND ")
@@ -106,6 +133,7 @@ func (d *Dienst) Orte(ctx context.Context, kf Kartenfrage) ([]Ort, error) {
 			continue // ohne Bahnhof keine Lage auf der Karte
 		}
 		o.Bahnhof, o.Lat, o.Lon = l.Bahnhof, l.Lat, l.Lon
+		o.Name = ohneEigeneStadt(o.Name)
 		fertig = append(fertig, o)
 	}
 	d.inSpeicher("orte|"+string(schluessel), fertig, a.bis.Format(time.DateOnly))

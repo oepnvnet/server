@@ -26,8 +26,9 @@ func TestVerdraengeNachBudget(t *testing.T) {
 	}
 	a.tage, a.genutzt = map[Datum]*Zeitleiste{}, map[Datum]time.Time{}
 	a.e.TageImSpeicher, a.e.EchtzeitMaxAenderungen = 7, 150
-	tag(10, 100, time.Second) // großer laufender Tag, gerade benutzt
-	tag(11, 1, time.Minute)   // kleine Tage, länger her
+	a.jetzt = func() time.Time { return Datum(100).Zeit() } // alle Tage unten sind abgeschlossen
+	tag(10, 100, time.Second)                               // großer laufender Tag, gerade benutzt
+	tag(11, 1, time.Minute)                                 // kleine Tage, länger her
 	tag(12, 1, 2*time.Minute)
 	tag(9, 100, time.Hour) // großer Vortag, lange nicht benutzt
 	a.verdraenge(12)
@@ -39,6 +40,22 @@ func TestVerdraengeNachBudget(t *testing.T) {
 	a.verdraenge(10)
 	if len(a.tage) != 2 || a.tage[10] == nil || a.tage[11] == nil {
 		t.Fatalf("zwei Tage, die zuletzt benutzten: %v", a.tage)
+	}
+}
+
+// Gestern und heute bleiben im Speicher, auch wenn sie am längsten nicht gefragt waren: Karte und Tafel brauchen sie
+// gleich wieder, und sie laden viel länger als ein abgeschlossener Tag.
+func TestVerdraengeLaesstOffeneTage(t *testing.T) {
+	a := testAuskunft(t)
+	heute := DatumAus(a.jetzt().In(a.zone))
+	a.tage, a.genutzt = map[Datum]*Zeitleiste{}, map[Datum]time.Time{}
+	a.e.TageImSpeicher = 3
+	for i, d := range []Datum{heute, heute - 1, heute - 5, heute - 4, heute - 3} { // heute am längsten her
+		a.tage[d], a.genutzt[d] = NeueZeitleiste(d), time.Now().Add(time.Duration(i-10)*time.Minute)
+	}
+	a.verdraenge(heute - 3)
+	if len(a.tage) != 3 || a.tage[heute] == nil || a.tage[heute-1] == nil || a.tage[heute-3] == nil {
+		t.Fatalf("gestern, heute und der gerade geladene Tag sollen bleiben: %v", a.tage)
 	}
 }
 
