@@ -171,7 +171,9 @@ func TestVerarbeiterGTFSUeberspringtBekannteVersion(t *testing.T) {
 		t.Fatalf("bekannte Version erneut eingelesen: %d gtfs_fahrtinhalt, %d Versionen", ziel.Anzahl("gtfs_fahrtinhalt"), ziel.Anzahl("gtfs_version"))
 	}
 	// neue Version mit denselben Fahrten, neuer Verarbeiter: Inhalte kommen aus dem Ziel und entstehen nicht neu
-	s.Schreibe(rohspeicher.Datensatz{Zeit: t0.Add(7 * time.Hour), Strom: "https://x/latest.zip", Art: rohspeicher.ArtAntwort, Inhalt: append(inhalt, 0)})
+	neu := maps.Clone(beispielGTFS)
+	neu["stops.txt"] = strings.Replace(neu["stops.txt"], "Hamburg Hbf", "Hamburg Hauptbahnhof", 1)
+	s.Schreibe(rohspeicher.Datensatz{Zeit: t0.Add(7 * time.Hour), Strom: "https://x/latest.zip", Art: rohspeicher.ArtAntwort, Inhalt: baueGTFS(t, neu)})
 	verarbeiter(t, e, ziel).Durchlauf(ctx, "delfi_gtfs")
 	if ziel.Anzahl("gtfs_fahrtinhalt") != 2 || ziel.Anzahl("gtfs_version") != 2 || ziel.Anzahl("gtfs_fahrt") != 2 {
 		t.Fatalf("neue Version: %d gtfs_fahrtinhalt, %d Versionen, %d Fahrten", ziel.Anzahl("gtfs_fahrtinhalt"), ziel.Anzahl("gtfs_version"), ziel.Anzahl("gtfs_fahrt"))

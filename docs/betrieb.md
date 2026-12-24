@@ -2155,6 +2155,11 @@ Daten von vorher.
 
 ### Geschichte
 
+Seit Version @@VERSION@@ hängt die Version eines Fahrplans (`gtfs_version.version`, `ankunft.fahrplan`) an Name, Prüfsumme und Länge
+der Dateien im ZIP, nicht mehr an den gepackten Bytes, und `groesse` ist die ungepackte Größe. Ein Neuaufbau aus dem
+Rohspeicher vergibt damit dieselben Versionen. Eine Datenbank von vorher liest jeden Fahrplan beim nächsten Abruf einmal
+unter seiner neuen Version ein.
+
 Die ClickHouse des zweiten Stapels beginnt leer. Die Geschichte kommt aus den Rohdaten, nicht aus der laufenden
 ClickHouse: Der Rohspeicher ist die Quelle der Wahrheit, und der Neuaufbau prüft dabei die Verarbeitung des neuen
 Stands. `neuaufbau -quelle <q> -von <Tag>` setzt auf einer leeren Datenbank nur den Stand der Quelle; der Verarbeiter

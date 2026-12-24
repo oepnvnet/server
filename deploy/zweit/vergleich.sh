@@ -260,8 +260,8 @@ tabellen() {
     vergleiche_scheiben "$t" "$stamm" "$hinweis"
   done <<<"$TABELLEN"
 
-  # GTFS: alle Abrufe, die der zweite Stapel bis zum Ende des Tages verarbeitet hat, auf beiden Seiten. Die Größe in
-  # gtfs_version ist die des ZIP und deshalb ebenso verschieden wie die Version (#39); sie zählt nicht. Die Tabellen
+  # GTFS: alle Abrufe, die der zweite Stapel bis zum Ende des Tages verarbeitet hat, auf beiden Seiten. Version und Größe
+  # hängen seit #39 am Inhalt statt am gepackten ZIP (#39); gegen ältere Stände zählen sie nicht. Die Tabellen
   # haben keine Versionsspalte: gleiche Schlüssel einer Version tragen gleiche Zeilen.
   local abrufe paar
   abrufe=$(sqlq "$ZWEIT_CLICKHOUSE" "SELECT DISTINCT concat(quelle, '|', strom, '|', toString(abgerufen)) FROM gtfs_version WHERE abgerufen < '$morgen'" \

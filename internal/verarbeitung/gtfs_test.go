@@ -3,6 +3,8 @@ package verarbeitung
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
+	"maps"
 	"testing"
 	"time"
 
@@ -156,7 +158,9 @@ R1,W,T4
 				return map[uint64]struct{}{inhalt["T1"]: {}, inhalt["T3"]: {}}
 			}}
 			for i := 1; i <= 2; i++ {
-				k.Datensatz.Inhalt = append(baueGTFS(t, dateien), make([]byte, i)...)
+				neu := maps.Clone(dateien)
+				neu["feed_info.txt"] = fmt.Sprintf("feed_version\n%d\n", i)
+				k.Datensatz.Inhalt = baueGTFS(t, neu)
 				aus2 := &sammler{}
 				if err := g.Verarbeite(k, aus2); err != nil {
 					t.Fatal(err)
@@ -211,5 +215,40 @@ func TestGTFSVerlaeufe(t *testing.T) {
 		if len(aus.z[tab][0]) != len(datenbank.Spalten[tab]) {
 			t.Fatalf("%s: Werte passen nicht zum Schema", tab)
 		}
+	}
+}
+
+// Die Version hängt am Inhalt, nicht daran, wie das Zip gepackt ist (#39): anders gepackt und in anderer Reihenfolge
+// dieselbe, bei einem geänderten Byte oder Dateinamen eine andere.
+func TestGTFSVersionAusInhalt(t *testing.T) {
+	packe := func(methode uint16, namen []string, dateien map[string]string) []byte {
+		var b bytes.Buffer
+		w := zip.NewWriter(&b)
+		for _, n := range namen {
+			f, err := w.CreateHeader(&zip.FileHeader{Name: n, Method: methode, Modified: time.Unix(int64(methode)*1e8, 0)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.Write([]byte(dateien[n]))
+		}
+		w.Close()
+		return b.Bytes()
+	}
+	inhalt := map[string]string{"stops.txt": "stop_id\nA\n", "trips.txt": "trip_id\nT1\n", "fahrten.txt": "trip_id\nT1\n"}
+	a, b := packe(zip.Deflate, []string{"stops.txt", "trips.txt"}, inhalt), packe(zip.Store, []string{"trips.txt", "stops.txt"}, inhalt)
+	va, ga := gtfsFassung(a)
+	vb, gb := gtfsFassung(b)
+	if bytes.Equal(a, b) || va != vb || ga != gb || ga != uint64(len(inhalt["stops.txt"])+len(inhalt["trips.txt"])) || GTFSVersion(a) != va || len(va) != 16 {
+		t.Fatalf("gleicher Inhalt: %s (%d) und %s (%d)", va, ga, vb, gb)
+	}
+	if v := GTFSVersion(packe(zip.Deflate, []string{"stops.txt", "fahrten.txt"}, inhalt)); v == va {
+		t.Fatal("anderer Dateiname, gleiche Version")
+	}
+	inhalt["trips.txt"] = "trip_id\nT2\n"
+	if v := GTFSVersion(packe(zip.Deflate, []string{"stops.txt", "trips.txt"}, inhalt)); v == va {
+		t.Fatal("anderer Inhalt, gleiche Version")
+	}
+	if v, g := gtfsFassung([]byte("kein Zip")); len(v) != 16 || g != 8 {
+		t.Fatalf("kein Zip: %s %d", v, g)
 	}
 }

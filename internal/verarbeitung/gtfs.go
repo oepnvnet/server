@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,7 +49,7 @@ func (g *GTFS) Verarbeite(k Kontext, aus Ausgabe) error {
 	if d.Art != rohspeicher.ArtAntwort || len(d.Inhalt) == 0 {
 		return nil
 	}
-	version := GTFSVersion(d.Inhalt)
+	version, groesse := gtfsFassung(d.Inhalt)
 	schluessel := k.Quelle + "|" + d.Strom + "|" + version
 	g.mu.Lock()
 	if g.bekannte == nil {
@@ -129,7 +130,7 @@ func (g *GTFS) Verarbeite(k Kontext, aus Ausgabe) error {
 			return err
 		}
 	}
-	if err := aus.Fuege("gtfs_version", q, d.Strom, version, d.Zeit, d.Meta["etag"], uint64(len(d.Inhalt))); err != nil {
+	if err := aus.Fuege("gtfs_version", q, d.Strom, version, d.Zeit, d.Meta["etag"], groesse); err != nil {
 		return err
 	}
 	g.mu.Lock()
@@ -154,10 +155,30 @@ func Verlaeufe(r *zip.Reader, quelle, version string, aus Ausgabe) error {
 	})
 }
 
-// GTFSVersion ist die Version eines GTFS-Zips, wie der Verarbeiter sie vergibt (Hash des Inhalts).
+// GTFSVersion ist die Version eines GTFS-Zips, wie der Verarbeiter sie vergibt.
 func GTFSVersion(inhalt []byte) string {
-	h := sha256.Sum256(inhalt)
-	return hex.EncodeToString(h[:8])
+	v, _ := gtfsFassung(inhalt)
+	return v
+}
+
+// gtfsFassung liefert Version und Größe eines GTFS-Zips aus dem, was darin steht: Name, Prüfsumme und Länge jeder Datei,
+// wie das Verzeichnis des Zips sie nennt. Der Rohspeicher gibt ein Zip nach dem Ablegen inhaltsgleich, aber neu gepackt
+// zurück; ein Hash der gepackten Bytes vergab beim Neuaufbau darum andere Versionen (#39). Ohne lesbares Verzeichnis gilt
+// der Hash der Bytes.
+func gtfsFassung(inhalt []byte) (version string, groesse uint64) {
+	h := sha256.New()
+	r, err := zip.NewReader(bytes.NewReader(inhalt), int64(len(inhalt)))
+	if err != nil {
+		h.Write(inhalt)
+		return hex.EncodeToString(h.Sum(nil)[:8]), uint64(len(inhalt))
+	}
+	dateien := slices.Clone(r.File)
+	slices.SortStableFunc(dateien, func(a, b *zip.File) int { return strings.Compare(a.Name, b.Name) })
+	for _, f := range dateien {
+		fmt.Fprintf(h, "%q %08x %d\n", f.Name, f.CRC32, f.UncompressedSize64)
+		groesse += f.UncompressedSize64
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8]), groesse
 }
 
 // leseCSV ruft zeile für jede Datenzeile der Datei auf. Fehlt die Datei, passiert nichts.
