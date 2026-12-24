@@ -199,6 +199,6 @@ services:
     stop_grace_period: 30s
 
 networks:
-  # fester Name: der Eingang (deploy/proxy) tritt diesem Netz bei, um next.oepnv.net an auskunft:8083 zu geben
+  # fester Name: der Eingang (deploy/proxy) tritt diesem Netz bei, um die öffentliche Seite von auskunft:8083 zu holen
   zweit:
     name: oepnv-zweit

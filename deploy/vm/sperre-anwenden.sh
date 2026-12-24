@@ -43,7 +43,7 @@ besucher() {
     { echo "Prüfweg nennt '$a' statt der öffentlichen Adresse der VM" >&2; return 1; }
 }
 # aus einem Docker-Netz über die Adresse der VM: vorher erreichbar, danach nicht
-# (Abbild mit wget: das von next.oepnv.net, über den Digest)
+# (Abbild mit wget: das des Eingangs, über den Digest)
 werkzeug=caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
 von_innen() {
   docker run --rm --network oepnv-proxy_default --entrypoint wget "$werkzeug" -q -T 4 -O /dev/null "http://172.31.90.1:$1/" 2>/dev/null

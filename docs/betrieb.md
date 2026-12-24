@@ -13,7 +13,7 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
 | Zugangsdaten | nur in `deploy/.env` (Rechte 600) und im Passwortmanager des Betreibers, nie im Git |
 | Aktualisieren | auf dem Server in `deploy/` `sudo bash aktualisieren.sh` (siehe „Ausrollen und Wächter“) |
 | Oberfläche | `<Daten>/oberflaeche/aktuell`, geholt von `deploy/oberflaeche.sh` (siehe „Oberfläche“) |
-| Eingang, Anmeldung, Überwachung | eigene Compose-Projekte `/opt/oepnv-proxy`, `/opt/oepnv-anmeldung`, `/opt/oepnv-monitoring`, `/opt/oepnv-next`, `/opt/oepnv-status` (siehe „Eingang und interne Namen“ und folgende); Firewall und Härtung unter „Härtung der VM“ |
+| Eingang, Anmeldung, Überwachung | eigene Compose-Projekte `/opt/oepnv-proxy`, `/opt/oepnv-anmeldung`, `/opt/oepnv-monitoring`, `/opt/oepnv-status` (siehe „Eingang und interne Namen“ und folgende); Firewall und Härtung unter „Härtung der VM“ |
 
 ## Einrichtung auf einem neuen Server
 
@@ -301,13 +301,12 @@ Seite (Auskunft, Port 8083).
 | Name | Ziel | Zugang |
 |---|---|---|
 | auth.oepnv.net | authentik (`/opt/oepnv-anmeldung`) | öffentlich, ist die Anmeldung |
-| next.oepnv.net | neue Oberfläche (`/opt/oepnv-next`) | nur mit Sitzung |
 | grafana.oepnv.net | Grafana (`/opt/oepnv-monitoring`) | nur mit Sitzung, dann Anmeldung per OIDC |
 | prometheus.oepnv.net | Prometheus (`/opt/oepnv-monitoring`) | nur mit Sitzung |
 | status.oepnv.net | Statusseite (`/opt/oepnv-status`); `/eingang-pruefen` nennt dem Aufrufer seine Adresse, wie sie beim Eingang ankommt | öffentlich |
 
 Die Dienste hängen am Netz des Eingangs (`oepnv-proxy_default`, 172.31.90.0/24) mit festen Adressen ab 172.31.90.10
-und Namen (`oepnv-anmeldung`, `oepnv-prometheus`, `oepnv-grafana`, `oepnv-next`); der Container des Eingangs bleibt
+und Namen (`oepnv-anmeldung`, `oepnv-prometheus`, `oepnv-grafana`); der Container des Eingangs bleibt
 dabei unverändert. Die Kennzahlen des Eingangs liegen auf Port 2020 (`metrics` in der Caddyfile), erreichbar nur aus
 den Docker-Netzen.
 
@@ -377,35 +376,6 @@ ssh oepnv sudo bash /opt/oepnv-anmeldung/zurueck.sh      # Stand vor dem letzten
 authentik dem Eingang nicht antwortet. `zurueck.sh` stellt die Dateien wieder her und spielt die Datenbank nur ein,
 wenn das letzte Ausrollen das Abbild gewechselt hat (eine neue Fassung baut die Datenbank um). Neue Fassung: Tag und
 Digest in `compose.yml` ändern (`docker buildx imagetools inspect ghcr.io/goauthentik/server:<Fassung>`).
-
-## next.oepnv.net
-
-Vorläufig, bis der zweite Stapel läuft: Compose-Projekt `/opt/oepnv-next` (`deploy/next`) mit einem Caddy (128 MB,
-0,5 Kern, Wurzel nur lesbar). Er liefert die neue Oberfläche aus `/daten/oepnv/next/oberflaeche/aktuell` und reicht
-die Datenwege an den öffentlichen Port der laufenden Auskunft (`auskunft:8083` im Netz `deploy_default`), dasselbe
-Ziel wie der allgemeine Weg im Eingang. `X-Forwarded-For` und `X-Real-Ip` gehen unverändert durch; Zählung und
-Länder-Sperre der Auskunft sehen den Besucher wie auf oepnv.net. Besuche auf next zählen deshalb in der Statistik der
-öffentlichen Seite mit.
-
-- Datenwege: allein in `deploy/next/Caddyfile` (`@daten`), abgeleitet aus `DATEN` in `vite.config.js` der Oberfläche
-  und den öffentlichen Routen der Auskunft. Jeder andere Weg bekommt `index.html` (die Oberfläche liest den Weg selbst).
-- Zwischenspeicher: Dateien unter `/assets/` `public, max-age=31536000, immutable`, alles andere `no-cache`.
-  Skripte, Stile, Seiten und die Glyphen der Karte gehen mit zstd oder gzip raus.
-- Kartengrund: `/kartengrund/*` aus `/daten/oepnv/karte/kartengrund` (siehe „Kartengrund“).
-- Oberfläche: der Timer `oepnv-next-oberflaeche` startet alle 5 Minuten `/opt/oepnv-next/oberflaeche.sh`. Es fragt
-  GitHub nach dem neuesten Release von oepnvnet/frontend und lädt nur bei einem neuen. `frontend.tar.gz` wird neben
-  den aktuellen Stand entpackt, die Platzhalter `%%…%%` in `index.html` gesetzt (Adresse https://next.oepnv.net),
-  dann zeigt `aktuell` in einem Schritt auf den neuen Stand. Der vorige Stand bleibt liegen.
-
-```bash
-bash deploy/next/ausrollen.sh                      # Dateien, Timer, Oberfläche, Container, Prüfung
-ssh oepnv sudo bash /opt/oepnv-next/zurueck.sh     # Container und Caddyfile vor dem letzten Ausrollen
-ssh oepnv journalctl -u oepnv-next-oberflaeche     # was der Timer geholt hat
-```
-
-Sobald der zweite Stapel läuft, zeigt der Block `@next` in `deploy/proxy/Caddyfile` statt auf `oepnv-next:8080` auf
-dessen Auskunft, die den Ordner der Oberfläche selbst ausliefert; danach `/opt/oepnv-next` mit
-`docker compose down` abbauen und den Timer abschalten (`systemctl disable --now oepnv-next-oberflaeche.timer`).
 
 ## Überwachung
 
@@ -573,7 +543,6 @@ Container (Stand je Compose-Projekt; ✓ erfüllt):
 | oepnv-proxy (Caddy) | ✓ | ✓ (nur NET_BIND_SERVICE) | ab nächstem Erstellen | ab nächstem Erstellen | Vorgabe des Daemons 5 × 50 MB, ab nächstem Erstellen 3 × 10 MB | ✓ |
 | oepnv-anmeldung | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | oepnv-monitoring | ✓ | ✓ (cAdvisor seit 17.12. nur SYSLOG und DAC_READ_SEARCH) | ✓ (cAdvisor seit 17.12.) | ✓ | ✓ | ✓ |
-| oepnv-next | ✓ | ✓ (nur NET_BIND_SERVICE) | ✓ seit 17.12. | ✓ | ✓ | ✓ |
 | oepnv-zweit | ✓ | ✓ | ✓ | ✓ (die auf der VM gebauten Go-Dienste über die Abbild-ID) | ✓ | ✓ |
 | oepnv-status | ✓ | ✓ | ✓ | ✓ (Abbild-ID) | ✓ | ✓ |
 | beszel-agent (`/opt/beszel-agent`, `deploy/beszel`) | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | ✓ seit 17.12. | 64 MB, 0,25 Kern seit 17.12. |
@@ -1550,16 +1519,9 @@ der Oberfläche (oepnvnet/frontend, `src/seiten/karte/grund/`, `public/assets/ka
 - **Erneuern:** einmal im Monat (Timer `oepnv-kartengrund`, am 3. um 03:30 UTC plus bis zu einer Stunde) mit
   niedrigster CPU- und Plattenpriorität, zwei Verbindungen und höchstens 2 GB Speicher (Seitencache); 17.12.2026:
   33 Minuten, 52 s CPU. Eine Datei unter 3 GB oder ein Fehler lässt den bisherigen Grund stehen.
-- **Ausliefern:** heute der Caddy von next (`deploy/next/Caddyfile`, `handle /kartengrund/*`, Ordner nur lesend
+- **Ausliefern:** der Eingang (`deploy/proxy/Caddyfile`, `(kartengrund)`; Ordner nur lesend unter `/srv/kartengrund`
   eingebunden). Die Datei trägt den Tag ihres Builds im Namen und bekommt `public, max-age=31536000, immutable`,
-  `stand.json` `max-age=300`. Ohne `encode`: Die Kacheln in der Datei sind schon gepackt. 6.000 Stücke zu 60 KB
-  kosteten 3,3 s CPU; der Container blieb bei 15 MB eigenem Speicher (der Rest bis 128 MB ist Seitencache).
-- **Nach dem Wechsel:** Der Eingang liefert `/kartengrund/` selbst aus, für oepnv.net und next.oepnv.net (dort
-  hinter der Anmeldung). Vorbereitet und nicht angewandt: `deploy/proxy/Caddyfile` (`import kartengrund`, greift nur,
-  wenn die Datei im Container liegt, sonst geht die Anfrage weiter wie bisher), `deploy/proxy/compose.yml` und
-  `deploy/proxy/cache/compose.yml` (Ordner nur lesend unter `/srv/kartengrund`), `deploy/proxy/cache/nginx.conf`
-  (`location /kartengrund/`, nicht durch den Zwischenspeicher). Mit dem nächsten Neuerstellen des Eingangs ist es da;
-  geprüft in Wegwerf-Containern auf der VM (206 auf Range, `stand.json` 200, ohne Einbindung weiter an den Dienst).
+  `stand.json` `max-age=300`. Ohne `encode`: Die Kacheln in der Datei sind schon gepackt.
   Die Glyphen der Karte (`.pbf`) liefert die Auskunft mit `application/x-protobuf` und gepackt aus.
 - **Lizenz:** Daten © OpenStreetMap-Mitwirkende (ODbL 1.0); die Karte nennt „© OpenStreetMap“ mit Link auf
   https://www.openstreetmap.org/copyright. Natural Earth ist gemeinfrei. Die Orte der Suche stammen weiter aus
@@ -1890,8 +1852,7 @@ Offen: Die Zuordnung fremder Echtzeit schwankt zwischen zwei Ladevorgängen um e
 ## Zweiter Stapel
 
 Ein zweiter Stapel läuft auf derselben VM neben dem laufenden, mit eigenem Image, eigener ClickHouse, eigenen
-Ordnern und eigenen Grenzen. Er dient dem Probebetrieb neuer Stände und dem Vergleich mit dem laufenden Stapel;
-`next.oepnv.net` zeigt auf ihn. Er ändert nichts am laufenden Stapel und liest von ihm nur die aufgezeichneten
+Ordnern und eigenen Grenzen. Er liefert seit dem 19.12.2026 die öffentliche Seite. Er ändert nichts am laufenden Stapel und liest von ihm nur die aufgezeichneten
 Rohdaten. Dateien: `deploy/zweit/`.
 
 | Merkmal | Wert |
@@ -2160,7 +2121,7 @@ Voraussetzungen:
 
 - Der Verarbeiter des zweiten Stapels hat aufgeholt (`curl -s 127.0.0.1:18191/health`), die Auskunft läuft und hat die
   Fakten aller Tage geschrieben (`SELECT count(), min(tag), max(tag) FROM ankunft_lauf FINAL WHERE abgeschlossen`).
-- next.oepnv.net zeigt jede Seite mit Daten, auch für einen Tag im Oktober.
+- Die Seite des zweiten Stapels (127.0.0.1:18193) zeigt Daten, auch für einen Tag im Oktober.
 - Der Eingang erreicht die Auskunft des zweiten Stapels. Einmalig, ohne Neustart des Containers:
   `sudo docker network connect oepnv-zweit oepnv-proxy-proxy-1` (`deploy/proxy/compose.yml` nennt das Netz für den Fall,
   dass der Container doch einmal neu entsteht). Probe:
@@ -2183,8 +2144,7 @@ Ablauf, vom Rechner mit dem Repo:
 Zurück: `bash deploy/anmeldung/eingang-neu-laden.sh --zurueck`. Danach antwortet wieder die Auskunft des laufenden
 Stapels; Besuche, die der zweite Stapel inzwischen gezählt hat, bleiben in dessen ClickHouse.
 
-Nach dem Umschalten kommt eine neue Oberfläche nicht mehr von selbst auf die öffentliche Seite (der Timer von
-next.oepnv.net gilt nur dort): `sudo OBERFLAECHE_ZIEL=/daten/oepnv/zweit/oberflaeche bash
+Eine neue Oberfläche kommt beim Ausrollen mit oder von Hand: `sudo OBERFLAECHE_ZIEL=/daten/oepnv/zweit/oberflaeche bash
 /opt/oepnv-zweit/repo/deploy/oberflaeche.sh` holt das neueste Release, die Auskunft braucht dafür keinen Neustart.
 
 ### Den bisherigen Stapel ablösen
@@ -2199,7 +2159,7 @@ jeder Schritt hat seinen eigenen Rückweg:
 | 3. Alle Quellen selbst abrufen | `sudo bash deploy/zweit/sammler-uebernehmen.sh uebernehmen` | `… zurueck` |
 | 4. Bisherige Dienste anhalten | `docker stop deploy-auskunft-1 deploy-verarbeiter-1 deploy-gleise-1 deploy-strassen-1 deploy-clickhouse-1`; die Datei `/etc/fahrtenschreiber/wachter.aus` aus Schritt 3 bleibt liegen, sonst startet der Wächter sie wieder. Container und Daten bleiben | `docker start` derselben Container |
 | 5. `gleise` und `strassen` | `sudo touch /opt/oepnv-zweit/strecken.an`, dann `ausrollen.sh` | Datei löschen, `docker rm -f oepnv-zweit-gleise-1 oepnv-zweit-strassen-1` |
-| 6. `next.oepnv.net` | Block `@next` und den Ersatzweg für `/kartengrund/*` aus dem `Caddyfile` nehmen, Eingang neu laden, Timer aus, `docker compose down` in `/opt/oepnv-next` | Caddyfile zurück (`eingang-neu-laden.sh --zurueck`), `up -d` |
+| 6. `next.oepnv.net` | erst nach Schritt 1: Eingang neu laden, dann `systemctl disable --now oepnv-next-oberflaeche.timer` und `docker compose down` in `/opt/oepnv-next`; in authentik Anwendung und Provider `next` löschen | `eingang-neu-laden.sh --zurueck`, `docker compose up -d` in `/opt/oepnv-next` |
 
 **Sammler (Schritt 3).** `sammler-uebernehmen.sh pruefen` zeigt die Voraussetzungen und ändert nichts. `uebernehmen` hält
 `deploy-sammler-1` an und startet den Sammler des zweiten Stapels auf dessen Rohspeicher
