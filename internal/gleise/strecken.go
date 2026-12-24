@@ -275,6 +275,51 @@ func LiesDateiStrecken(pfad string) (*Datei, error) {
 	return Lies(f)
 }
 
+// LiesDateiKopf liest die Angaben vor den Strecken (Fassung, Fahrplan, Stand, Toleranzen), ohne die Strecken zu laden:
+// die Straßendatei hat rund 770.000. Strecken und LinienOhneGleis bleiben leer.
+func LiesDateiKopf(pfad string) (*Datei, error) {
+	f, err := os.Open(pfad)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	z, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, fmt.Errorf("Die Streckendatei ist nicht gzip-gepackt: %w", err)
+	}
+	defer z.Close()
+	unlesbar := func(err error) error { return fmt.Errorf("Die Streckendatei ist nicht lesbar: %w", err) }
+	dec := json.NewDecoder(z)
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, unlesbar(fmt.Errorf("kein JSON-Objekt (%v)", err))
+	}
+	felder := map[string]json.RawMessage{}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, unlesbar(err)
+		}
+		name, _ := t.(string)
+		if name == "strecken" { // steht hinter allen Angaben des Kopfs
+			break
+		}
+		var wert json.RawMessage
+		if err := dec.Decode(&wert); err != nil {
+			return nil, unlesbar(err)
+		}
+		felder[name] = wert
+	}
+	b, err := json.Marshal(felder)
+	if err != nil {
+		return nil, unlesbar(err)
+	}
+	var d Datei
+	if err := json.Unmarshal(b, &d); err != nil {
+		return nil, unlesbar(err)
+	}
+	return &d, nil
+}
+
 // Kodiere schreibt Punkte im Polyline-Format (Google, Genauigkeit 1e-5 Grad, etwa 1 m).
 func Kodiere(p []Punkt) string {
 	var b []byte

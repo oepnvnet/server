@@ -1577,7 +1577,7 @@ Gleise; fehlt ein Verlauf, folgen sie wie bisher den Bahnhöfen.
 | Ergebnis | `/daten/gleise/strecken.json.gz`; die Auskunft liest es als `/gleise/strecken.json.gz` (`auskunft.karte_strecken_datei`) und prüft je `karte_gleise_pruefen`, ob es neu ist |
 | Stufe | je Zoomstufe der Karte (`karte_gleise_ab_zoom`: 1 m ab Zoom 12, 100 m ab Zoom 9, darunter 500 m) |
 | Tempo | je Kante die erlaubte Geschwindigkeit (siehe unten); je Strecke als `tempo` (Meter und km/h im Wechsel in Richtung `von` → `nach`), gleiche Geschwindigkeiten zusammengefasst, Stücke unter 50 m im längeren Nachbarn aufgegangen; darüber die Kurven als eigene, kürzere Läufe (siehe unten) |
-| Takt | `gleise.takt` (6 h): neue Runde nur bei neuem Fahrplan oder Auszug; Strecken mit gleichem OSM-Stand werden übernommen |
+| Takt | `gleise.takt` (6 h): neue Runde nur bei neuem Fahrplan oder Auszug; Strecken mit gleichem OSM-Stand werden übernommen. Ob es etwas zu tun gibt, steht im Kopf der gespeicherten Dateien; das Netz lädt der Dienst nur für eine neue Runde |
 
 - Einrichten: Verzeichnis anlegen, bevor die Auskunft startet (sonst legt Docker es für root an):
   `sudo install -d -o 65532 -g 65532 /daten/fahrtenschreiber/daten/gleise`

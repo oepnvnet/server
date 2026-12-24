@@ -9,6 +9,13 @@ in Konfiguration, Datenformat oder API.
   mindestens drei Stunden: Fahrten, die noch unterwegs sind oder gerade ankamen, zählen vorläufig mit, bis sie endgültig
   feststehen. Der Faktenschreiber läuft dafür alle 5 statt 10 Minuten (`editor.schreibtakt`). (#41)
 
+## 0.14.11 (24.12.2026)
+
+- Dienste `gleise` und `strassen`: Ob es etwas zu tun gibt, entscheiden sie jetzt am Kopf der gespeicherten Dateien. Bisher
+  lud `strassen` dafür alle sechs Stunden das ganze Straßennetz (6 bis 8 GB); auf der VM ging dabei der Speicher aus, und
+  der Kernel beendete andere Dienste. Nach jeder Runde geben sie ihren Speicher zurück. Ältere Netzdateien gelten weiter
+  und bekommen den Kopf bei der ersten Runde.
+
 ## 0.14.10 (24.12.2026)
 
 - oepnv.net fällt nicht mehr mehrmals am Tag für bis zu eine Minute aus. Im zweiten Stapel rechnet die Auskunft einen Tag
