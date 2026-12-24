@@ -14,9 +14,17 @@ import (
 	"github.com/oepnvnet/server/internal/kalender"
 )
 
+// FaktenStand sagt, wie weit ein Betriebstag in ankunft steht (letzte Zeile von ankunft_lauf).
+type FaktenStand struct {
+	Bis           int64  // Fahrten, deren letzte Soll-Ankunft bis hier liegt, stehen in ankunft (Unix)
+	Abgeschlossen bool   // alle Fahrten stehen, auch in den verdichteten Tabellen
+	Fahrplan      string // Quelle und Version, mit der sie geschrieben sind
+	Zeilen        uint64 // seit dem Beginn des Tages geschrieben
+}
+
 // Faktenziel nimmt die Zeilen von ankunft und den Stand je Tag auf (ClickHouse oder eine Fälschung in Tests).
 type Faktenziel interface {
-	FaktenStand(ctx context.Context, tag Datum) (bis int64, abgeschlossen bool, err error)
+	FaktenStand(ctx context.Context, tag Datum) (FaktenStand, error)
 	SchreibeFakten(ctx context.Context, zeilen [][]any) error
 	SetzeFaktenStand(ctx context.Context, tag Datum, fahrplan string, bis int64, abgeschlossen bool, zeilen uint64) error
 }
@@ -102,16 +110,23 @@ func (fs *Faktenschreiber) loescheVorgemerkte(ctx context.Context) error {
 	fs.neuMu.Unlock()
 	l, _ := fs.ziel.(FaktenLoescher)
 	for i, tag := range tage {
-		if err := l.LoescheFakten(ctx, tag); err != nil {
+		if err := fs.loesche(ctx, l, tag); err != nil {
 			fs.neuMu.Lock()
 			fs.neu = slices.Concat(tage[i:], fs.neu)
 			fs.neuMu.Unlock()
 			return err
 		}
 		fs.a.log.Info("Faktentabelle: Tag gelöscht, die folgenden Runden schreiben ihn neu", "tag", tag.String())
-		if fs.nachLoeschen != nil {
-			fs.nachLoeschen(tag.String())
-		}
+	}
+	return nil
+}
+
+func (fs *Faktenschreiber) loesche(ctx context.Context, l FaktenLoescher, tag Datum) error {
+	if err := l.LoescheFakten(ctx, tag); err != nil {
+		return err
+	}
+	if fs.nachLoeschen != nil {
+		fs.nachLoeschen(tag.String())
 	}
 	return nil
 }
@@ -230,21 +245,39 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 		}
 		letzter = min(letzter, DatumAus(bis))
 	}
+	var ohneFahrplan []error
+	fahrplan := p.Quelle + " " + p.Version
 	for tag := DatumAus(ab); tag <= letzter; tag++ {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		bis, fertig, err := fs.ziel.FaktenStand(ctx, tag)
+		stand, err := fs.ziel.FaktenStand(ctx, tag)
 		if err != nil {
 			return err
 		}
-		if fertig {
+		if stand.Abgeschlossen {
 			continue
 		}
 		ende := tag.Basis(p.Zone) + int64(p.TagesEnde(tag)) // abgeschlossen, sobald die Fahrten dieses Tages vorbei sind
 		neuBis := min(grenze, ende)
-		if neuBis <= bis {
+		if neuBis <= stand.Bis && stand.Bis < ende { // steht ein Tag bis zum Ende, ist aber nicht abgeschlossen, fehlt noch das Verdichten
 			continue
+		}
+		// ohne Fahrplan bleibt der Tag offen: Mit null Zeilen abgeschlossen fehlte er für immer, ohne dass es jemand merkt
+		if err := p.deckt(tag); err != nil {
+			ohneFahrplan = append(ohneFahrplan, err)
+			continue
+		}
+		if stand.Bis > 0 && stand.Fahrplan != fahrplan {
+			// Ein neuer Fahrplan nennt Fahrten mit anderen Kennungen und Zeiten: An seinem Rest des Tages ständen einige doppelt
+			// und andere gar nicht (19.12.2026). Der ganze Tag entsteht deshalb mit dem neuen.
+			if l, ok := fs.ziel.(FaktenLoescher); ok {
+				a.log.Info("Neuer Fahrplan: Der noch offene Tag wird ganz neu geschrieben", "tag", tag.String(), "bisher", stand.Fahrplan, "neu", fahrplan)
+				if err := fs.loesche(ctx, l, tag); err != nil {
+					return err
+				}
+				stand = FaktenStand{}
+			}
 		}
 		a.mu.RLock()
 		geladen := a.tage[tag] != nil
@@ -266,12 +299,13 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 			return err
 		}
 		geschrieben = true
-		n, err := fs.schreibeTag(ctx, k, bis, neuBis)
+		n, err := fs.schreibeTag(ctx, k, stand.Bis, neuBis)
 		if err != nil {
 			fs.merkePruefen(tag)
 			return err
 		}
-		if err := fs.ziel.SetzeFaktenStand(ctx, tag, p.Quelle+" "+p.Version, neuBis, neuBis >= ende, n); err != nil {
+		// abgeschlossen heißt ein Tag erst, wenn auch die verdichteten Tabellen stimmen (neuaufbau.sh tauscht danach)
+		if err := fs.ziel.SetzeFaktenStand(ctx, tag, fahrplan, neuBis, neuBis >= ende && !verdichten, stand.Zeilen+n); err != nil {
 			fs.merkePruefen(tag)
 			return err
 		}
@@ -296,9 +330,14 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 				}
 				fs.sauber[tag] = true
 			}
+			if neuBis >= ende {
+				if err := fs.ziel.SetzeFaktenStand(ctx, tag, fahrplan, neuBis, true, stand.Zeilen+n); err != nil {
+					return err
+				}
+			}
 		}
 	}
-	return nil
+	return errors.Join(ohneFahrplan...)
 }
 
 // gleicheVerdichtungAb prüft beim ersten Lauf nach dem Start alle Tage, danach die Tage abgebrochener Runden, und
@@ -468,21 +507,21 @@ func (fs *Faktenschreiber) Lauf(ctx context.Context) {
 
 var abfrageFaktenStand = datenbank.Benenne("fakten_stand")
 
-func (q CHQuelle) FaktenStand(ctx context.Context, tag Datum) (int64, bool, error) {
-	rows, err := q.CH.Zeilen(ctx, abfrageFaktenStand, "SELECT toInt64(toUnixTimestamp(argMax(bis, geschrieben))), argMax(abgeschlossen, geschrieben) FROM ankunft_lauf WHERE tag = ? GROUP BY tag", tag.Zeit())
+func (q CHQuelle) FaktenStand(ctx context.Context, tag Datum) (FaktenStand, error) {
+	var s FaktenStand
+	rows, err := q.CH.Zeilen(ctx, abfrageFaktenStand, `SELECT toInt64(toUnixTimestamp(argMax(bis, geschrieben))), argMax(abgeschlossen, geschrieben) = 1,
+		argMax(fahrplan, geschrieben), argMax(zeilen, geschrieben) FROM ankunft_lauf WHERE tag = ? GROUP BY tag`, tag.Zeit())
 	if err != nil {
-		return 0, false, fmt.Errorf("Stand der Faktentabelle für den %s lässt sich nicht lesen: %w", tag, err)
+		return s, fmt.Errorf("Stand der Faktentabelle für den %s lässt sich nicht lesen: %w", tag, err)
 	}
 	defer rows.Close()
 	if !rows.Next() {
-		return 0, false, rows.Err()
+		return s, rows.Err()
 	}
-	var bis int64
-	var fertig uint8
-	if err := rows.Scan(&bis, &fertig); err != nil {
-		return 0, false, fmt.Errorf("Stand der Faktentabelle für den %s ist nicht lesbar: %w", tag, err)
+	if err := rows.Scan(&s.Bis, &s.Abgeschlossen, &s.Fahrplan, &s.Zeilen); err != nil {
+		return s, fmt.Errorf("Stand der Faktentabelle für den %s ist nicht lesbar: %w", tag, err)
 	}
-	return bis, fertig == 1, nil
+	return s, nil
 }
 
 func (q CHQuelle) VerdichteRunde(ctx context.Context, tag Datum, runde time.Time, abgeschlossen, genau bool, faktor float64) (datenbank.Verdichtungsbericht, error) {
@@ -503,11 +542,7 @@ func (q CHQuelle) SchreibeFakten(ctx context.Context, zeilen [][]any) error {
 }
 
 func (q CHQuelle) SetzeFaktenStand(ctx context.Context, tag Datum, fahrplan string, bis int64, abgeschlossen bool, zeilen uint64) error {
-	x := uint8(0)
-	if abgeschlossen {
-		x = 1
-	}
-	return q.CH.Schreibe(ctx, "ankunft_lauf", [][]any{{tag.Zeit(), fahrplan, time.Unix(bis, 0).UTC(), x, zeilen, time.Now().UTC()}})
+	return q.CH.SetzeAnkunftStand(ctx, tag.Zeit(), fahrplan, time.Unix(bis, 0), abgeschlossen, zeilen)
 }
 
 func (q CHQuelle) BeginneOffene(ctx context.Context, tag Datum) error {

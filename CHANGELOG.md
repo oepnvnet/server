@@ -5,6 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zahlen eines Tages ändern sich nicht mehr, wenn er abgeschlossen wird, und ein neuer Fahrplan mitten am Tag lässt keine
+  Fahrt doppelt stehen oder fehlen: Offene Tage entstehen dann ganz neu. Ein Tag ohne Fahrplan bleibt offen und meldet einen
+  Fehler, statt leer als fertig zu gelten. Abgeschlossen heißt er erst mit den verdichteten Tabellen.
+- Die Orte der Halte hängen nicht mehr daran, ob das BKG beim Start erreichbar ist: Die Auskunft legt die Grenzen in
+  `auskunft.tag_dateien` ab. Ein Neuaufbau ohne Grenzen bricht ab. Tagesdateien entstehen einmal neu
+  (`auskunft.tag_dateien_stand` 6).
+
 ## 0.15.4 (24.12.2026)
 
 - Suche: Wer „Köln H“ tippt, bekommt zuerst „Köln Hbf“ und dann „Köln Heumarkt“, auch wenn dort mehr Bahnen halten. Das gilt

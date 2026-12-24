@@ -902,9 +902,9 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   `auskunft.echtzeit_abruf_raster`, Vorgabe 3 s, Position und Status in einem Feld); Tage vor gestern gibt die
   Auskunft nach dem Laden frei von allem, was nur zum Nachladen dient (Zuordnung fremder Quellen, IRIS-Index),
   und legt ihre Änderungen am Stück ab (eine Liste je Tag mit sortiertem Verzeichnis der Fahrten, Quelle als
-  Nummer); Angaben, die für ihren Halt nur den vorigen Wert wiederholen, entfallen dabei, ohne dass sich die Lage
-  zu irgendeinem Zeitpunkt ändert. Log „Echtzeit eines Tages kompakt abgelegt“ (DELFI-Tage: 0,3–0,7 % gestrichen,
-  06.10. mit gtfs.de: 3,4 Mio.). Ein gewöhnlicher Tag braucht so rund 100 MB, 28 Tage für Reise rund 3 GB plus
+  Nummer). Wiederholte Angaben bleiben (seit Version @@VERSION@@): Aus ihnen liest die Auskunft, dass ein Zug schon da
+  war; ohne sie änderten rund 130 Fahrten je Tag beim Abschließen ihre Zeiten. Log „Echtzeit eines Tages kompakt
+  abgelegt“. Ein gewöhnlicher Tag braucht so rund 100 MB, 28 Tage für Reise rund 3 GB plus
   1,1 GB Fahrplan. Auf dem Server: `tage_im_speicher = 31`, `echtzeit_max_aenderungen = 450000000`,
   `vorladen_tage = 28`. Ist `reise_zeiten_max_tage + 2` größer als `tage_im_speicher`, warnt die Auskunft beim
   Start („Reise rechnet über mehr Tage, als im Speicher bleiben“): dann lädt jede neue Strecke ältere Tage nach.
@@ -1846,6 +1846,15 @@ den Tag (`stunden[].tag`), in zeitlicher Folge. Die übrigen Muster lehnen `stun
 Der Faktenschreiber schreibt alle 5 Minuten (`editor.schreibtakt`) die Fahrten nach `ankunft`, die inzwischen vorbei
 sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer Runde mit demselben `geschrieben`.
 
+- `ankunft_lauf.abgeschlossen` steht erst, wenn auch die verdichteten Tabellen des Tages stimmen; `zeilen` zählt alle seit
+  dem Beginn des Tages. Bricht das Verdichten ab, holt die nächste Runde es nach.
+- Hat der Fahrplan an einem Tag keine Fahrt, bleibt der Tag offen, und jede Runde meldet den Fehler; die anderen Tage
+  entstehen trotzdem.
+- Kommt ein neuer Fahrplan (DELFI sonntags gegen 1:20 Uhr), entstehen die noch offenen Tage davor ganz neu, Log „Neuer
+  Fahrplan: Der noch offene Tag wird ganz neu geschrieben“. Das dauert rund zehn Minuten je Tag; so lange fehlen dessen
+  Zahlen. Bis Dezember 2026 bestand jeder Samstag aus zwei Fahrplänen, einzelne Fahrten standen doppelt (12.12.: 8, 19.12.:
+  7) und andere fehlten.
+
 - Nach jeder Runde mit neuen Zeilen rechnet er nur diese Zeilen in die drei verdichteten Tabellen ein: je Tabelle ein
   `INSERT … SELECT … FROM ankunft WHERE tag = … AND geschrieben = …` (Abfrage `verdichten_runde`). Ein offener Tag hat
   so je Schlüssel mehrere Zeilen mit Teilsummen; alle Leser summieren (`sum`, `sumForEach`), die Antworten sind
@@ -1987,6 +1996,10 @@ Dimensionen der Frage; alle Dimensionen stehen dort als aufklappbare Ebenen. Des
 - Umfang: rund 16 Mio. Zeilen am Tag, nach dem Zusammenführen der Teile rund 120 MiB.
 - Prüfen: `SELECT tag, count(), argMax(abgeschlossen, geschrieben) FROM ankunft_lauf …`
   bzw. `SELECT tag, count() FROM ankunft GROUP BY tag`; Log der Auskunft „Faktentabelle geschrieben“.
+- Grenzen: Die Auskunft lädt sie bei jedem Start und legt sie gepackt in `auskunft.tag_dateien` ab
+  (`grenzen-….json.gz`). Ist das BKG nicht erreichbar, gelten die abgelegten. Fehlen sie auch dort, schreibt der laufende
+  Betrieb „unbekannt“; mit `editor.bis_tag` (Neuaufbau) endet der Dienst mit einem Fehler, statt Tage ohne Orte
+  abzuschließen.
 - Je Tag eine Partition (seit 08.10.2026; ältere Datenbanken stellt die Auskunft beim Start um,
   Log „Faktentabelle ankunft umgestellt“).
 - Neu schreiben: `docker compose exec -T auskunft /fahrtenschreiber fakten-neu -konfig /konfig/fahrtenschreiber.toml -von 2026-10-06 -bis 2026-10-07`.

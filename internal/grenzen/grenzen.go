@@ -2,12 +2,17 @@
 package grenzen
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -148,11 +153,11 @@ func (g *Grenzen) index(v float64) int32 { return int32(math.Floor(v / g.zelle))
 
 // Lade holt Landesgrenzen von url (Name aus GEN, gen, name oder NAME).
 func Lade(ctx context.Context, url, nutzeragent string, zeitlimit time.Duration) (*Grenzen, error) {
-	return LadeMit(ctx, url, nutzeragent, zeitlimit, Felder{Name: []string{"GEN", "gen", "name", "NAME"}})
+	return LadeMit(ctx, url, nutzeragent, zeitlimit, Felder{Name: []string{"GEN", "gen", "name", "NAME"}}, "")
 }
 
-// LadeMit holt Grenzen von url und liest sie mit den Feldern f.
-func LadeMit(ctx context.Context, url, nutzeragent string, zeitlimit time.Duration, f Felder) (*Grenzen, error) {
+// LadeMit holt Grenzen von url, liest sie mit den Feldern f und legt sie gepackt in datei ab (leer: nirgends), für LiesDatei.
+func LadeMit(ctx context.Context, url, nutzeragent string, zeitlimit time.Duration, f Felder, datei string) (*Grenzen, error) {
 	ctx, stop := context.WithTimeout(ctx, zeitlimit)
 	defer stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -170,7 +175,58 @@ func LadeMit(ctx context.Context, url, nutzeragent string, zeitlimit time.Durati
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("Grenzen: %s antwortet mit Status %d", url, resp.StatusCode)
 	}
-	return LiesMit(resp.Body, f)
+	if datei == "" {
+		return LiesMit(resp.Body, f)
+	}
+	roh, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("Grenzen von %s nicht vollständig geladen: %w", url, err)
+	}
+	g, err := LiesMit(bytes.NewReader(roh), f)
+	if err != nil {
+		return nil, err
+	}
+	if err := legeAb(datei, roh); err != nil {
+		return g, fmt.Errorf("%w: %w", ErrNichtAbgelegt, err)
+	}
+	return g, nil
+}
+
+// ErrNichtAbgelegt: Die Grenzen sind geladen, ließen sich aber nicht ablegen.
+var ErrNichtAbgelegt = errors.New("Grenzen nicht abgelegt")
+
+func legeAb(datei string, roh []byte) error {
+	if err := os.MkdirAll(filepath.Dir(datei), 0o755); err != nil {
+		return err
+	}
+	d, err := os.Create(datei + ".neu")
+	if err != nil {
+		return err
+	}
+	w := gzip.NewWriter(d)
+	_, err = w.Write(roh)
+	err = errors.Join(err, w.Close(), d.Close())
+	if err == nil {
+		err = os.Rename(datei+".neu", datei)
+	}
+	if err != nil {
+		os.Remove(datei + ".neu")
+	}
+	return err
+}
+
+// LiesDatei liest Grenzen, die LadeMit abgelegt hat.
+func LiesDatei(datei string, f Felder) (*Grenzen, error) {
+	d, err := os.Open(datei)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	r, err := gzip.NewReader(d)
+	if err != nil {
+		return nil, fmt.Errorf("Die Grenzen in %s sind nicht lesbar: %w", datei, err)
+	}
+	return LiesMit(r, f)
 }
 
 func innen(r ring, x, y float64) bool {

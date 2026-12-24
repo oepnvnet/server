@@ -196,3 +196,18 @@ func TestAusfaelleAufUnbekannteHalte(t *testing.T) {
 		}
 	}
 }
+
+// Ein Tag nennt nach dem Abschließen dieselben Zeiten wie vorher: Wiederholt IRIS seine Zeit, nachdem der Zug da war, zählt
+// sie erst durch die Wiederholung (Befund 6). F1 soll 8:10 in B sein.
+func TestAbschliessenBehaeltWiederholungAusIRIS(t *testing.T) {
+	p := testPlan(t)
+	z := NeueZeitleiste(testTag)
+	for _, m := range []irisMeldung{{"rt", 8, 5, 1, 15, false}, {"iris", 8, 10, 1, 5, false}, {"iris", 8, 16, 1, 5, false}} {
+		m.in(z, p, 0)
+	}
+	offen := lageText(z, p, 0)
+	z.Abschliessen()
+	if zu := lageText(z, p, 0); offen != "+0 +5 +5 ausgefallen=false" || zu != offen {
+		t.Fatalf("offen %s, abgeschlossen %s", offen, zu)
+	}
+}

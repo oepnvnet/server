@@ -150,6 +150,15 @@ func TestCHQuelleEcht(t *testing.T) {
 	if zl.QuelleVon(f4) != frt || !l.Echtzeit || l.An[1] != basis+int64(an42)+120 || zl.Zuordnung()[frt].Zugeordnet != 1 {
 		t.Fatalf("fremde Echtzeit T4: Quelle %q, %v %v, Zuordnung %+v", zl.QuelleVon(f4), l.Echtzeit, l.An, zl.Zuordnung())
 	}
+	// zwei Stände in derselben Sekunde: der spätere gilt
+	for _, fertig := range []bool{false, true} {
+		if err := quelle.SetzeFaktenStand(ctx, DatumAus(tag), "q v1", 1000, fertig, 7); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s, err := quelle.FaktenStand(ctx, DatumAus(tag)); err != nil || s != (FaktenStand{1000, true, "q v1", 7}) {
+		t.Fatalf("Stand der Fakten: %+v %v", s, err)
+	}
 	m, err := quelle.Meldungen(ctx, []string{q}, []string{"T1"}, []string{"L"}, abgerufen, abgerufen.Add(time.Hour))
 	if err != nil || len(m) != 1 || m[0].Kopf != "Bauarbeiten" {
 		t.Fatalf("Meldungen: %v %v", m, err)

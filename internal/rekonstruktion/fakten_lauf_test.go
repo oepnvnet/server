@@ -19,11 +19,13 @@ import (
 type faktenSpeicher struct {
 	zeilen [][]any
 	stand  map[Datum][2]int64 // bis, abgeschlossen
+	mit    map[Datum]string   // Fahrplan
+	n      map[Datum]uint64   // Zeilen laut Stand
 }
 
-func (f *faktenSpeicher) FaktenStand(_ context.Context, d Datum) (int64, bool, error) {
+func (f *faktenSpeicher) FaktenStand(_ context.Context, d Datum) (FaktenStand, error) {
 	s := f.stand[d]
-	return s[0], s[1] == 1, nil
+	return FaktenStand{Bis: s[0], Abgeschlossen: s[1] == 1, Fahrplan: f.mit[d], Zeilen: f.n[d]}, nil
 }
 
 func (f *faktenSpeicher) SchreibeFakten(_ context.Context, z [][]any) error {
@@ -31,7 +33,11 @@ func (f *faktenSpeicher) SchreibeFakten(_ context.Context, z [][]any) error {
 	return nil
 }
 
-func (f *faktenSpeicher) SetzeFaktenStand(_ context.Context, d Datum, _ string, bis int64, ab bool, _ uint64) error {
+func (f *faktenSpeicher) SetzeFaktenStand(_ context.Context, d Datum, fahrplan string, bis int64, ab bool, n uint64) error {
+	if f.mit == nil {
+		f.mit, f.n = map[Datum]string{}, map[Datum]uint64{}
+	}
+	f.mit[d], f.n[d] = fahrplan, n
 	x := int64(0)
 	if ab {
 		x = 1
@@ -501,5 +507,88 @@ func TestFaktenUnmoeglicheSollzeiten(t *testing.T) {
 		if n := p.begrenzeBeginn(f.grenze); n != f.weg || p.TagesEnde(testTag) != f.ende || len(p.Aktiv(testTag)) != len(p.Fahrten)-f.weg {
 			t.Errorf("Grenze %d h: %d Fahrten fallen weg, Tag endet %d, %d aktiv; erwartet %d, %d", f.grenze/3600, n, p.TagesEnde(testTag), len(p.Aktiv(testTag)), f.weg, f.ende)
 		}
+	}
+}
+
+// Ein Tag ohne Fahrplan bleibt offen und meldet einen Fehler; die Tage daneben entstehen trotzdem. Mit null Zeilen
+// abgeschlossen fiele er nie auf (Prüfung vom 24.12.2026, Befund 2).
+func TestFaktenTagOhneFahrplan(t *testing.T) {
+	a := testAuskunft(t)
+	ziel := &faktenSpeicher{stand: map[Datum][2]int64{}}
+	e := einstellungen.Vorgaben().Editor
+	for i := range a.p.Kalender {
+		a.p.Kalender[i].Von = max(a.p.Kalender[i].Von, testTag)
+	}
+	e.AbTag, e.BisTag, e.NachholenJeRunde = (testTag - 1).String(), testTag.String(), 31
+	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+5*86400, 0) }
+	if err := fs.Runde(context.Background()); err == nil || !strings.Contains(err.Error(), "keinen Fahrplan") {
+		t.Fatalf("Fehler erwartet, bekam %v", err)
+	}
+	if _, da := ziel.stand[testTag-1]; da || ziel.stand[testTag][1] != 1 || zeilenAm(ziel, testTag) == 0 {
+		t.Fatalf("Stand %v", ziel.stand)
+	}
+}
+
+// Kommt ein neuer Fahrplan, während ein Tag noch offen ist, entsteht der ganze Tag mit dem neuen: Keine Fahrt steht doppelt
+// (andere Kennung, andere Ankunft), keine entfallene bleibt stehen, und der Tag schließt (Befund 7).
+func TestFaktenNeuerFahrplanAmOffenenTag(t *testing.T) {
+	a := testAuskunft(t)
+	p := a.p
+	ziel := &faktenSpeicher{stand: map[Datum][2]int64{}}
+	e := einstellungen.Vorgaben().Editor
+	e.AbTag, e.BisTag = testTag.String(), testTag.String()
+	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 35), 0) } // Fahrten bis 8:35
+	if err := fs.Runde(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	vorher := zeilenAm(ziel, testTag)
+	if vorher == 0 || ziel.stand[testTag][1] == 1 {
+		t.Fatalf("Tag offen mit Zeilen erwartet: %d, %v", vorher, ziel.stand)
+	}
+	p.Version = "neu"
+	for i := range p.Fahrten {
+		p.Fahrten[i].ID = "neu" + p.Fahrten[i].ID
+	}
+	_, letzter := p.Positionen(0) // F1, schon geschrieben, kommt im neuen Fahrplan 20 Minuten später an
+	p.An[letzter-1] += 20 * 60
+	p.Ab[letzter-1] += 20 * 60
+	p.Indexe(p.fahrtHash)
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
+	if err := fs.Runde(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	soll := 0
+	for _, f := range p.Aktiv(testTag) {
+		s, e := p.Positionen(f)
+		soll += int(e - s)
+	}
+	if n := zeilenAm(ziel, testTag); n != soll || ziel.n[testTag] != uint64(n) || ziel.stand[testTag][1] != 1 || !strings.HasSuffix(ziel.mit[testTag], " neu") {
+		t.Fatalf("%d Zeilen statt %d, Stand %v, %d Zeilen gemeldet, Fahrplan %q", n, soll, ziel.stand[testTag], ziel.n[testTag], ziel.mit[testTag])
+	}
+}
+
+// Abgeschlossen ist ein Tag erst, wenn auch die verdichteten Tabellen stimmen; scheitert das Verdichten, holt die nächste
+// Runde es nach, obwohl der Tag keine Fahrten mehr bekommt (Befund 16).
+func TestFaktenAbschlussNachVerdichten(t *testing.T) {
+	a := testAuskunft(t)
+	e := einstellungen.Vorgaben().Editor
+	e.AbTag, e.BisTag, e.Verdichten = testTag.String(), testTag.String(), true
+	ziel := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, scheitern: 1}
+	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+86400, 0) }
+	if err := NeuerFaktenschreiber(a, ziel, e, nil, nil).Runde(context.Background()); err == nil {
+		t.Fatal("Fehler beim Verdichten erwartet")
+	}
+	n := zeilenAm(ziel.faktenSpeicher, testTag)
+	if ziel.stand[testTag][1] == 1 || n == 0 {
+		t.Fatalf("Tag trotz fehlender Verdichtung abgeschlossen: %v", ziel.stand)
+	}
+	// Neustart: ein neuer Schreiber kennt den abgebrochenen Tag nicht
+	if err := NeuerFaktenschreiber(a, ziel, e, nil, nil).Runde(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if ziel.stand[testTag][1] != 1 || zeilenAm(ziel.faktenSpeicher, testTag) != n || ziel.n[testTag] != uint64(n) {
+		t.Fatalf("Stand %v, Zeilen %d (vorher %d), gemeldet %d", ziel.stand, zeilenAm(ziel.faktenSpeicher, testTag), n, ziel.n[testTag])
 	}
 }

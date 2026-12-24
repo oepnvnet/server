@@ -505,7 +505,7 @@ func Vorgaben() Einstellungen {
 			Vorladen:                true,
 			VorladenTage:            7,
 			TagDateienTage:          35,
-			TagDateienStand:         5, // 24.12.2026: 5 = Halte, die IRIS bei Zügen mit Ausfällen weiter führt; 4 = Echtzeit alter Tage über den Inhalt der Fahrten
+			TagDateienStand:         6, // 24.12.2026: 6 = mit Wiederholungen, Ausfälle ganzer Fahrten; 5 = Halte, die IRIS bei Zügen mit Ausfällen weiter führt; 4 = Echtzeit alter Tage über den Inhalt der Fahrten
 			TagDateienKompression:   "standard",
 			TagDateienMaxAbweichend: 1000, // 11.10.2026: je Ladung desselben Fahrplans 4 von 2,9 Mio. Fahrten mit anderen Sollzeiten
 			StartseiteTakt:          Dauer(time.Minute),
