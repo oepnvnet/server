@@ -106,7 +106,7 @@ func TestIRISNebenDELFI(t *testing.T) {
 	}{
 		// F1 fährt 8:00, 8:10, 8:30
 		{"Ausfall kennt nur IRIS", []meldung{{delfi, 7, 0, 0, 0, false}, {iris, 7, 5, 0, 0, true}, {iris, 7, 5, 1, 0, true}, {iris, 7, 5, 2, 0, true}, {delfi, 7, 40, 0, 0, false}, {delfi, 7, 40, 1, 2, false}},
-			[3]int{0, 2, 2}, [3]bool{}, delfi},
+			[3]int{0, 0, 0}, [3]bool{}, delfi},
 		{"Ausfall zurückgenommen", []meldung{{iris, 7, 5, 1, 0, true}, {iris, 7, 30, 1, 3, false}, {delfi, 7, 40, 0, 0, false}}, [3]int{0, 3, 3}, [3]bool{true, true, true}, delfi},
 		{"Ausfall auf einem Teil der Strecke", []meldung{{delfi, 7, 0, 0, 0, false}, {iris, 7, 5, 0, 0, false}, {iris, 7, 5, 2, 0, true}}, [3]int{0, 0, 0}, [3]bool{true, true, false}, delfi},
 		{"Halt ohne Angabe zwischen Ausfällen", []meldung{{iris, 7, 5, 0, 0, true}, {iris, 7, 5, 2, 0, true}}, [3]int{0, 0, 0}, [3]bool{}, iris},
@@ -236,6 +236,25 @@ func TestLadeIRISEcht(t *testing.T) {
 	}
 	if a, n := lage(alle, 0), alle.IRISZuordnung().Zugeordnet-vorher; a != "true true +0" || n > 4 {
 		t.Fatalf("nach der Rücknahme: %s, %d Meldungen nachgeladen", a, n)
+	}
+	// iris_plan nennt einen Halt oft erst nach den ersten Meldungen zu ihm (F2 in D, am 15.12.2026 jede vierte Meldung)
+	neun := um(9, 0)
+	if err := ch.Schreibe(ctx, "iris_aenderung", [][]any{aenderung("b-spaet", um(7, 0), &neun, "")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.ladeIRIS(ctx, p, alle, quelle); err != nil {
+		t.Fatal(err)
+	}
+	halt := plan("b-spaet", "ICE", "102", um(8, 40))
+	halt[3] = um(7, 31)
+	if err := ch.Schreibe(ctx, "iris_plan", [][]any{halt}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.ladeIRIS(ctx, p, alle, quelle); err != nil {
+		t.Fatal(err)
+	}
+	if alle.Lage(p, 1, basis, Ist, &l); l.irisZ[1][1].d != 20*60 {
+		t.Fatalf("Meldung vor dem Fahrplan des Halts fehlt: %+v", l)
 	}
 }
 

@@ -5,6 +5,14 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Ausfälle und Verspätungen von Zügen gehen im laufenden Betrieb nicht mehr verloren, wenn die Bahn sie meldet, bevor der
+  Fahrplan des Halts da ist: Am 15.12. betraf das rund 2.800 ausgefallene Halte von 650 Zügen, die als angefahren galten.
+  Ein Tag ergibt dieselben Zahlen, gleich in wie vielen Schritten er lädt.
+- Ein ausgefallener Halt gibt seine Verspätung nicht weiter, ein Zug behält die Halte, an denen er vor dem Ausfall war, und
+  am ersten Halt zählt die Abfahrt. Ausfälle gelten auch, wenn sie unter der anderen Kennung eines doppelt genannten Zugs
+  stehen. Eine Fahrt, die DELFI unter neuer Kennung wieder einstellt, wird auch erkannt, wenn ihre Halte nach und nach kommen.
+  Tagesdateien und gespeicherte Reisen entstehen einmal neu (`auskunft.tag_dateien_stand` 8, `auskunft.reise_zeiten_stand` 11).
+
 ## 0.15.19 (24.12.2026)
 
 - Neuaufbau: Der Rückweg nach einem gescheiterten Tausch meldet Erfolg erst, wenn Datenbanken und Ordner nachweislich wieder die

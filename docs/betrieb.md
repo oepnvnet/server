@@ -1361,15 +1361,16 @@ ungenutzt. `Zeitleiste.Lage` führt beide je Halt zusammen:
   selbst nicht zählt. IRIS meldet Ankunft und Abfahrt getrennt: Endet ein Zug vorzeitig, entfällt am letzten Halt nur die
   Abfahrt (`Lage.AbAus`), beginnt er später, nur die Ankunft (`Lage.AnAus`). Die Tafel zeigt die Seite, nach der gefragt
   ist; `ankunft` zählt die Ankunft, am ersten Halt die Abfahrt.
-- Hinter einem Ausfall zählt keine alte Prognose: Lässt die andere Quelle einen Halt aus oder beginnt der Zug laut IRIS erst
-  dort, gilt die Abfahrt aus IRIS.
+- Hinter einem Ausfall zählt keine alte Prognose: Ein Halt, der entfällt, gibt seine Verspätung nicht weiter, und beginnt der
+  Zug laut IRIS erst an einem Halt, gilt dort die Abfahrt aus IRIS. Am ersten Halt zählt immer die Abfahrt; DELFI nennt dort
+  oft auch eine Ankunft, die einige Minuten später liegt und nichts verschiebt.
 - Halte ohne Ausfall: `iris_aenderung` nennt nur Änderungen. Zu Zügen mit Ausfällen lädt die Auskunft deshalb aus
   `iris_plan` die Halte, die IRIS weiter führt; sie fallen nicht mit aus. Halte, die IRIS gar nicht führt, fallen nur aus,
   wenn sie zwischen ausgefallenen liegen (höchstens so viele wie dort zusammen ausfallen) oder am Ende der Fahrt neben
   mindestens zwei und höchstens so vielen, wie dort ausfallen.
-- Nennt der Fahrplan eine Fahrt doppelt, gilt die beste andere Quelle beider Fahrten und dazu alles aus IRIS, gleich unter
-  welcher der beiden es steht.
-- Zeit: Es gilt die jüngste Meldung. Eine Zeit aus IRIS zählt aber nur, wenn der Zug beim Abruf schon da war, wenn für den
+- Nennt der Fahrplan eine Fahrt doppelt, gilt die beste andere Quelle beider Fahrten und dazu alles aus IRIS und jeder
+  Ausfall der ganzen Fahrt, gleich unter welcher der beiden es steht.
+- Zeit: Es gilt die jüngste Meldung, gewählt aus der letzten jeder Quelle. Eine Zeit aus IRIS zählt aber nur, wenn der Zug beim Abruf schon da war, wenn für den
   Halt sonst nichts bekannt ist oder wenn sie später ist: Der Sammler fragt jeden Bahnhof nur alle paar Minuten ab, eine
   kleinere Prognose aus IRIS ist meist die ältere.
 - Die Erkennung eines anderen Laufs betrifft nur die anderen Quellen. `ankunft.echtzeit_quelle` nennt die andere Quelle,
@@ -1381,7 +1382,7 @@ jeden Wechsel nach `echtzeit_fahrt_aenderung`, und `Zeitleiste.Lage` entscheidet
 
 - Vor der Abfahrt und ohne Zeichen, dass das Fahrzeug unterwegs ist, fällt die Fahrt aus. Bei Zügen stimmt das zu 99 % mit
   IRIS überein.
-- War es schon unterwegs, gelten die Halte bis zur Meldung, der Rest fällt aus. Die S-Bahnen Berlin und Hannover nehmen jede
+- War es laut der letzten Meldung schon an einem Halt, der gilt, bleiben die Halte bis zur Meldung, der Rest fällt aus. Die S-Bahnen Berlin und Hannover nehmen jede
   Fahrt nach ihrer Ankunft so aus dem Feed; diese Fahrten bleiben gefahren.
 - Nennt IRIS danach noch Zeiten oder streicht IRIS nur einen Teil, gilt IRIS.
 - Nennt eine zusätzliche Fahrt unter anderer Kennung mindestens 60 % der Halte zur selben Minute (± 2), fährt sie an der
@@ -1403,6 +1404,14 @@ sollte. Der DELFI-Feed meldet Ausfälle aber fast nie. Gemessen am 15.12.2026, Z
 | dasselbe, S-Bahnen | 736 von 1.206 | 672 | 795 |
 | Prognose 5 min vorher auf 2 min genau, gegen den Endstand von IRIS, Züge / S-Bahnen | 74,0 / 73,1 % | 73,3 / 74,3 % | 75,5 / 75,3 % |
 | dasselbe gegen den Endstand von DELFI | 79,2 / 79,6 % | 74,4 / 76,3 % | 78,4 / 80,0 % |
+
+**Laden in Schritten.** Ein Tag, den die Auskunft jede Minute nachlädt, muss dasselbe ergeben wie einer, der am Stück lädt.
+Bis Version @@VERSION@@ war das nicht so: `iris_plan` nennt einen Halt oft erst nach den ersten Meldungen zu ihm (am 15.12.2026
+bei 23 % der Meldungen), und diese gingen beim Nachladen verloren. Nachgespielt in Schritten von 30 Minuten standen so am
+15.12. rund 2.800 ausgefallene Halte von 650 Zügen als angefahren da. Jetzt lädt jede Abfrage auch, was durch neue Zeilen in
+der jeweils anderen Tabelle dazukommt, und der Tag gleicht in 99 Schritten dem am Stück Halt für Halt. `TestEigenschaften…`
+prüft das und die Regeln oben an zufälligen Fahrten; mehr Fälle mit
+`go test ./internal/rekonstruktion -run Eigenschaften -eigenschaften 2000000`.
 
 (Prognosen: jede zweite Fahrt.) Dazu bekommen rund 2.000 Fahrten am Tag Echtzeit, die vorher keine hatten. Kosten: 15 MB
 Arbeitsspeicher je Tag und 14 MB für das Verzeichnis der Fahrten je offenem Tag; die Abfrage beim Nachladen braucht 0,08 s

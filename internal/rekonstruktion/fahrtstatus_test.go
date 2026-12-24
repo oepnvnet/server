@@ -3,6 +3,7 @@ package rekonstruktion
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"testing"
@@ -27,6 +28,7 @@ func TestFahrtFaelltAus(t *testing.T) {
 	}{
 		{"ohne eine Angabe zu Halten", nil, []wechsel{{7, 0, 3}}, "- - - ausgefallen=true"},
 		{"nach einer Prognose", []irisMeldung{{delfi, 7, 0, 1, 5, false}}, []wechsel{{7, 30, 3}}, "- - - ausgefallen=true"},
+		{"hinter einem Halt, an dem der Zug war und den IRIS nicht führt", []irisMeldung{{delfi, 8, 12, 1, 0, false}, {"iris", 8, 15, 2, 0, true}}, []wechsel{{8, 20, 3}}, "+0 +0 - ausgefallen=false"},
 		{"zurückgenommen", []irisMeldung{{delfi, 7, 0, 1, 5, false}}, []wechsel{{7, 30, 3}, {7, 40, 0}}, "+0 +5 +5 ausgefallen=false"},
 		{"nach der Ankunft aus dem Feed genommen", []irisMeldung{{delfi, 8, 12, 1, 1, false}, {delfi, 8, 25, 2, 1, false}}, []wechsel{{8, 35, 3}}, "+0 +1 +1 ausgefallen=false"},
 		{"unterwegs liegen geblieben", []irisMeldung{{delfi, 8, 12, 1, 1, false}}, []wechsel{{8, 20, 3}}, "+0 +1 - ausgefallen=false"},
@@ -117,8 +119,16 @@ func TestLadeFahrtStatusEcht(t *testing.T) {
 		v := int32(120)
 		halte = append(halte, []any{q, um(7, 5), um(7, 5), tag, "neu", "", uint32(i - a), p.Halte[p.HaltIdx[i]].ID, (*time.Time)(nil), (*int32)(nil), &soll, &v, uint8(0), uint8(1)})
 	}
-	schreibe("echtzeit_aenderung", halte...)
+	schreibe("echtzeit_aenderung", halte[0])
 	schreibe("echtzeit_fahrt_aenderung", status(7, 5, "neu", 1))
+	lade(stufe) // die zusätzliche Fahrt nennt erst einen Halt, die übrigen kommen ohne neuen Status (Befund 19)
+	if s := lageText(stufe, p, 0); s != "- - - ausgefallen=true" {
+		t.Fatalf("mit einem Halt des Ersatzes: %s", s)
+	}
+	for _, h := range halte[1:] {
+		h[1], h[2] = um(7, 10), um(7, 10)
+	}
+	schreibe("echtzeit_aenderung", halte[1:]...)
 	var viele [][]any // so viele zusätzliche Fahrten mit so langen Kennungen nennt DELFI am Tag
 	for i := range 3000 {
 		viele = append(viele, status(7, 5, fmt.Sprintf("##VDV##COMPOSED;JI~DOO;%05d-01010-2#VGF#!ADD!#RMV#!ADD!#rcsued-server#~15.12.2026 00:00:00", i), 1))
@@ -132,7 +142,7 @@ func TestLadeFahrtStatusEcht(t *testing.T) {
 			t.Errorf("%s: %s, %s", name, a, b)
 		}
 	}
-	if x, y := stufe.jeFahrt, ganz.jeFahrt; len(x) != len(y) || len(x[0]) != len(y[0]) {
+	if x, y := stufe.jeFahrt, ganz.jeFahrt; !maps.EqualFunc(x, y, slices.Equal[[]aenderung]) {
 		t.Errorf("Zeitleisten weichen ab: %v, %v", x, y)
 	}
 }

@@ -132,10 +132,17 @@ func (z *Zeitleiste) fuegeIRIS(p *Fahrplan, quelle string, idx irisVerzeichnis, 
 		hst, fst := make([]uint8, len(hs)), make([]uint8, len(hs))
 		for i, h := range hs {
 			pos[i], t[i], an[i], ab[i] = h.pos, h.t, h.an, h.ab
-			if h.ausfall {
+			switch {
+			case h.ausfall && h.abfahrt:
+				hst[i] = irisAbAus
+			case h.ausfall:
 				hst[i] = irisAnAus
+			case h.an == 0 && h.ab == 0: // Rücknahme ohne Zeit: Sie gilt nur für ihre Seite
+				hst[i] = irisGeplant
 				if h.abfahrt {
-					hst[i] = irisAbAus
+					ab[i] = 1
+				} else {
+					an[i] = 1
 				}
 			}
 		}
@@ -150,6 +157,9 @@ var abfrageLadeIris = datenbank.Benenne("lade_iris")
 // Arbeitsspeicher einige hundert MB.
 const irisStapel = 200_000
 
+// irisPlanSpielraum: So weit vor der letzten geladenen Meldung sucht ladeIRIS noch nach neuen Halten.
+const irisPlanSpielraum = 10 * time.Minute
+
 // ladeIRIS lädt neue Meldungen aus IRIS (iris_aenderung mit Zugnummer und Soll aus iris_plan) für die Gattungen
 // eq.Kategorien (leer: alle) und ordnet sie den Fahrten des Tages zu. Der Index der Fahrten entsteht einmal je
 // Zeitleiste. Aus iris_plan liest die Abfrage nur die Züge mit neuen Meldungen: Beim Nachladen jede Minute sind das wenige.
@@ -161,19 +171,22 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 	idx := z.irisIdx
 	z.mu.Unlock()
 	ab := time.Unix(int64(z.Stand(eq.Name)), 0).UTC()
+	// Der Fahrplan eines Halts kommt oft erst nach den ersten Meldungen zu ihm. Diese zählen, sobald er da ist; er kann etwas
+	// später sichtbar werden als die Meldungen desselben Abrufs.
+	planAb := ab.Add(-irisPlanSpielraum)
 	tag := z.Datum.Zeit()
 	// betriebstag in IRIS ist der Kalendertag des Halts; ein Betriebstag reicht über Mitternacht hinaus
 	rows, err := q.CH.Zeilen(ctx, abfrageLadeIris, `SELECT p.zugnummer, toInt64(toUnixTimestamp(if(c.art = 'dp', p.soll_ab, p.soll_an))), ifNull(toInt64(toUnixTimestamp(c.ist_zeit)), toInt64(0)),
 		toUInt32(toUnixTimestamp(c.abgerufen)), c.art = 'dp', c.status = 'c'
 		FROM iris_aenderung AS c
-		INNER JOIN (SELECT eva, iris_id, argMax(zugnummer, abgerufen) AS zugnummer, argMax(soll_an, abgerufen) AS soll_an, argMax(soll_ab, abgerufen) AS soll_ab
+		INNER JOIN (SELECT eva, iris_id, argMax(zugnummer, abgerufen) AS zugnummer, argMax(soll_an, abgerufen) AS soll_an, argMax(soll_ab, abgerufen) AS soll_ab, min(abgerufen) AS geplant
 			FROM iris_plan WHERE betriebstag BETWEEN @von AND @bis AND (empty(@kategorien) OR kategorie IN (@kategorien))
-				AND (eva, iris_id) IN (SELECT eva, iris_id FROM iris_aenderung WHERE betriebstag BETWEEN @von AND @bis AND abgerufen >= @ab AND art IN ('ar', 'dp'))
+				AND (abgerufen >= @planab OR (eva, iris_id) IN (SELECT eva, iris_id FROM iris_aenderung WHERE betriebstag BETWEEN @von AND @bis AND abgerufen >= @ab AND art IN ('ar', 'dp')))
 			GROUP BY eva, iris_id) AS p
 			ON p.eva = c.eva AND p.iris_id = c.iris_id
-		WHERE c.betriebstag BETWEEN @von AND @bis AND c.abgerufen >= @ab AND c.art IN ('ar', 'dp')
+		WHERE c.betriebstag BETWEEN @von AND @bis AND (c.abgerufen >= @ab OR p.geplant >= @planab) AND c.art IN ('ar', 'dp')
 			AND if(c.art = 'dp', p.soll_ab, p.soll_an) IS NOT NULL AND (c.ist_zeit IS NOT NULL OR c.status IN ('c', 'p'))`,
-		clickhouse.Named("von", tag), clickhouse.Named("bis", tag.AddDate(0, 0, 1)), clickhouse.Named("kategorien", append([]string{}, eq.Kategorien...)), clickhouse.Named("ab", ab))
+		clickhouse.Named("von", tag), clickhouse.Named("bis", tag.AddDate(0, 0, 1)), clickhouse.Named("kategorien", append([]string{}, eq.Kategorien...)), clickhouse.Named("ab", ab), clickhouse.Named("planab", planAb))
 	if err != nil {
 		return fmt.Errorf("Echtzeit aus IRIS für den %s lässt sich nicht laden: %w", z.Datum, err)
 	}
@@ -200,7 +213,7 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 		return fmt.Errorf("Echtzeit aus IRIS für den %s: %w", z.Datum, err)
 	}
 	ordneZu()
-	if err := q.ladeIRISGeplant(ctx, z, eq, idx, ab); err != nil {
+	if err := q.ladeIRISGeplant(ctx, z, eq, idx, ab, planAb); err != nil {
 		return err
 	}
 	z.MerkeStand(eq.Name, hoechste)
@@ -212,28 +225,28 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 	return nil
 }
 
-// irisGeplantZeile ist ein Halt eines Zugs mit Ausfällen, an dem IRIS mindestens eine Seite nicht streicht.
+// irisGeplantZeile ist ein Halt eines Zugs mit Ausfällen, wie ihn iris_plan nennt.
 type irisGeplantZeile struct {
-	zug            string
-	an, ab         int64 // Soll (Unix-Sekunden), 0: ohne
-	anGilt, abGilt bool
+	zug    string
+	an, ab int64 // Soll (Unix-Sekunden), 0: ohne
 }
 
 var abfrageLadeIrisGeplant = datenbank.Benenne("lade_iris_geplant")
 
-// ladeIRISGeplant lädt zu Zügen, für die seit ab ein Ausfall kam, die Halte, die IRIS weiter führt. iris_aenderung nennt nur
-// Änderungen; ohne diese Halte bliebe offen, ob ein Zug sie bedient oder ob IRIS sie nicht kennt (ausfaelleAusIRIS). Die Züge
-// eines Laufs teilen die iris_id bis auf die Nummer des Halts am Ende.
-func (q CHQuelle) ladeIRISGeplant(ctx context.Context, z *Zeitleiste, eq Echtzeitquelle, idx irisVerzeichnis, ab time.Time) error {
+// ladeIRISGeplant lädt zu Zügen mit Ausfällen alle Halte, die IRIS führt, wenn seit ab ein Ausfall oder seit planAb ein Halt
+// dazukam. iris_aenderung nennt nur Änderungen; ohne diese Halte bliebe offen, ob ein Zug sie bedient oder ob IRIS sie nicht
+// kennt (ausfaelleAusIRIS). Die Züge eines Laufs teilen die iris_id bis auf die Nummer des Halts am Ende.
+func (q CHQuelle) ladeIRISGeplant(ctx context.Context, z *Zeitleiste, eq Echtzeitquelle, idx irisVerzeichnis, ab, planAb time.Time) error {
 	tag := z.Datum.Zeit()
-	rows, err := q.CH.Zeilen(ctx, abfrageLadeIrisGeplant, `WITH aus AS (SELECT eva, iris_id, art, abgerufen FROM iris_aenderung WHERE betriebstag BETWEEN @von AND @bis AND status = 'c' AND art IN ('ar', 'dp'))
-		SELECT nummer, ifNull(toInt64(toUnixTimestamp(an)), toInt64(0)), ifNull(toInt64(toUnixTimestamp(ab)), toInt64(0)),
-			(eva, iris_id, 'ar') NOT IN (SELECT eva, iris_id, toString(art) FROM aus), (eva, iris_id, 'dp') NOT IN (SELECT eva, iris_id, toString(art) FROM aus)
-		FROM (SELECT eva, iris_id, argMax(zugnummer, abgerufen) AS nummer, argMax(soll_an, abgerufen) AS an, argMax(soll_ab, abgerufen) AS ab
-			FROM iris_plan WHERE betriebstag BETWEEN @von AND @bis
-				AND replaceRegexpOne(iris_id, '-[0-9]+$', '') IN (SELECT replaceRegexpOne(iris_id, '-[0-9]+$', '') FROM aus WHERE abgerufen >= @ab)
-			GROUP BY eva, iris_id)`,
-		clickhouse.Named("von", tag), clickhouse.Named("bis", tag.AddDate(0, 0, 1)), clickhouse.Named("ab", ab))
+	rows, err := q.CH.Zeilen(ctx, abfrageLadeIrisGeplant, `WITH aus AS (SELECT replaceRegexpOne(iris_id, '-[0-9]+$', '') AS lauf, max(abgerufen) AS letzter FROM iris_aenderung
+			WHERE betriebstag BETWEEN @von AND @bis AND status = 'c' AND art IN ('ar', 'dp') GROUP BY lauf)
+		SELECT nummer, ifNull(toInt64(toUnixTimestamp(an)), toInt64(0)), ifNull(toInt64(toUnixTimestamp(ab)), toInt64(0))
+		FROM (SELECT replaceRegexpOne(iris_id, '-[0-9]+$', '') AS lauf, argMax(zugnummer, abgerufen) AS nummer, argMax(soll_an, abgerufen) AS an,
+				argMax(soll_ab, abgerufen) AS ab, max(abgerufen) AS geholt
+			FROM iris_plan WHERE betriebstag BETWEEN @von AND @bis AND replaceRegexpOne(iris_id, '-[0-9]+$', '') IN (SELECT lauf FROM aus)
+			GROUP BY eva, iris_id)
+		WHERE geholt >= @planab OR lauf IN (SELECT lauf FROM aus WHERE letzter >= @ab)`,
+		clickhouse.Named("von", tag), clickhouse.Named("bis", tag.AddDate(0, 0, 1)), clickhouse.Named("ab", ab), clickhouse.Named("planab", planAb))
 	if err != nil {
 		return fmt.Errorf("Halte der Züge mit Ausfällen für den %s lassen sich nicht aus IRIS laden: %w", z.Datum, err)
 	}
@@ -241,11 +254,10 @@ func (q CHQuelle) ladeIRISGeplant(ctx context.Context, z *Zeitleiste, eq Echtzei
 	var zeilen []irisGeplantZeile
 	for rows.Next() {
 		var x irisGeplantZeile
-		var anGilt, abGilt uint8
-		if err := rows.Scan(&x.zug, &x.an, &x.ab, &anGilt, &abGilt); err != nil {
+		if err := rows.Scan(&x.zug, &x.an, &x.ab); err != nil {
 			return fmt.Errorf("Halte der Züge mit Ausfällen für den %s sind nicht lesbar: %w", z.Datum, err)
 		}
-		x.zug, x.anGilt, x.abGilt = ZugNummer(x.zug), anGilt == 1 && x.an != 0, abGilt == 1 && x.ab != 0
+		x.zug = ZugNummer(x.zug)
 		zeilen = append(zeilen, x)
 	}
 	if err := rows.Err(); err != nil {
@@ -255,20 +267,14 @@ func (q CHQuelle) ladeIRISGeplant(ctx context.Context, z *Zeitleiste, eq Echtzei
 	return nil
 }
 
-// fuegeIRISGeplant merkt die Halte, die IRIS weiter führt. Sie stehen vor allen Meldungen des Tages: Jede spätere geht vor.
+// fuegeIRISGeplant merkt die Halte, die IRIS führt. Sie stehen vor allen Meldungen des Tages: Jede geht ihnen vor, auch ein
+// Ausfall, der schon bekannt ist.
 func (z *Zeitleiste) fuegeIRISGeplant(quelle string, idx irisVerzeichnis, zeilen []irisGeplantZeile) {
 	je := map[int32][]aenderung{}
 	for _, x := range zeilen {
-		for _, seite := range []struct {
-			soll   int64
-			an, ab int16
-			gilt   bool
-		}{{x.an, 1, keinWert, x.anGilt}, {x.ab, keinWert, 1, x.abGilt}} {
-			if !seite.gilt {
-				continue
-			}
-			if ziel, ok := idx.finde(x.zug, seite.soll/60); ok && ziel.f >= 0 && ziel.pos <= maxPos {
-				je[ziel.f] = append(je[ziel.f], aenderung{ps: uint16(ziel.pos) | irisGeplant<<12 | irisPs, an: seite.an, ab: seite.ab})
+		for i, soll := range [2]int64{x.an, x.ab} {
+			if ziel, ok := idx.finde(x.zug, soll/60); soll != 0 && ok && ziel.f >= 0 && ziel.pos <= maxPos {
+				je[ziel.f] = append(je[ziel.f], aenderung{ps: uint16(ziel.pos) | irisGeplant<<12 | irisPs, an: seiteGilt(i == 0), ab: seiteGilt(i == 1)})
 			}
 		}
 	}
@@ -276,9 +282,7 @@ func (z *Zeitleiste) fuegeIRISGeplant(quelle string, idx irisVerzeichnis, zeilen
 	defer z.mu.Unlock()
 	z.oeffne()
 	for f, neu := range je {
-		if slices.ContainsFunc(z.jeFahrt[f], func(x aenderung) bool { return x.ausIRIS() && x.faelltAus() }) {
-			z.nimm(quelle, f, neu, true)
-		}
+		z.nimm(quelle, f, neu, true)
 	}
 }
 
