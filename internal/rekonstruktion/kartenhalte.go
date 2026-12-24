@@ -175,7 +175,7 @@ const ausfallVoraus = 3600
 func (z ausfallZaehler) zaehle(p *Fahrplan, fahrt int32, basis int64, l *Lage, stand int64) {
 	s, e := p.Positionen(fahrt)
 	for i := range e - s - 1 { // am letzten Halt fährt nichts ab
-		if ab := basis + int64(p.Ab[s+i]); ab >= stand && ab <= stand+ausfallVoraus && (l.Ausgefallen || !l.Bedient[i]) {
+		if ab := basis + int64(p.Ab[s+i]); ab >= stand && ab <= stand+ausfallVoraus && (l.Ausgefallen || l.AbAus[i] || !l.Bedient[i]) {
 			z[ort(p, p.HaltIdx[s+i])]++
 		}
 	}

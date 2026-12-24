@@ -69,7 +69,7 @@ func Neuaufbau(ctx context.Context, e einstellungen.Einstellungen, l Loescher, q
 			// Inhalte, auf die keine Version mehr verweist; der Neuaufbau schreibt fehlende wieder
 			schritt{"gtfs_fahrtinhalt", "quelle = ? AND inhalt NOT IN (SELECT inhalt FROM gtfs_fahrt WHERE quelle = ?)", []any{quelle, quelle}})
 	case "gtfs-rt":
-		for _, t := range []string{"echtzeit_aenderung", "echtzeit_fahrt"} {
+		for _, t := range []string{"echtzeit_aenderung", "echtzeit_fahrt", "echtzeit_fahrt_aenderung"} {
 			schritte = append(schritte, mitQuelle(t, "start_datum"))
 		}
 		schritte = append(schritte, mitQuelle("meldung", "abgerufen"))

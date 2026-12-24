@@ -48,7 +48,8 @@ func (q CHQuelle) ladeNachfolger(ctx context.Context, p *Fahrplan, z *Zeitleiste
 	}
 	// Beide Abfragen rechnen mit Hashes statt mit trip_ids und überlassen das Zuordnen Go: in einer einzigen brauchte
 	// ClickHouse am 24.12.2026 über 1,4 GB, so je rund 80 MB.
-	const mitEchtzeit = `cityHash64(trip_id) IN (SELECT cityHash64(trip_id) FROM echtzeit_aenderung WHERE quelle = @quelle AND start_datum = @tag)`
+	const mitEchtzeit = `cityHash64(trip_id) IN (SELECT cityHash64(trip_id) FROM echtzeit_aenderung WHERE quelle = @quelle AND start_datum = @tag
+		UNION ALL SELECT cityHash64(trip_id) FROM echtzeit_fahrt_aenderung WHERE quelle = @quelle AND start_datum = @tag)`
 	par := []any{clickhouse.Named("plan", p.Quelle), clickhouse.Named("damals", damals), clickhouse.Named("heute", p.Version),
 		clickhouse.Named("quelle", quelle), clickhouse.Named("tag", z.Datum.Zeit())}
 	fehler := func(err error) error {

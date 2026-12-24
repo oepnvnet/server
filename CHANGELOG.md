@@ -5,6 +5,12 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Ausfälle, die der DELFI-Feed nur für die ganze Fahrt nennt, erscheinen jetzt: rund 5.000 Fahrten am Tag, vor allem Straßenbahnen
+  und Busse, standen bisher als planmäßig da. Fahrten, die der Feed erst nach ihrer Ankunft herausnimmt oder unter neuer
+  Kennung wieder einstellt, bleiben gefahren. Neue Tabelle `echtzeit_fahrt_aenderung`; ältere Tage
+  füllt der Neuaufbau. (`auskunft.tag_dateien_stand` 7, `auskunft.reise_zeiten_stand` 9)
+- Der Vorlauf einer Störung zählt nur Meldungen, die auch gelten, nicht die eines anderen Laufs.
+
 ## 0.15.6 (24.12.2026)
 
 - Karte: Halte in Kacheln (`/karte/halte`), die ganze Linie mit allem, was auf ihr fährt (`/karte/linie`), ausgefallene

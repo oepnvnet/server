@@ -34,7 +34,7 @@ func TestKompakteAenderung(t *testing.T) {
 		if l.An[1] != soll(1)+300 {
 			t.Fatalf("Raster %d: Ist An %d", raster, l.An[1]-soll(1))
 		}
-		if tt, ok := z.ErsteAbweichung(0, 1, 60); !ok || tt > t1 || t1-tt >= uint32(raster) {
+		if tt, ok := l.ErsteAbweichung(1, 60); !ok || tt > t1 || t1-tt >= uint32(raster) {
 			t.Fatalf("Raster %d: erste Abweichung %d, erwartet höchstens %d s vor %d", raster, tt, raster, t1)
 		}
 		if zeilen, unpassend := z.Umfang(); zeilen != 2 || unpassend != 1 {
@@ -122,8 +122,8 @@ func TestFlacherTagGleicheLage(t *testing.T) {
 		}
 	}
 	for pos := range int(e - a) {
-		x1, ok1 := vorher.ErsteAbweichung(0, pos, 60)
-		x2, ok2 := nachher.ErsteAbweichung(0, pos, 60)
+		x1, ok1 := l1.ErsteAbweichung(pos, 60)
+		x2, ok2 := l2.ErsteAbweichung(pos, 60)
 		y1, ok3 := vorher.BekanntAb(0, pos, t0+90, t0+600)
 		y2, ok4 := nachher.BekanntAb(0, pos, t0+90, t0+600)
 		if x1 != x2 || ok1 != ok2 || y1 != y2 || ok3 != ok4 {

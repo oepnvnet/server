@@ -173,6 +173,14 @@ func (p *GTFSRT) Verarbeite(k Kontext, aus Ausgabe) error {
 					return err
 				}
 			}
+			// Ein eigener Schlüssel hält den Status fest, sobald eine Fahrt einmal nicht planmäßig war: So kommt jeder Wechsel
+			// in echtzeit_fahrt_aenderung, auch der zurück, und die vielen immer planmäßigen Fahrten nicht.
+			wschl := schluessel(k.Quelle, tripID, "wechsel")
+			if _, kennt := p.fahrten[start][wschl]; (kennt || fahrtStatus != 0) && neu(p.fahrten, start, wschl, uint64(fahrtStatus)) {
+				if err := aus.Fuege("echtzeit_fahrt_aenderung", k.Quelle, d.Zeit, startDatum, tripID, fahrtStatus); err != nil {
+					return err
+				}
+			}
 			for _, s := range tu.StopTimeUpdate {
 				anZeit, anVer := unixZeit(s.Arrival), verspaetung(s.Arrival)
 				abZeit, abVer := unixZeit(s.Departure), verspaetung(s.Departure)

@@ -40,6 +40,14 @@ const (
 	irisGeplant = 3 // IRIS führt den Halt eines Zugs mit Ausfällen ohne Ausfall; an und ab sind 1 für die Seite, die gilt
 )
 
+// Halt-Status 3 einer anderen Quelle: Die Angabe gilt der ganzen Fahrt, nicht dem Halt (fuegeFahrtStatus). Mit ausgefallenPs
+// fällt sie aus, ohne fährt sie wieder; an == ersatzFaehrt: Unter anderer Kennung fährt eine zusätzliche Fahrt an ihrer Stelle.
+const (
+	ganzeFahrt      = 3
+	ersatzFaehrt    = 1
+	ersatzFaelltAus = 2
+)
+
 func (x aenderung) pos() uint16       { return x.ps & posMaske }
 func (x aenderung) haltStatus() uint8 { return uint8(x.ps>>12) & 3 }
 func (x aenderung) ausIRIS() bool     { return x.ps&irisPs != 0 }
@@ -47,7 +55,7 @@ func (x aenderung) ausgefallen() bool { return x.ps&ausgefallenPs != 0 }
 
 // faelltAus meldet, ob die Angabe den Halt oder eine seiner Seiten streicht.
 func (x aenderung) faelltAus() bool {
-	return x.haltStatus() == 1 || x.ausIRIS() && x.haltStatus() == irisAbAus
+	return x.haltStatus() == irisAnAus || x.ausIRIS() && x.haltStatus() == irisAbAus
 }
 
 // Grenzen der Erkennung eines anderen Laufs (Lage): Ein Halt gilt als passiert, wenn seine gemeldete Zeit mindestens
@@ -236,9 +244,12 @@ type Zeitleiste struct {
 	verdraengt map[string]int // je Quelle: Änderungen, die einer Quelle mit höherem Rang weichen
 	ohneHaltJe map[string]int // je Quelle: Änderungen ohne passende Position
 	fremd      map[string]*fremdStand
-	irisIdx    irisVerzeichnis // Fahrten des Tages nach Zugnummer und Soll-Minute (ladeIRIS)
-	irisPlan   *Fahrplan       // Fahrplan, zu dem irisIdx gehört
-	irisJe     irisErgebnis    // zugeordnete Meldungen aus IRIS
+	irisIdx    irisVerzeichnis        // Fahrten des Tages nach Zugnummer und Soll-Minute (ladeIRIS)
+	zusatz     map[string]zusatzfahrt // zusätzliche Fahrten der direkten Quelle nach trip_id (ladeFahrtStatus)
+	fahrtStand map[string]uint32      // je direkter Quelle: höchste geladene Abrufzeit aus echtzeit_fahrt_aenderung
+	faelltAus  map[int32]bool         // Fahrten, die einmal als ganz ausgefallen gemeldet waren
+	irisPlan   *Fahrplan              // Fahrplan, zu dem irisIdx gehört
+	irisJe     irisErgebnis           // zugeordnete Meldungen aus IRIS
 
 	nachfolger        map[uint64]int32 // alte trip_id (Hash) → Fahrt im geladenen Fahrplan (ladeNachfolger)
 	nachfolgerGeladen bool
@@ -281,14 +292,19 @@ func (z *Zeitleiste) traeger(f int32) int32 {
 	}
 	bester, rang := f, math.MaxInt
 	for _, g := range append([]int32{f}, d...) {
-		if q := z.quelleDirekt(g); q != "" && z.rangVon(q) < rang && slices.ContainsFunc(z.direkt(g), nichtIRIS) {
+		if q := z.quelleDirekt(g); q != "" && z.rangVon(q) < rang && slices.ContainsFunc(z.direkt(g), zuHalten) {
 			bester, rang = g, z.rangVon(q)
 		}
 	}
 	return bester
 }
 
-func nichtIRIS(x aenderung) bool { return !x.ausIRIS() }
+// zurFahrt meldet eine Angabe zur ganzen Fahrt.
+func (x aenderung) zurFahrt() bool { return !x.ausIRIS() && x.haltStatus() == ganzeFahrt }
+
+// zuHalten meldet eine Angabe zu einem Halt aus einer anderen Quelle als IRIS. Nur für sie gilt der Rang der Quellen; IRIS und
+// der Status der ganzen Fahrt stehen immer daneben.
+func zuHalten(x aenderung) bool { return !x.ausIRIS() && x.haltStatus() != ganzeFahrt }
 
 // quelleDirekt liefert die Quelle der Echtzeit unter genau dieser Fahrt (Aufruf mit gehaltenem z.mu).
 func (z *Zeitleiste) quelleDirekt(f int32) string {
@@ -310,12 +326,13 @@ func (z *Zeitleiste) aenderungen(f int32) []aenderung {
 	}
 	t := z.traeger(f)
 	alle := slices.Clone(z.direkt(t))
+	halte := slices.ContainsFunc(alle, zuHalten)
 	for _, g := range append([]int32{f}, d...) {
 		if g == t {
 			continue
 		}
 		for _, x := range z.direkt(g) {
-			if x.ausIRIS() {
+			if x.ausIRIS() || !halte && x.zurFahrt() {
 				alle = append(alle, x)
 			}
 		}
@@ -539,24 +556,25 @@ func (z *Zeitleiste) fuege(p *Fahrplan, quelle string, f int32, pos []int32, t [
 
 // nimm übernimmt fertige Änderungen einer Quelle (Aufruf mit gehaltenem z.mu); ohne eine bleibt alles, wie es ist, auch die
 // Echtzeit einer Quelle mit niedrigerem Rang.
-func (z *Zeitleiste) nimm(quelle string, f int32, neu []aenderung, iris bool) {
+// daneben: Die Angaben ersetzen keine andere Quelle und weichen keiner (IRIS, Status der ganzen Fahrt).
+func (z *Zeitleiste) nimm(quelle string, f int32, neu []aenderung, daneben bool) {
 	if len(neu) == 0 {
 		return
 	}
 	bisher, ok := z.quelleVon[f]
 	alt := z.jeFahrt[f]
-	nurIRIS := ok && !slices.ContainsFunc(alt, nichtIRIS)
-	if ok && bisher != quelle && !iris && !nurIRIS {
+	ohneHalte := ok && !slices.ContainsFunc(alt, zuHalten)
+	if ok && bisher != quelle && !daneben && !ohneHalte {
 		if z.rangVon(quelle) > z.rangVon(bisher) {
 			z.verdraengt[quelle] += len(neu)
 			return
 		}
 		n := len(alt)
-		alt = slices.DeleteFunc(alt, nichtIRIS)
+		alt = slices.DeleteFunc(alt, zuHalten)
 		z.verdraengt[bisher] += n - len(alt)
 		z.zeilen -= n - len(alt)
 	}
-	if !ok || !iris { // die Fahrt nennt die andere Quelle, wenn beide etwas wissen
+	if !ok || !daneben { // die Fahrt nennt die andere Quelle, wenn beide etwas wissen
 		z.quelleVon[f] = quelle
 	}
 	vorher := len(alt)
@@ -572,28 +590,6 @@ func (z *Zeitleiste) MerkeStand(quelle string, t uint32) {
 	z.mu.Lock()
 	z.stand[quelle] = max(z.stand[quelle], t)
 	z.mu.Unlock()
-}
-
-// ErsteAbweichung liefert die Abrufzeit der ersten Meldung, nach der die Fahrt an Position pos um mindestens
-// schwelle Sekunden abweicht, der Halt ausgelassen wird oder die Fahrt ausfällt (Vorlauf einer Störung).
-func (z *Zeitleiste) ErsteAbweichung(f int32, pos int, schwelle int16) (uint32, bool) {
-	if z == nil {
-		return 0, false
-	}
-	z.mu.RLock()
-	defer z.mu.RUnlock()
-	for _, x := range z.aenderungen(f) {
-		if x.ausgefallen() {
-			return z.zeit(x.t), true
-		}
-		if int(x.pos()) != pos {
-			continue
-		}
-		if x.faelltAus() || x.haltStatus() != irisGeplant && x.an != keinWert && (x.an >= schwelle || x.an <= -schwelle) {
-			return z.zeit(x.t), true
-		}
-	}
-	return 0, false
 }
 
 // HatEchtzeit meldet, ob es zu einer Fahrt überhaupt Echtzeit gibt.
@@ -619,6 +615,8 @@ type Lage struct {
 	an, ab []int16
 	st     []uint8
 	irisAb []int16     // je Halt die letzte Abfahrt aus IRIS
+	gilt   []aenderung // die Angaben, die zählen, in ihrer Reihenfolge (ErsteAbweichung)
+	z      *Zeitleiste // nil: ohne Echtzeit
 	iris   [][2]uint8  // je Halt die letzte Angabe aus IRIS zu Ankunft und Abfahrt: 0 keine, 1 gilt, 2 entfällt
 	delfi  []aenderung // die Angaben eines Abrufs ohne die aus IRIS
 	vorbei vorbei
@@ -655,7 +653,7 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 		l.an[i], l.ab[i], l.st[i], l.iris[i] = keinWert, keinWert, 0, [2]uint8{}
 		l.AnAus[i], l.AbAus[i], l.irisAb[i] = false, false, keinWert
 	}
-	l.Ausgefallen, l.Echtzeit = false, false
+	l.Ausgefallen, l.Echtzeit, l.gilt, l.z = false, false, l.gilt[:0], z
 	if z != nil && bis > Soll {
 		z.mu.RLock()
 		grenze := z.bisSchritt(bis)
@@ -665,6 +663,7 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 		weg := false   // der laufende Abruf gehört zu einem anderen Lauf
 		ende := false  // ab hier gehört alles außer IRIS zu einem späteren Lauf
 		irisAus := false
+		fahrt := fahrtStatus{gesehen: -1}
 		for i, x := range alle {
 			if x.t > grenze {
 				break
@@ -672,7 +671,7 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 			if i >= abrufEnde && !fremdeLaeufeErlaubt && !ende {
 				abruf := l.delfi[:0]
 				for abrufEnde = i; abrufEnde < len(alle) && alle[abrufEnde].t == x.t; abrufEnde++ {
-					if y := alle[abrufEnde]; !y.ausIRIS() { // IRIS ordnet über die Soll-Minute zu: nie ein anderer Lauf
+					if y := alle[abrufEnde]; zuHalten(y) { // IRIS ordnet über die Soll-Minute zu: nie ein anderer Lauf
 						abruf = append(abruf, y)
 					}
 				}
@@ -684,20 +683,37 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 				}
 			}
 			k := int(x.pos())
-			if x.ausIRIS() {
-				if k < n {
-					irisAus = z.nimmIRIS(p, x, a, basis, l) || irisAus
+			switch {
+			case x.zurFahrt():
+				if x.an == ersatzFaehrt {
+					fahrt.ersatz = true
+				} else if x.an == ersatzFaelltAus {
+					fahrt.ersatz = false
+				} else {
+					fahrt.setze(x)
+					l.gilt = append(l.gilt, x)
 				}
 				continue
-			}
-			if weg || ende {
+			case k >= n:
+				continue
+			case x.ausIRIS():
+				aus, gilt := z.nimmIRIS(p, x, a, basis, l)
+				irisAus = irisAus || aus
+				if gilt {
+					l.gilt = append(l.gilt, x)
+				}
+				if !aus && x.haltStatus() != irisGeplant {
+					fahrt.irisFaehrt = x.t
+				}
+				fahrt.sieh(x, basis, p.An[a+int32(k)], p.Ab[a+int32(k)], z)
+				continue
+			case weg || ende:
 				continue
 			}
 			l.Echtzeit = true
-			l.Ausgefallen = x.ausgefallen()
-			if k >= n {
-				continue
-			}
+			l.gilt = append(l.gilt, x)
+			fahrt.setze(x)
+			fahrt.sieh(x, basis, p.An[a+int32(k)], p.Ab[a+int32(k)], z)
 			if x.an != keinWert {
 				l.an[k] = x.an
 			}
@@ -712,6 +728,9 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 		}
 		if irisAus {
 			ausfaelleAusIRIS(l.iris, l.AnAus, l.AbAus)
+		}
+		if fahrt.aus {
+			fahrt.setzeDurch(p, a, basis, int64(z.zeit(fahrt.seit)), irisAus, l)
 		}
 		// IRIS und gtfs.de melden eine ausgefallene Fahrt als „alle Halte ausgelassen“, ohne Status für die Fahrt
 		if n > 0 && l.Echtzeit && !l.Ausgefallen {
@@ -779,10 +798,97 @@ func (l *Lage) entfaellt(i, n int) bool {
 	return (l.AnAus[i] || i == 0) && (l.AbAus[i] || i == n-1) && (l.AnAus[i] || l.AbAus[i])
 }
 
-// nimmIRIS übernimmt eine Angabe aus IRIS in l und meldet, ob sie einen Halt oder eine Seite streicht. Ob der Halt gilt,
+// fahrtStatus sammelt beim Durchgehen der Meldungen, was über die ganze Fahrt bekannt ist.
+type fahrtStatus struct {
+	aus        bool   // zuletzt als ausgefallen gemeldet
+	seit       uint16 // Schritt, seit dem sie ausfällt
+	ersatz     bool   // eine zusätzliche Fahrt unter anderer Kennung fährt an ihrer Stelle
+	gesehen    int    // letzter Halt, an dem das Fahrzeug vor dem Ausfall schon war; -1: keiner
+	irisFaehrt uint16 // Schritt der letzten Zeit aus IRIS
+}
+
+func (s *fahrtStatus) setze(x aenderung) {
+	if x.ausgefallen() && !s.aus {
+		s.seit = x.t
+	}
+	s.aus = x.ausgefallen()
+}
+
+// sieh merkt den Halt, wenn seine gemeldete Zeit beim Abruf erreicht war und die Fahrt nicht ausfiel.
+func (s *fahrtStatus) sieh(x aenderung, basis int64, sollAn, sollAb int32, z *Zeitleiste) {
+	if x.haltStatus() != 0 || s.aus || int(x.pos()) <= s.gesehen {
+		return
+	}
+	if t, ok := x.zeitAm(basis, sollAn, sollAb); ok && t <= int64(z.zeit(x.t)) {
+		s.gesehen = int(x.pos())
+	}
+}
+
+// setzeDurch trägt den Ausfall der ganzen Fahrt ein. DELFI meldet ihn auch für Fahrten, die fuhren: Manche Unternehmen (S-Bahn
+// Berlin und Hannover) nehmen jede Fahrt an ihrem Ende so aus dem Feed. Gemessen gegen IRIS am 14. und 15.12.2026: Vor der
+// Abfahrt und ohne Zeichen, dass der Zug unterwegs ist, stimmt der Ausfall bei 99 % der Züge, danach nur bei der Hälfte.
+//
+//   - Nennt IRIS danach noch Zeiten oder streicht IRIS nur einen Teil, gilt IRIS; ebenso fährt sie, wenn unter anderer Kennung
+//     eine zusätzliche Fahrt an ihrer Stelle fährt.
+//   - War das Fahrzeug schon unterwegs, gelten die Halte, deren Zeit bis zur Meldung erreicht war; der Rest fällt aus.
+//   - Sonst fällt die ganze Fahrt aus.
+func (s *fahrtStatus) setzeDurch(p *Fahrplan, a int32, basis, seit int64, irisAus bool, l *Lage) {
+	irisFaehrt := slices.ContainsFunc(l.iris, func(x [2]uint8) bool { return x[0] == 1 || x[1] == 1 })
+	if s.ersatz || irisFaehrt && (irisAus || s.irisFaehrt > s.seit) {
+		return
+	}
+	l.Echtzeit = true
+	if s.gesehen < 0 || irisAus {
+		l.Ausgefallen = true
+		return
+	}
+	var weiter int64
+	for i := range l.an {
+		if l.an[i] != keinWert {
+			weiter = int64(l.an[i])
+		}
+		l.AnAus[i] = l.AnAus[i] || i > s.gesehen && basis+int64(p.An[a+int32(i)])+weiter > seit
+		if l.ab[i] != keinWert {
+			weiter = int64(l.ab[i])
+		}
+		l.AbAus[i] = l.AbAus[i] || i >= s.gesehen && basis+int64(p.Ab[a+int32(i)])+weiter > seit
+	}
+}
+
+// ErsteAbweichung liefert die Abrufzeit der ersten Meldung, nach der die Fahrt an Position pos um mindestens schwelle
+// Sekunden abweicht oder der Halt ausfällt (Vorlauf einer Störung). Nur Meldungen, aus denen die Lage entstand, zählen: nicht
+// die eines anderen Laufs und nicht eine Prognose aus IRIS, die der anderen Quelle weicht.
+func (l *Lage) ErsteAbweichung(pos int, schwelle int16) (uint32, bool) {
+	entfaellt := !l.Bedient[pos] || pos > 0 && l.AnAus[pos]
+	var streicht *aenderung // die erste Streichung irgendeines Halts: Halte, die IRIS nicht führt, fallen mit ihr aus
+	for i, x := range l.gilt {
+		if entfaellt && x.ausgefallen() {
+			return l.z.zeit(x.t), true
+		}
+		if streicht == nil && x.faelltAus() {
+			streicht = &l.gilt[i]
+		}
+		if int(x.pos()) != pos || x.zurFahrt() {
+			continue
+		}
+		d := x.an
+		if pos == 0 { // am ersten Halt zählt die Abfahrt
+			d = x.ab
+		}
+		if x.faelltAus() || d != keinWert && (d >= schwelle || d <= -schwelle) {
+			return l.z.zeit(x.t), true
+		}
+	}
+	if entfaellt && streicht != nil {
+		return l.z.zeit(streicht.t), true
+	}
+	return 0, false
+}
+
+// nimmIRIS übernimmt eine Angabe aus IRIS in l und meldet, ob sie einen Halt oder eine Seite streicht und ob sie zählt. Ob der Halt gilt,
 // hängt nicht daran, ob auch die Zeit zählt (irisGilt): Nimmt IRIS einen Ausfall mit einer kleineren Prognose zurück, fährt
 // der Zug wieder, mit der Verspätung der anderen Quelle.
-func (z *Zeitleiste) nimmIRIS(p *Fahrplan, x aenderung, a int32, basis int64, l *Lage) (aus bool) {
+func (z *Zeitleiste) nimmIRIS(p *Fahrplan, x aenderung, a int32, basis int64, l *Lage) (aus, gilt bool) {
 	k := int(x.pos())
 	seiten := &l.iris[k]
 	switch x.haltStatus() {
@@ -793,16 +899,16 @@ func (z *Zeitleiste) nimmIRIS(p *Fahrplan, x aenderung, a int32, basis int64, l 
 		if x.ab == 1 {
 			seiten[1] = 1
 		}
-		return false
+		return false, false
 	case irisAnAus:
 		if seiten[0] != 2 && l.irisAb[k] != keinWert { // der Zug beginnt hier: Prognosen für die Fahrt davor sind hinfällig
 			l.an[k], l.ab[k] = keinWert, l.irisAb[k]
 		}
 		l.Echtzeit, seiten[0] = true, 2
-		return true
+		return true, true
 	case irisAbAus:
 		l.Echtzeit, seiten[1] = true, 2
-		return true
+		return true, true
 	}
 	l.Echtzeit = true
 	if x.an != keinWert || x.ab == keinWert {
@@ -817,7 +923,7 @@ func (z *Zeitleiste) nimmIRIS(p *Fahrplan, x aenderung, a int32, basis int64, l 
 	if x.ab != keinWert {
 		l.irisAb[k] = x.ab
 	}
-	if z.irisGilt(p, x, a, basis, l) {
+	if gilt = z.irisGilt(p, x, a, basis, l); gilt {
 		l.st[k] = 0
 		if x.an != keinWert {
 			l.an[k] = x.an
@@ -826,7 +932,7 @@ func (z *Zeitleiste) nimmIRIS(p *Fahrplan, x aenderung, a int32, basis int64, l 
 			l.ab[k] = x.ab
 		}
 	}
-	return false
+	return false, gilt
 }
 
 // irisGilt entscheidet, ob eine Zeit aus IRIS neben den Angaben der anderen Quellen zählt: wenn der Zug schon da war (die
@@ -963,7 +1069,7 @@ func (z *Zeitleiste) Abschliessen() {
 		return
 	}
 	z.zuordnungFest, z.fremd = fest, map[string]*fremdStand{}
-	z.irisIdx, z.irisPlan, z.nachfolger = nil, nil, nil
+	z.irisIdx, z.irisPlan, z.nachfolger, z.zusatz, z.faelltAus = nil, nil, nil, nil, nil
 	z.abgeschlossen = true
 	fl := &flacherTag{fahrten: make([]int32, 0, len(z.jeFahrt))}
 	for f := range z.jeFahrt {

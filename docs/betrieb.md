@@ -661,7 +661,7 @@ Weiteres auf der VM:
 | Format | Tabellen |
 |---|---|
 | `gtfs` | `gtfs_version`, `gtfs_betreiber`, `gtfs_linie`, `gtfs_haltestelle`, `gtfs_fahrt` (mit Verweis `inhalt`), `gtfs_fahrtinhalt` (Halte je Inhalt, über Versionen geteilt), `gtfs_kalender`, `gtfs_kalender_ausnahme` |
-| `gtfs-rt` | `echtzeit_aenderung` (Endstand je Halt: `argMax` nach `abgerufen`), `echtzeit_fahrt`, `meldung` |
+| `gtfs-rt` | `echtzeit_aenderung` (Endstand je Halt: `argMax` nach `abgerufen`), `echtzeit_fahrt` (letzter Stand je Fahrt), `echtzeit_fahrt_aenderung` (jeder Wechsel zwischen planmäßig, zusätzlich und ausgefallen), `meldung` |
 | `iris` | `iris_plan`, `iris_aenderung` (Endstand je Halt: `argMax` nach `abgerufen`), `iris_meldung` |
 | `gbfs` | `gbfs_fahrzeug`, `gbfs_station_status`, `gbfs_station`; übrige Feeds in `dokument` |
 | `autobahn` | `autobahn_ereignis`; Liste der Autobahnen in `dokument` |
@@ -1376,6 +1376,24 @@ ungenutzt. `Zeitleiste.Lage` führt beide je Halt zusammen:
   kleinere Prognose aus IRIS ist meist die ältere.
 - Die Erkennung eines anderen Laufs betrifft nur die anderen Quellen. `ankunft.echtzeit_quelle` nennt die andere Quelle,
   `iris` nur, wenn es keine gibt.
+
+**Ausfälle ganzer Fahrten (seit Version @@VERSION@@).** DELFI nennt die meisten Ausfälle nur je Fahrt, ohne einen Halt: 5.590 am
+14. und 4.527 am 15.12.2026. Sie standen in `echtzeit_fahrt`, die Auskunft las sie nicht. Jetzt schreibt der Verarbeiter
+jeden Wechsel nach `echtzeit_fahrt_aenderung`, und `Zeitleiste.Lage` entscheidet:
+
+- Vor der Abfahrt und ohne Zeichen, dass das Fahrzeug unterwegs ist, fällt die Fahrt aus. Bei Zügen stimmt das zu 99 % mit
+  IRIS überein.
+- War es schon unterwegs, gelten die Halte bis zur Meldung, der Rest fällt aus. Die S-Bahnen Berlin und Hannover nehmen jede
+  Fahrt nach ihrer Ankunft so aus dem Feed; diese Fahrten bleiben gefahren.
+- Nennt IRIS danach noch Zeiten oder streicht IRIS nur einen Teil, gilt IRIS.
+- Nennt eine zusätzliche Fahrt unter anderer Kennung mindestens 60 % der Halte zur selben Minute (± 2), fährt sie an der
+  Stelle der ausgefallenen, und diese bleibt stehen (74 Fahrten je Tag).
+- Der Status verdrängt keine Quelle mit niedrigerem Rang, und deren spätere Meldungen heben ihn auf. Fremde Quellen
+  (`vbn_rt`) laden ihn nicht: 97 % ihrer Ausfälle nennt DELFI auch.
+
+Ausgefallene Halte vorher und nachher: Straßen-, Stadt- und U-Bahn 1,04 → 2,29 % (14.12.) und 1,01 → 2,07 % (15.12.), Bus
+0,27 → 0,69 % und 0,30 → 0,58 %, Fähre 0,01 → 2,69 % und 0,03 → 2,25 %, Zug 3,93 → 3,99 % und 3,46 → 3,50 %, S-Bahn
+4,77 → 4,80 % und 6,28 → 6,29 %. Ältere Tage bekommen sie erst mit dem Neuaufbau aus dem Rohspeicher.
 
 Bis Dezember 2026 galt IRIS nur für den Fernverkehr und nur ohne andere Quelle, weil es Lücken im Fernverkehr füllen
 sollte. Der DELFI-Feed meldet Ausfälle aber fast nie. Gemessen am 15.12.2026, Züge und S-Bahnen mit Echtzeit von DELFI:

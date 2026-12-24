@@ -393,6 +393,9 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 		if err != nil {
 			return fmt.Errorf("Echtzeit von %s für den %s: %w", quelle, z.Datum, err)
 		}
+		if err := q.ladeFahrtStatus(ctx, p, z, quelle); err != nil {
+			return err
+		}
 	}
 	return nil
 }

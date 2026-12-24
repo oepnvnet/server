@@ -32,7 +32,7 @@ func TestNeuaufbauJeFormat(t *testing.T) {
 	von, bis := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 7, 0, 0, 0, 0, time.UTC)
 	for quelle, erwartet := range map[string]string{
 		"iris":       "betriebsereignis quarantaene iris_plan iris_aenderung iris_meldung",
-		"gtfsde_rt":  "betriebsereignis quarantaene echtzeit_aenderung echtzeit_fahrt meldung",
+		"gtfsde_rt":  "betriebsereignis quarantaene echtzeit_aenderung echtzeit_fahrt echtzeit_fahrt_aenderung meldung",
 		"delfi_gtfs": "betriebsereignis quarantaene gtfs_betreiber gtfs_linie gtfs_haltestelle gtfs_fahrt gtfs_kalender gtfs_kalender_ausnahme gtfs_version gtfs_fahrtinhalt",
 		"autobahn":   "betriebsereignis quarantaene autobahn_ereignis dokument",
 		"gbfs_de":    "betriebsereignis quarantaene gbfs_fahrzeug gbfs_station_status gbfs_station dokument",
