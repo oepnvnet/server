@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.12 (24.12.2026)
+
 - `/karte/tafel` liefert mit `bis` alle Fahrten eines Zeitraums in einer Antwort, etwa eine ganze Stunde. Ohne `bis`
   verdrängen verspätete Fahrten von vorher keine pünktlichen mehr; neues Feld `gekuerzt`. #154
 
