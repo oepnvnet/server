@@ -1771,7 +1771,7 @@ Faktenschreiber sie seit Version @@VERSION@@ vorläufig bereit, damit „heute�
 - Scheitert eine Runde an den vorläufigen Zeilen (Log „Vorläufige Fakten nicht geschrieben“), leert sie sie für den Tag
   und schreibt die endgültigen; die nächste Runde baut sie wieder auf.
 - Kosten in der vollsten Stunde (Dienstag 15.12.2026, 17:30 Uhr, 3,5 Mio. vorläufige Zeilen, 44 MiB, lokales ClickHouse 25.8 mit
-  4 Kernen): je Runde rund 16 s Rechenzeit in ClickHouse, höchstens 1,2 GiB je Abfrage, und rund 20 s in der Auskunft.
+  4 Kernen): je Runde rund 16 s Rechenzeit in ClickHouse, höchstens 0,33 GiB je Abfrage, und rund 20 s in der Auskunft.
 - Die Tabellen entstehen beim Start von selbst; ein Neuaufbau ist nicht nötig. Prüfen: `SELECT max(soll_an) FROM
   ankunft_aktuell WHERE tag = today()`; Log „Vorläufige Fakten geschrieben“.
 

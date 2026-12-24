@@ -3,6 +3,7 @@ package datenbank
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -62,6 +63,10 @@ func (c *ClickHouse) legeOffeneAn(ctx context.Context) error {
 	return nil
 }
 
+// offeneScheiben: in so vielen Teilen entstehen die verdichteten vorläufigen Tabellen. Am Stück belegte die größte Abfrage
+// am Dienstag, 15.12.2026, um 17:30 Uhr 1,2 GiB, und das alle paar Minuten neben den Abfragen der Seite.
+const offeneScheiben = 4
+
 func offenBau(tabelle string, tag time.Time) string {
 	return Offen(tabelle) + "_bau_" + tag.Format("20060102")
 }
@@ -100,9 +105,19 @@ func (c *ClickHouse) TauscheOffene(ctx context.Context, tag time.Time, verdichte
 				werte = v.Vorwerte + ", " + zaehlwerte
 			}
 			bau := offenBau(v.Tabelle, tag)
-			bauen = append(bauen, "DROP TABLE IF EXISTS "+bau+" SYNC", "CREATE TABLE "+bau+" AS "+Offen(v.Tabelle),
-				"INSERT INTO "+bau+" ("+strings.Join(Spalten[v.Tabelle], ", ")+") SELECT "+v.Schluessel+", "+werte+
-					" FROM "+quelle+" WHERE tag = '"+tagText(tag)+"' GROUP BY "+v.Gruppen)
+			bauen = append(bauen, "DROP TABLE IF EXISTS "+bau+" SYNC", "CREATE TABLE "+bau+" AS "+Offen(v.Tabelle))
+			einfuegen := "INSERT INTO " + bau + " (" + strings.Join(Spalten[v.Tabelle], ", ") + ") SELECT " + v.Schluessel + ", " + werte +
+				" FROM " + quelle + " WHERE tag = '" + tagText(tag) + "'"
+			ende := " GROUP BY " + v.Gruppen + " SETTINGS max_threads = 2"
+			if !slices.Contains(strings.Split(v.Gruppen, ", "), "linie") {
+				bauen = append(bauen, einfuegen+ende)
+				nimm(v.Tabelle)
+				continue
+			}
+			// nach Linien in Scheiben: die Schlüssel jeder Scheibe sind andere, das Ergebnis ist dasselbe
+			for i := range offeneScheiben {
+				bauen = append(bauen, fmt.Sprintf("%s AND cityHash64(linie) %% %d = %d%s", einfuegen, offeneScheiben, i, ende))
+			}
 			nimm(v.Tabelle)
 		}
 	}
