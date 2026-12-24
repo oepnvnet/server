@@ -5,6 +5,12 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Neuaufbau der Geschichte: `neuaufbau.sh` prüft jeden Tag, bevor es tauscht (leer, unvollständig, doppelt, falscher Fahrplan,
+  verdichtete Tabellen), und schreibt schlechte neu. Die letzten Tage entstehen erst, wenn alle Quellen aufgeholt haben.
+  Startet die öffentliche Seite nach dem Tausch nicht, gilt von selbst wieder der Stand davor, auch nach einem harten
+  Abbruch (`reparieren`). Tage, die kein Fahrplan abdeckt, nennt das Skript, statt sie leer zu schreiben.
+- Neuaufbau: Ersatz für fehlende Sollzeiten (VBN, NAH.SH) nimmt auch die Halte aus dem Fahrplan des Tages.
+
 ## 0.14.34 (24.12.2026)
 
 - Reise: Halte mit Komma oder Ziffer im Namen („Düren, Bf“) gelten als Halt, nicht als Adresse. (#138)

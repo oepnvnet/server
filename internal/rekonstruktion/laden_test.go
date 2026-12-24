@@ -154,6 +154,19 @@ func TestCHQuelleEcht(t *testing.T) {
 	if err != nil || len(m) != 1 || m[0].Kopf != "Bauarbeiten" {
 		t.Fatalf("Meldungen: %v %v", m, err)
 	}
+	// Neuaufbau: Halte der Ersatzfahrten kommen aus der Fassung, aus der auch die Fahrten kommen; X2 liegt später woanders
+	for tab, zeile := range map[string][]any{"gtfs_haltestelle": {fq, "f2", "X2", "Ende", 48.0, 11.0, uint8(0), "", ""},
+		"gtfs_version": {fq, "https://fremd.example/gtfs.zip", "f2", tag.AddDate(0, 0, 7), "", uint64(1)}} {
+		if err := ch.Schreibe(ctx, tab, [][]any{zeile}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for stand, soll := range map[time.Time]float64{{}: 48, tag: 52.1005} {
+		h, err := (CHQuelle{CH: ch, FahrplanStand: stand}).FremdeHalte(ctx, fq, []string{"X2"}, time.Time{})
+		if err != nil || len(h) != 1 || h[0].Lat != soll {
+			t.Fatalf("Halt X2 mit Fahrplan vom %s: %+v %v, Breite %v erwartet", stand.Format(time.DateOnly), h, err, soll)
+		}
+	}
 }
 
 // Echtzeit eines Tages, an dem ein älterer Fahrplan galt (#19): Die Fahrten heißen im neuen anders und finden ihre

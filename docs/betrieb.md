@@ -2268,25 +2268,44 @@ während die öffentliche Seite mit `fahrtenschreiber` weiterläuft, und benennt
 |---|---|
 | `neuaufbau.sh beginnen` | Verarbeiter für die neue Datenbank starten; eine leere Datenbank beginnt je Quelle am ersten aufgezeichneten Tag |
 | `neuaufbau.sh stand` | Rückstand je Quelle, fertige Tage, abgewiesene Abfragen, Platte, Speicher |
-| `neuaufbau.sh fakten` | Fakten aller abgeschlossenen Tage, je Fahrplan ein Lauf; nach einem Abbruch einfach erneut |
+| `neuaufbau.sh plan` | welcher Fahrplan welchen Tag rechnet |
+| `neuaufbau.sh fakten` | Fakten aller abgeschlossenen Tage, je Fahrplan ein Lauf, danach geprüft; schlechte Tage entstehen neu. Nach einem Abbruch einfach erneut |
+| `neuaufbau.sh pruefen` | jeden geschriebenen Tag prüfen (rund eine Minute) |
 | `neuaufbau.sh vergleich` | Zeilen und Anteil mit Echtzeit je Tag in beiden Datenbanken |
-| `neuaufbau.sh tauschen` | letzte Tage schreiben, umbenennen, prüfen; bei einem Fehler gilt von selbst wieder der Stand davor |
+| `neuaufbau.sh tauschen` | Quellen aufholen, letzte Tage schreiben, prüfen, umbenennen; wird die Seite nicht bereit, gilt von selbst wieder der Stand davor |
 | `neuaufbau.sh zurueck` | wieder die alte Datenbank (`fahrtenschreiber_alt`) |
+| `neuaufbau.sh reparieren` | nach einem hart abgebrochenen Tausch (Neustart der VM) den Stand davor herstellen |
 | `neuaufbau.sh abbrechen --ja` | Neuaufbau verwerfen |
 
 **Fakten mit dem Fahrplan von damals.** Die Auskunft rechnet alle Tage mit dem neuesten Fahrplan. Für die Fakten alter Tage
-wäre das falsch: DELFI vergibt mit jeder Fassung (rund wöchentlich) neue Fahrt-Kennungen, und die Echtzeit eines Tages
-passt nur zu ihrer eigenen. Mit dem Fahrplan vom 20.12.2026 blieben von der Echtzeit des 18.12. 7,5 von 15 Mio.
-Änderungen ohne Fahrt, von der des 21.12. 0,7 von 11 Mio. `fakten` startet die Auskunft deshalb je Fassung einmal mit
-`auskunft.fahrplan_stand`, `editor.ab_tag` und `editor.bis_tag`; `ankunft_lauf.fahrplan` nennt die benutzte.
+geht das nicht: Eine Fassung von DELFI reicht rund zwei Wochen zurück, die vom 20.12.2026 beginnt am 05.12. `fakten` startet
+die Auskunft deshalb je Fassung einmal mit `auskunft.fahrplan_stand`, `editor.ab_tag` und `editor.bis_tag`. Jeden Tag rechnet
+die jüngste Fassung, die an ihm schon abgerufen war und ihn laut Kalender abdeckt; deckt keine ihn ab, bricht das Skript ab
+und nennt ihn. An dem Tag, an dem eine neue Fassung erscheint, meldet DELFI die Echtzeit teils noch unter den alten
+Kennungen (am 09.11. und 16.11.2026 für rund 90 % der Fahrten); dort hilft die Zuordnung über den Inhalt („Echtzeit
+älterer Tage“).
+
+**Prüfung.** Ein Tag gilt nur, wenn er abgeschlossen ist, mit seinem Fahrplan gerechnet wurde, Zeilen hat (mindestens ein
+Viertel des mittleren Tages, `NEU_MINDESTENS_PROZENT`), keine doppelten (`ankunft FINAL`), wenn die drei verdichteten
+Tabellen dieselbe Zahl Halte nennen und die Gemeinden geladen waren. `fakten` löscht andere Tage und schreibt sie neu,
+`tauschen` verweigert den Tausch.
+
+**Letzte Tage.** `tauschen` wartet, bis der Verarbeiter jede Quelle bis zum Ende der Aufzeichnung gelesen hat, verwirft dann,
+was ein früherer Versuch für die letzten vier Tage schrieb (samt Tagesdateien), und schreibt sie erst danach. Eine Fahrt wird
+endgültig, sobald sie vorbei ist; ein Ausfall, der erst später gelesen wird, änderte sie nicht mehr. Vor dem Umbenennen hält
+das Skript den Faktenschreiber zwischen zwei Runden an und prüft auch diese Tage.
+
+**Rückweg.** Solange der Tausch läuft, steht `neuaufbau/tausch.offen` da. Scheitert ein Schritt, bis die öffentliche Seite
+bereit ist, stellt das Skript Datenbanken und Ordner zurück und startet die Dienste wieder. Bricht es hart ab, bleibt die
+Datei liegen; `reparieren` macht von jedem Zwischenstand aus dasselbe.
 
 Verarbeiter und Auskunft des Neuaufbaus haben `cpu_shares` 64 und `oom_score_adj` 800: Fehlt Speicher, trifft es sie
 zuerst, und der Verarbeiter macht bei seinem gesicherten Stand weiter. Für `fakten` hält das Skript den Verarbeiter an, weil
 beide zusammen nicht in den freien Speicher passen. Wer Datenbanken von Hand umbenennt: Die Sichten `…_aktuell` nennen
 ihre Datenbank beim Namen; der nächste Start von Verarbeiter oder Auskunft stellt sie richtig.
 
-Ablauf in einer Sandbox geprüft (Testdaten mit zwei Fahrplänen): Aufbau, Fakten je Fahrplan, Abbruch mitten im Tausch,
-Tausch, Rückweg. Mit den echten Daten noch nicht gelaufen.
+Ablauf in einer Sandbox geprüft (Testdaten mit zwei Fahrplänen): Aufbau, eine hängende Quelle, Tage ohne Fahrplan, beschädigte
+Fakten, misslungener Start nach dem Tausch, harter Abbruch, Tausch, Rückweg. Mit den echten Daten noch nicht gelaufen.
 
 ### Umschalten der öffentlichen Seite
 

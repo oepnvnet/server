@@ -508,10 +508,10 @@ const fassungenSQL = `versionen AS (SELECT argMax(version, rang) FROM (SELECT st
 		if(min(abgerufen) <= @stichtag, toInt64(toUnixTimestamp(min(abgerufen))), -toInt64(toUnixTimestamp(min(abgerufen)))) AS rang
 		FROM gtfs_version WHERE quelle = @quelle AND position(strom, @strom) > 0 GROUP BY strom, version) GROUP BY strom)`
 
-// stichtagParam: ohne Stichtag gilt die neueste Fassung.
-func stichtagParam(t time.Time) any {
+// stichtagParam: ohne Stichtag gilt die neueste Fassung, mit FahrplanStand die neueste dieses Tages (wie bei SollFahrten).
+func (q CHQuelle) stichtagParam(t time.Time) any {
 	if t.IsZero() {
-		t = time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC)
+		t = q.versionenBis()
 	}
 	return clickhouse.Named("stichtag", t.UTC())
 }
@@ -527,7 +527,7 @@ func (q CHQuelle) FremdeHalte(ctx context.Context, quelle string, ids []string, 
 	rows, err := q.CH.Zeilen(ctx, abfrageFremdeHalte, `WITH `+fassungenSQL+`
 		SELECT stop_id, tupleElement(h, 1), tupleElement(h, 2), tupleElement(h, 3) FROM (SELECT stop_id, min((name, lat, lon)) AS h
 		FROM gtfs_haltestelle WHERE quelle = @quelle AND version IN versionen AND stop_id IN (@ids) GROUP BY stop_id)`,
-		clickhouse.Named("quelle", quelle), clickhouse.Named("strom", ""), stichtagParam(stichtag), clickhouse.Named("ids", ids))
+		clickhouse.Named("quelle", quelle), clickhouse.Named("strom", ""), q.stichtagParam(stichtag), clickhouse.Named("ids", ids))
 	if err != nil {
 		return nil, fmt.Errorf("Haltestellen von %s lassen sich nicht laden: %w", quelle, err)
 	}
@@ -554,7 +554,7 @@ func (q CHQuelle) FremdeLinien(ctx context.Context, quelle, strom string, routeI
 	}
 	rows, err := q.CH.Zeilen(ctx, abfrageFremdeLinien, `WITH `+fassungenSQL+`
 		SELECT route_id, min(short_name) FROM gtfs_linie WHERE quelle = @quelle AND version IN versionen AND route_id IN (@routen) GROUP BY route_id`,
-		clickhouse.Named("quelle", quelle), clickhouse.Named("strom", strom), stichtagParam(stichtag), clickhouse.Named("routen", routeIDs))
+		clickhouse.Named("quelle", quelle), clickhouse.Named("strom", strom), q.stichtagParam(stichtag), clickhouse.Named("routen", routeIDs))
 	if err != nil {
 		return nil, fmt.Errorf("Linien von %s lassen sich nicht laden: %w", quelle, err)
 	}
@@ -641,7 +641,7 @@ func (q CHQuelle) FremdeFahrten(ctx context.Context, quelle, strom string, tripI
 		  ON l.l_version = f.f_version AND l.l_route = f.f_linie
 		WHERE h.quelle = @quelle AND h.inhalt IN (SELECT f_inhalt FROM f)
 		ORDER BY f.fahrt, h.stop_sequence`,
-		clickhouse.Named("quelle", quelle), clickhouse.Named("strom", strom), stichtagParam(stichtag), clickhouse.Named("trips", tripIDs))
+		clickhouse.Named("quelle", quelle), clickhouse.Named("strom", strom), q.stichtagParam(stichtag), clickhouse.Named("trips", tripIDs))
 	if err != nil {
 		return nil, fmt.Errorf("Fahrten von %s lassen sich nicht laden: %w", quelle, err)
 	}
