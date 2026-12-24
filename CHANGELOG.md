@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.17 (24.12.2026)
+
 - 0.15.16 hatte die Änderungen aus 0.15.12 bis 0.15.15 versehentlich wieder entfernt; sie sind zurück.
 
 ## 0.15.16 (24.12.2026)
