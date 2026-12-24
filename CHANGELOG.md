@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Ulm erscheint nicht mehr unpünktlicher, als es war: Meldet ein Feed unter einer Fahrt auch die Zeiten der Bahn davor oder
+  danach, zählen sie nicht mehr. Bei den Stadtwerken Ulm waren am 14. und 15.12. damit 89 statt 78 % der Halte pünktlich.
+  Reisezeiten entstehen einmal neu (`auskunft.reise_zeiten_stand` 6). (#108)
 - Große Bahnhöfe sind vollständig: Zu „Frankfurt (Main) Hauptbahnhof“ gehören jetzt auch die S-Bahnen im Tiefbahnhof, zu
   „Köln Hbf“ die Stadtbahnen an Dom und Breslauer Platz, auf der Tafel und in den Zahlen (`auskunft.bahnhof_umkreis`).
 - Gleichnamige Halte verschiedener Städte zählen in den Auswertungen getrennt: Aus „Marienplatz“ werden „Marienplatz

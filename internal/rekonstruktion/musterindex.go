@@ -20,6 +20,7 @@ type musterIndex struct {
 	// je Muster m: die Fahrten fahrten[fahrtStart[m]:fahrtStart[m+1]], aufsteigend nach erster Abfahrt (Soll)
 	fahrtStart []int32
 	fahrten    []int32
+	von        []int32 // je Fahrt ihr Muster
 	erste      []int32 // erste Abfahrt (Soll ab Basis) je Eintrag in fahrten: die Suche liest sie am Stück
 	// je Muster: seine Halte als Positionen einer Fahrt mit diesem Muster (HaltIdx[kopf:kopfEnde])
 	kopf, kopfEnde []int32
@@ -86,7 +87,7 @@ func baueMusterIndex(p *Fahrplan) *musterIndex {
 		}
 	}
 	nachHash = nil
-	x := &musterIndex{fahrtStart: make([]int32, len(koepfe)+1), fahrten: make([]int32, len(p.Fahrten)), erste: make([]int32, len(p.Fahrten)), vor: vor, nach: nach}
+	x := &musterIndex{von: musterVon, fahrtStart: make([]int32, len(koepfe)+1), fahrten: make([]int32, len(p.Fahrten)), erste: make([]int32, len(p.Fahrten)), vor: vor, nach: nach}
 	for _, m := range musterVon {
 		x.fahrtStart[m+1]++
 	}
@@ -167,6 +168,20 @@ func (x *musterIndex) orteMitNamen(p *Fahrplan, name string) []int32 {
 		j++
 	}
 	return x.namen[i:j]
+}
+
+// andererLauf meldet, ob an diesem Tag eine Fahrt mit denselben Halten und Liniennamen rund versatz Sekunden nach f
+// beginnt, höchstens spiel davon entfernt.
+func (x *musterIndex) andererLauf(p *Fahrplan, d Datum, f int32, versatz, spiel int64) bool {
+	s, _ := p.Positionen(f)
+	mitte := int64(p.Ab[s]) + versatz
+	heute := p.aktivBits(d)
+	for _, g := range x.fahrtenAb(x.von[f], mitte-spiel, mitte+spiel) {
+		if g != f && heute.hat(g) && p.Linien[p.Fahrten[g].Linie].Name == p.Linien[p.Fahrten[f].Linie].Name {
+			return true
+		}
+	}
+	return false
 }
 
 // fahrtenAb liefert die Fahrten des Musters m, deren erste Abfahrt (Soll, Sekunden ab Basis) in [von, bis] liegt.
