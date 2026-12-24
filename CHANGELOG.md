@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.4 (24.12.2026)
+
 - Suche: Wer „Köln H“ tippt, bekommt zuerst „Köln Hbf“ und dann „Köln Heumarkt“, auch wenn dort mehr Bahnen halten. Das gilt
   in der Suche nach Halten und in der der Karte.
 
