@@ -39,7 +39,7 @@ type WocheZelle struct {
 
 // Zusammenhang ist die Antwort.
 type Zusammenhang struct {
-	Von         string              `json:"von"`
+	Von         string              `json:"von"` // erster Tag des Zeitraums mit Echtzeit
 	Bis         string              `json:"bis"`
 	ToleranzMin int                 `json:"toleranz_min"`
 	Ereignisse  []ZusammenhangZeile `json:"ereignisse"` // „keine Warnung“ zuerst
@@ -73,6 +73,9 @@ func (d *Dienst) Zusammenhang(ctx context.Context, tag string) (*Zusammenhang, e
 		return nil, err
 	}
 	defer d.frei()
+	if von, err = d.abErstemTag(ctx, von, tag); err != nil {
+		return nil, err
+	}
 	tol := int64(d.e.ToleranzVorgabe.D().Seconds())
 	z := &Zusammenhang{Von: von, Bis: tag, ToleranzMin: int(tol / 60), Ereignisse: []ZusammenhangZeile{}, Schwere: []ZusammenhangZeile{}, Tagesart: []ZusammenhangZeile{}, Laender: []LandWetter{}}
 	tolMin := min(tol/60, 60) // die Verteilung in ankunft_linie zählt in ganzen Minuten; 61 steht für „mehr“

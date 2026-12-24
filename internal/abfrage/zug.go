@@ -117,6 +117,9 @@ func (d *Dienst) zugVerlauf(ctx context.Context, art string, f Zugfrage, name, w
 	tol := int64(d.e.ToleranzVorgabe.D().Seconds())
 	par = append(par, clickhouse.Named("von", von), clickhouse.Named("bis", bis), clickhouse.Named("tol", tol), clickhouse.Named("zone", d.e.Zeitzone))
 	ctx = d.grenzen(ctx)
+	if von, err = d.abErstemTag(ctx, von, bis); err != nil {
+		return nil, err
+	}
 	v := &ZugVerlauf{Name: name, Von: von, Bis: bis, ToleranzMin: int(tol / 60), Tage: []ZugTag{}, Halte: []ZugHalt{}}
 	zeitraum := "tag BETWEEN toDate(@von) AND toDate(@bis) AND " + wo
 

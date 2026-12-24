@@ -69,8 +69,12 @@ func TestZusammenhangQuelle(t *testing.T) {
 				t.Fatal(err)
 			}
 			sql := strings.Join(l.sqls, "\n")
-			if len(l.sqls) != 5 {
-				t.Fatalf("erwartet 5 Abfragen (3 Gruppen, Land, Woche), gelesen %d", len(l.sqls))
+			soll := 5
+			if f.verdicht {
+				soll++ // der erste Tag mit Echtzeit
+			}
+			if len(l.sqls) != soll {
+				t.Fatalf("erwartet %d Abfragen (3 Gruppen, Land, Woche, verdichtet der erste Tag), gelesen %d", soll, len(l.sqls))
 			}
 			if !strings.Contains(sql, f.sollQuell) {
 				t.Fatalf("Quelle %q fehlt:\n%s", f.sollQuell, sql)
