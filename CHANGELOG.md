@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zweiter Stapel: `sammler-uebernehmen.sh` nimmt Quellen, die nur er abrief (Umweltdaten), mit in den gemeinsamen Rohspeicher
+  und beim Rückweg zurück. Ein schon angehaltener Wächter des bisherigen Stapels bleibt angehalten.
+- Neuaufbau der Geschichte: Vorgaben für den freien Speicher seit dem Anhalten von `deploy-auskunft-1` und
+  `deploy-strassen-1` (5 Kerne, 8 GB).
+
 ## 0.14.36 (24.12.2026)
 
 - Karte: `GET /karte/suche?text=` findet Halte und Linien in ganz Deutschland mit ihrer Lage, auch wo die Karte noch nichts
