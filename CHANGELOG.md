@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.10 (24.12.2026)
+
 - oepnv.net fällt nicht mehr mehrmals am Tag für bis zu eine Minute aus. Im zweiten Stapel rechnet die Auskunft einen Tag
   einer Reise zugleich statt zwei und hat 5 statt 4 GiB: Der Kernel beendete sie jede Nacht beim Ergänzen der gefragten
   Strecken. `auskunft` und `clickhouse` gehen bei knappem Speicher und knapper CPU jetzt vor, seit sie die öffentliche
