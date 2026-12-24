@@ -5,6 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die Version eines Fahrplans hängt an seinem Inhalt, nicht am gepackten ZIP: Ein Neuaufbau aus dem Rohspeicher vergibt
+  dieselben Versionen wie der laufende Betrieb. Nach dem Ausrollen liest der Verarbeiter jeden Fahrplan beim nächsten
+  Abruf einmal neu ein. (#39)
+- Ein Bus mit Zeiten ab 90 Uhr im Fahrplan hält Tage nicht mehr fast vier Tage offen: Fahrten, die erst 48 Stunden nach
+  Beginn ihres Betriebstags abfahren, zählen nicht (`auskunft.sollzeit_spaetester_beginn`). (#102)
+- Fällt ein Zug an allen Halten aus, steht er auf Tafel und Karte als „ausgefallen“ statt als „Halt entfällt“.
+
 ## 0.14.26 (24.12.2026)
 
 - Die vorläufigen Fakten des laufenden Tages brauchen beim Schreiben rund 200 MB weniger Arbeitsspeicher.

@@ -1822,6 +1822,12 @@ sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer
   eine abgebrochene Runde kann Fahrten geschrieben haben, die die nächste noch einmal schreibt.
 - Die CSP der öffentlichen Seiten erlaubt `cdn.jsdelivr.net`, `blob:` und `'wasm-unsafe-eval'` für Perspective.
 
+### Fahrten mit unmöglichen Sollzeiten
+
+Fahrten, die laut Soll erst `auskunft.sollzeit_spaetester_beginn` (48 h) nach Beginn ihres Betriebstags abfahren, zählen
+seit Version @@VERSION@@ nirgends. Im DELFI-Fahrplan steht eine Buslinie mit Zeiten von 90:09 bis 90:55 Uhr; an jedem ihrer
+Tage blieb die Faktentabelle fast vier Tage offen. Log: „Fahrten mit unmöglichen Sollzeiten ausgelassen“.
+
 ### Gleichnamige Halte
 
 Verbünde nennen Halte oft ohne die Stadt; am 15.12.2026 trugen 1.135 Namen Halte in mehreren Städten. Seit Version
@@ -2180,6 +2186,11 @@ auf diesen Stand und prüft ebenso. Ein Stand, der beim Start das Schema umbaut,
 Daten von vorher.
 
 ### Geschichte
+
+Seit Version @@VERSION@@ hängt die Version eines Fahrplans (`gtfs_version.version`, `ankunft.fahrplan`) an Name, Prüfsumme und Länge
+der Dateien im ZIP, nicht mehr an den gepackten Bytes, und `groesse` ist die ungepackte Größe. Ein Neuaufbau aus dem
+Rohspeicher vergibt damit dieselben Versionen. Eine Datenbank von vorher liest jeden Fahrplan beim nächsten Abruf einmal
+unter seiner neuen Version ein.
 
 Die ClickHouse des zweiten Stapels beginnt leer. Die Geschichte kommt aus den Rohdaten, nicht aus der laufenden
 ClickHouse: Der Rohspeicher ist die Quelle der Wahrheit, und der Neuaufbau prüft dabei die Verarbeitung des neuen

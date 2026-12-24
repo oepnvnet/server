@@ -397,11 +397,12 @@ func Vorgaben() Einstellungen {
 			SollzeitenMindesthalte: 3,
 			// VBN/Connect hat für Niedersachsen und Bremen korrekte Zeiten (07.10.2026: keine Fahrt mit überall derselben Zeit),
 			// NAH.SH für Schleswig-Holstein (Kiel, Lübeck, Flensburg)
-			SollzeitenErsatz:     []string{"vbn_gtfs", "nahsh_gtfs"},
-			SollzeitenToleranz:   Dauer(time.Minute),
-			SollzeitenAnteil:     80,
-			DoppelteFahrtenMeter: 500,
-			BahnhofUmkreis:       400,
+			SollzeitenErsatz:         []string{"vbn_gtfs", "nahsh_gtfs"},
+			SollzeitenToleranz:       Dauer(time.Minute),
+			SollzeitenAnteil:         80,
+			DoppelteFahrtenMeter:     500,
+			BahnhofUmkreis:           400,
+			SollzeitSpaetesterBeginn: Dauer(48 * time.Hour),
 			// Rangfolge nach Entscheidung D1 (07.10.2026)
 			EchtzeitVorrang: []string{"delfi_original_rt", "vbb_rt", "vbn_rt", "gtfsde_rt", "iris"},
 			// IRIS ergänzt jede andere Quelle: Ausfälle, die DELFI fast nie meldet, und die jüngste Zeit je Halt

@@ -180,6 +180,9 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 				return err
 			}
 		}
+		if n := p.begrenzeBeginn(int32(a.e.SollzeitSpaetesterBeginn.D().Seconds())); n > 0 {
+			a.log.Warn("Fahrten mit unmöglichen Sollzeiten ausgelassen (Beginn nach auskunft.sollzeit_spaetester_beginn)", "fahrten", n)
+		}
 		p.benenneBetreiber(a.betreiber)
 		p.sucheDoppelte(a.e.DoppelteFahrtenMeter)
 		if n := len(p.weicht); n > 0 {

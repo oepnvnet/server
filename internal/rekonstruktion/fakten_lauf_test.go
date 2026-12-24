@@ -481,3 +481,25 @@ func TestFaktenVorlaeufigScheitert(t *testing.T) {
 		t.Fatalf("endgültig %s, vorläufig %v, doppelt %v", g, ziel.offen, ziel.doppelt)
 	}
 }
+
+// Eine Fahrt mit Zeiten ab 90 Uhr verkehrt nicht und hält ihren Tag nicht offen (#102); eine lange Fahrt, die am
+// Betriebstag beginnt, bleibt.
+func TestFaktenUnmoeglicheSollzeiten(t *testing.T) {
+	p := testPlan(t)
+	p.FuegeFahrt(Fahrt{ID: "Bus 692", Linie: 0}, []int32{0, 4}, []uint32{1, 2}, []int32{uhr(90, 9), uhr(90, 55)}, []int32{uhr(90, 9), uhr(90, 55)})
+	p.FuegeFahrt(Fahrt{ID: "Nachtbus", Linie: 0}, []int32{0, 4}, []uint32{1, 2}, []int32{uhr(23, 0), uhr(33, 30)}, []int32{uhr(23, 0), uhr(33, 30)})
+	hashes := make([]uint64, len(p.Fahrten))
+	for i := range hashes {
+		hashes[i] = uint64(1000 + i)
+	}
+	for _, f := range []struct {
+		grenze int32
+		weg    int
+		ende   int32
+	}{{0, 0, uhr(90, 55)}, {uhr(48, 0), 1, uhr(33, 30)}, {uhr(100, 0), 0, uhr(90, 55)}} {
+		p.Indexe(hashes)
+		if n := p.begrenzeBeginn(f.grenze); n != f.weg || p.TagesEnde(testTag) != f.ende || len(p.Aktiv(testTag)) != len(p.Fahrten)-f.weg {
+			t.Errorf("Grenze %d h: %d Fahrten fallen weg, Tag endet %d, %d aktiv; erwartet %d, %d", f.grenze/3600, n, p.TagesEnde(testTag), len(p.Aktiv(testTag)), f.weg, f.ende)
+		}
+	}
+}
