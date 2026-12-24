@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.10 (24.12.2026)
+
 ## 0.15.9 (24.12.2026)
 
 - Züge mit gleicher Nummer, gleichem Anfang und gleichem Ende, aber anderem Weg zählen wieder einzeln, etwa die ICE über
