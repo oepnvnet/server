@@ -360,3 +360,79 @@ func frage(t *testing.T, a *Auskunft, pfad string, v any) {
 		t.Fatalf("%s: %v", pfad, err)
 	}
 }
+
+// Kommt die Verspätung unterwegs dazu, steht der Zug, statt den ganzen Abschnitt langsam zu fahren: RE1 fährt pünktlich um
+// 8:10 in B ab, um 8:24 meldet der Feed für C zehn Minuten. Er stand vermutlich von 8:14 bis 8:24 und fährt sonst nach Plan.
+func TestFahrzeugStehtWoDieVerspaetungEntstand(t *testing.T) {
+	melde := func(a *Auskunft, h, m int) {
+		p := a.p
+		z, err := a.tag(context.Background(), p, testTag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		soll := zeit(p, 8, 30)
+		z.Fuege(p, "rt", 0, []uint32{3}, []uint32{uint32(zeit(p, h, m))}, []int64{soll + 600}, []int64{soll + 600}, []uint8{0}, []uint8{0})
+	}
+	for _, f := range []struct{ minute, breite float64 }{{14, 52.12}, {20, 52.12}, {29, 52.145}} { // B 52,1 → C 52,2 in 20 Minuten Fahrt
+		a := fahrzeugAuskunft(t, "", 8, int(f.minute))
+		fuegeEchtzeit(t, a, 0, 0, 0, 0)
+		melde(a, 8, 24)
+		fz := findeFahrzeug(stand(t, a, 8, int(f.minute), 0), 0)
+		if fz == nil || !nahe(fz.lat, f.breite) {
+			t.Errorf("8:%02.0f: %+v, erwartet Breite %.3f", f.minute, fz, f.breite)
+		} else if b := fz.beine[0]; b.steht != zeit(a.p, 8, 14) || b.faehrt != zeit(a.p, 8, 24) {
+			t.Errorf("8:%02.0f: stand von %d bis %d", f.minute, b.steht, b.faehrt)
+		}
+	}
+	// schon vor der Abfahrt bekannt: er fährt langsamer, um 8:25 die Hälfte
+	a := fahrzeugAuskunft(t, "", 8, 25)
+	melde(a, 8, 5)
+	fuegeEchtzeit(t, a, 1, 0, 0, 0)
+	if fz := findeFahrzeug(stand(t, a, 8, 25, 0), 0); fz == nil || fz.beine[0].faehrt != 0 || !nahe(fz.lat, 52.15) {
+		t.Errorf("vorher bekannte Verspätung: %+v", fz)
+	}
+}
+
+// /karte/suche findet Halte und Linien ohne geladene Kacheln: mit Lage, Rahmen, Linienseite und einem fahrenden Fahrzeug.
+func TestKartensuche(t *testing.T) {
+	a := fahrzeugAuskunft(t, "", 8, 15)
+	a.p.Linien[0].Betreiber, a.p.Linien[3].Betreiber = "Bahn Nord", "Stadtwerke"
+	hole := func(pfad string, ziel any) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		a.OeffentlicherHandler().ServeHTTP(w, httptest.NewRequest("GET", pfad, nil))
+		if err := json.Unmarshal(w.Body.Bytes(), ziel); w.Code != 200 || err != nil {
+			t.Fatalf("%s: %d %s", pfad, w.Code, w.Body)
+		}
+	}
+	suche := func(text string) (k KartenTreffer) {
+		t.Helper()
+		hole("/karte/suche?text="+url.QueryEscape(text), &k)
+		return k
+	}
+	if k := suche("christ"); len(k.Halte) != 1 || k.Halte[0].ID != "C" || k.Halte[0].Lat != 52.2 || len(k.Linien) != 0 {
+		t.Errorf("christ: %+v", k)
+	}
+	if k := suche("Bahnhof"); len(k.Halte) != 1 || k.Halte[0].ID != "B" {
+		t.Errorf("Bahnhof: die Station, nicht ihre Gleise: %+v", k.Halte)
+	}
+	k := suche("RE 1")
+	if len(k.Linien) != 1 {
+		t.Fatalf("RE 1: %+v", k)
+	}
+	l := k.Linien[0]
+	if l.LinieSeite != "RE1 · Bahn Nord" || l.Rahmen != [4]float64{13, 52, 13, 52.2} || l.Unterwegs != 1 || l.Fahrzeug == nil || l.Lat != l.Fahrzeug.Lat {
+		t.Errorf("RE 1: %+v", l)
+	}
+	if k := suche("bus stadtwerke 4"); len(k.Linien) != 1 || k.Linien[0].Linie != "Bus 4" {
+		t.Errorf("Gattung und Betreiber grenzen ein: %+v", k.Linien)
+	}
+	if k := suche("bus stadtwerke 6"); len(k.Linien) != 0 {
+		t.Errorf("Bus 6 fährt nicht für die Stadtwerke: %+v", k.Linien)
+	}
+	var d FahrzeugDetail
+	hole("/karte/fahrzeug?id="+l.Fahrzeug.ID, &d)
+	if d.LinieSeite != l.LinieSeite {
+		t.Errorf("linie_seite des Fahrzeugs: %q", d.LinieSeite)
+	}
+}

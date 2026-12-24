@@ -1484,6 +1484,7 @@ Danach `http://127.0.0.1:18082/` öffnen.
 | `/karte/konfig` | Grundkarte, Bibliothek, Zoomstufen, Zeitfenster, Verkehrsmittel |
 | `/karte/lage?zeit&wissen=ist\|stand&verkehr&rahmen` | `summe` (Ankünfte, Ausfälle, Ankünfte mit Echtzeit, mittlere Verspätung in min, Halte, Abschnitte) über den ganzen Rahmen; nur mit `rahmen` dazu Halte und Abschnitte darin als GeoJSON, je höchstens `karte_max_objekte` (5000), die mit den meisten Fahrten zuerst. Ohne `rahmen` gilt ganz Deutschland und die Antwort enthält nur die Summe (seit Version 0.3.24; vorher 11,8 MB GeoJSON) |
 | `/karte/fahrzeuge/{z}/{x}/{y}?zeit` | Fahrzeugkarte: jedes Fahrzeug, das gerade fährt, in der Web-Mercator-Kachel z/x/y (Zoomstufen aus `karte_fahrzeuge_stufen`), siehe „Fahrzeugkarte“ |
+| `/karte/suche?text=` | Halte und Linien in ganz Deutschland mit Lage, höchstens `auskunft.karte_suche_anzahl` je Gruppe; eine Linie mit Rahmen um ihre Halte, `linie_seite` und einem Fahrzeug, das gerade fährt (`null`: keines) |
 | `/karte/fahrzeug?id&zoom&zeit` | eine Fahrt der Fahrzeugkarte mit allen Halten (geplant, erwartet, `entfällt`) und dem Verlauf je Abschnitt |
 | `/karte/halt?id&zeit&wissen&verkehr` | Fahrten eines Halts im Zeitfenster, mit Durchfahrten (`durchfahrt: true`), höchstens `karte_halt_max_fahrten` |
 | `/karte/baustellen?zeit&rahmen&linien=0\|1` | Autobahn-Ereignisse im Stand des Zeitpunkts, aus `autobahn_ereignis` |
@@ -1575,6 +1576,10 @@ Stand drei Sekunden vor seiner Zeit; ohne Besucher rechnet sie nichts. Nichts da
   gleichmäßig mit festem Anfahren und Bremsen (je 18 % der Zeit). Gemessen wird entlang der Linie (Abstände wie die
   Auskunft: Breite und Länge mal Kosinus der Breite). Kein Abschnitt mit `an > t`: es steht am Ende des letzten; mit
   `ende` verschwindet es dann. Ohne Echtzeit sind die erwarteten Zeiten die geplanten.
+- **Stehzeit:** Kommen zwischen zwei Halten mindestens `auskunft.karte_steht_ab` (3 min) Verspätung dazu, nennt `steht` von
+  wann bis wann der Zug vermutlich stand: so lange, wie dazukam, bis zu der Meldung, die davon zuerst mindestens die Hälfte
+  nannte. Davor und danach fährt er nach Plan. War die Verspätung schon vor der Abfahrt gemeldet, fehlt `steht`, und er fährt
+  gleichmäßig langsamer. `lon` und `lat` folgen dem schon; wo er stand, weiß keine Quelle.
 - **Eine Fahrt:** `/karte/fahrzeug?id=…&zoom=…` liefert alle Halte (`an`/`ab` erwartet, `null` bei `entfällt`) und je
   Abschnitt den Verlauf in der Stufe zum Zoom; nur für Fahrten der Tage, die der Stand berührt (sonst 404).
 - **Vergangenheit:** `zeit=` (wie bei `/karte/lage`) rechnet den Stand zu diesem Zeitpunkt mit allem, was je bekannt

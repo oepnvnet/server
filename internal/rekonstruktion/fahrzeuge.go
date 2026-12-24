@@ -25,6 +25,26 @@ type fzBein struct {
 	von, nach      int32 // Positionen in der Fahrt
 	ab, an         int64 // erwartet (ohne Echtzeit geplant), Unix-Sekunden
 	abSoll, anSoll int64
+	steht, faehrt  int64 // dazwischen stand das Fahrzeug vermutlich (stehzeit); beide 0: es fuhr gleichmäßig
+}
+
+// stehzeit schätzt, wann ein Fahrzeug zwischen zwei Halten stand: Kommt auf dem Abschnitt mindestens ab Sekunden
+// Verspätung dazu, fuhr es davor und danach nach Plan und stand so lange, wie dazukam, bis zu der Meldung, die davon zuerst
+// mindestens die Hälfte nannte. War die Verspätung schon vor der Abfahrt bekannt (Baustelle, Umleitung), fuhr es wohl
+// langsamer; dann steht es nicht. seit nennt die Abrufzeit der ersten Meldung einer Verspätung am Halt.
+// Ohne das führe der ICE 1084 am 15.12.2026 die 170 km von München nach Nürnberg 94 Minuten lang gleichmäßig langsam (#83).
+func (b *fzBein) stehzeit(ab int64, seit func(pos int32, schwelle int16) (uint32, bool)) {
+	davor := b.ab - b.abSoll
+	dazu := b.an - b.anSoll - davor
+	if ab <= 0 || seit == nil || dazu < ab || b.anSoll <= b.abSoll || davor+dazu/2 > math.MaxInt16 || davor+dazu/2 <= 0 {
+		return
+	}
+	gemeldet, ok := seit(b.nach, int16(davor+dazu/2))
+	if !ok || int64(gemeldet) <= b.ab {
+		return
+	}
+	b.steht = max(b.ab, min(int64(gemeldet)-dazu, b.an-dazu))
+	b.faehrt = b.steht + dazu
 }
 
 // fahrzeug ist eine fahrende Fahrt in einem Stand.
@@ -285,6 +305,7 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 	for i, l := range p.Linien {
 		klasseJeLinie[i] = klassenIndex(Verkehrsklasse(l.Typ))
 	}
+	stehtAb := int64(a.e.KarteStehtAb.D().Seconds())
 	arbeiter := max(1, min(a.e.KarteRechenkerne, len(liste)))
 	teile := make([][]fahrzeug, arbeiter)
 	var wg sync.WaitGroup
@@ -298,7 +319,7 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 					continue
 				}
 				k.z.Lage(p, k.fahrt, k.basis, Ist, &l)
-				if f, ok := baueFahrzeug(p, wege, k.fahrt, k.basis, &l, stand, takt, klasseJeLinie[p.Fahrten[k.fahrt].Linie], &bedient); ok {
+				if f, ok := baueFahrzeug(p, wege, k.fahrt, k.basis, &l, stand, takt, klasseJeLinie[p.Fahrten[k.fahrt].Linie], &bedient, stehtAb, meldungen(k.z, k.fahrt)); ok {
 					f.tag = k.tag
 					teile[w] = append(teile[w], f)
 				}
@@ -356,10 +377,15 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 	return x, nil
 }
 
+// meldungen nennt die Abrufzeit der ersten Meldung einer Verspätung der Fahrt an einem Halt (für stehzeit).
+func meldungen(z *Zeitleiste, fahrt int32) func(int32, int16) (uint32, bool) {
+	return func(pos int32, schwelle int16) (uint32, bool) { return z.ErsteAbweichung(fahrt, int(pos), schwelle) }
+}
+
 // baueFahrzeug macht aus der Lage einer Fahrt das Fahrzeug zum Zeitpunkt stand; false, wenn die Fahrt dann nicht
 // fährt (noch nicht los, schon da, ausgefallen, weniger als zwei bediente Halte).
-// puffer ist eine Liste zum Wiederverwenden (nil: neu).
-func baueFahrzeug(p *Fahrplan, wege *fahrzeugWege, fahrt int32, basis int64, l *Lage, stand, takt int64, klasse uint8, puffer *[]int32) (fahrzeug, bool) {
+// puffer ist eine Liste zum Wiederverwenden (nil: neu); stehtAb und seit wie in stehzeit.
+func baueFahrzeug(p *Fahrplan, wege *fahrzeugWege, fahrt int32, basis int64, l *Lage, stand, takt int64, klasse uint8, puffer *[]int32, stehtAb int64, seit func(pos int32, schwelle int16) (uint32, bool)) (fahrzeug, bool) {
 	if l.Ausgefallen {
 		return fahrzeug{}, false
 	}
@@ -391,8 +417,11 @@ func baueFahrzeug(p *Fahrplan, wege *fahrzeugWege, fahrt int32, basis int64, l *
 		if len(f.beine) > 0 && f.beine[len(f.beine)-1].an >= horizont {
 			break
 		}
-		f.beine = append(f.beine, fzBein{von: i, nach: j, ab: l.Ab[i], an: l.An[j],
-			abSoll: basis + int64(p.Ab[a+i]), anSoll: basis + int64(p.An[a+j])})
+		b := fzBein{von: i, nach: j, ab: l.Ab[i], an: l.An[j], abSoll: basis + int64(p.Ab[a+i]), anSoll: basis + int64(p.An[a+j])}
+		if l.Echtzeit {
+			b.stehzeit(stehtAb, seit)
+		}
+		f.beine = append(f.beine, b)
 	}
 	if len(f.beine) == 0 {
 		return fahrzeug{}, false
@@ -421,7 +450,11 @@ func anteilBei(b fzBein, t int64) float64 {
 	if t >= b.an {
 		return 1
 	}
-	return float64(t-b.ab) / float64(b.an-b.ab)
+	gefahren := t - b.ab // ohne die Zeit, in der es stand
+	if t > b.steht {
+		gefahren -= min(t, b.faehrt) - b.steht
+	}
+	return float64(gefahren) / float64(b.an-b.ab-(b.faehrt-b.steht))
 }
 
 // kette liefert die Stationen der Positionen von bis nach einer Fahrt (ausgelassene Halte dazwischen eingeschlossen),

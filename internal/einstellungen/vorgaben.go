@@ -563,6 +563,8 @@ func Vorgaben() Einstellungen {
 			// ganz Deutschland nur Fern- und Regionalzüge, ab Zoom 8 alle Bahnen und Fähren, ab Zoom 11 auch Busse
 			KarteFahrzeugeStufen: []string{"0|5|zug", "8|8|zug,sbahn,stadtbahn,faehre", "11|10|alle"},
 			KarteFahrzeugeRuhe:   Dauer(2 * time.Minute),
+			KarteStehtAb:         Dauer(3 * time.Minute),
+			KarteSucheAnzahl:     6,
 			KarteFahrzeugeMB:     64,
 			KarteGleisePruefen:   Dauer(time.Minute),
 			LinienOhneGleis:      true,
