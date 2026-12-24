@@ -32,28 +32,38 @@ func Offen(tabelle string) string   { return tabelle + "_offen" }
 func Aktuell(tabelle string) string { return tabelle + "_aktuell" }
 
 // legeOffeneAn legt zu jeder Faktentabelle die Tabelle der vorläufigen Zeilen und die gemeinsame Sicht an. Passt der
-// Aufbau nicht mehr zur Faktentabelle (neue Spalte, andere Partitionierung), entsteht die vorläufige Tabelle neu; die
-// nächste Runde des Faktenschreibers füllt sie wieder.
+// Aufbau nicht mehr zur Faktentabelle (neue Spalte, andere Partitionierung), entstehen beide neu; die nächste Runde des
+// Faktenschreibers füllt die vorläufigen Zeilen wieder. Verarbeiter und Auskunft starten oft zugleich: Jede Tabelle
+// entsteht darum in einer einzigen Anweisung und nur, wenn sie fehlt oder nicht passt.
 func (c *ClickHouse) legeOffeneAn(ctx context.Context) error {
-	// Spalten mit Typ in Reihenfolge, Partitionierung und Sortierung als Text; ohne die Tabelle leere Angaben
-	aufbau := func(t string) string {
-		von := " WHERE database = currentDatabase() AND "
-		return "concat((SELECT toString(groupArray((name, type))) FROM (SELECT name, type FROM system.columns" + von + "table = '" + t + "' ORDER BY position))," +
-			" (SELECT toString(groupArray((partition_key, sorting_key))) FROM system.tables" + von + "name = '" + t + "'))"
-	}
 	for _, t := range faktenTabellen() {
-		var anders uint8
-		if err := c.conn.QueryRow(ctx, abfrageOffenAnlegen, "SELECT "+aufbau(t)+" != "+aufbau(Offen(t))).Scan(&anders); err != nil {
+		var bauplan, engine string // bauplan nur für den Vergleich in der Abfrage
+		var offenPasst, aktuellPasst uint8
+		// Spalten mit Typ in Reihenfolge; ohne die Tabelle leer
+		spalten := func(t string) string {
+			return "(SELECT toString(groupArray((name, type))) FROM (SELECT name, type FROM system.columns WHERE database = currentDatabase() AND table = '" + t + "' ORDER BY position))"
+		}
+		schluessel := func(t string) string {
+			return "(SELECT toString(groupArray((partition_key, sorting_key))) FROM system.tables WHERE database = currentDatabase() AND name = '" + t + "')"
+		}
+		if err := c.conn.QueryRow(ctx, abfrageOffenAnlegen, "SELECT "+spalten(t)+" AS s, (SELECT any(engine_full) FROM system.tables WHERE database = currentDatabase() AND name = '"+t+"'),"+
+			" s = "+spalten(Offen(t))+" AND "+schluessel(t)+" = "+schluessel(Offen(t))+", s = "+spalten(Aktuell(t))).Scan(&bauplan, &engine, &offenPasst, &aktuellPasst); err != nil {
 			return fmt.Errorf("Aufbau von %s lässt sich nicht lesen: %w", Offen(t), err)
 		}
 		var schritte []string
-		if anders == 1 {
-			schritte = append(schritte, "DROP TABLE IF EXISTS "+Offen(t)+" SYNC")
-		}
-		schritte = append(schritte, "CREATE TABLE IF NOT EXISTS "+Offen(t)+" AS "+t,
+		if offenPasst == 0 {
 			// die Zeilen leben nur bis zur nächsten Runde: ihre Teile zusammenzuführen wäre umsonst (gilt auch für die Bautabellen)
-			"ALTER TABLE "+Offen(t)+" MODIFY SETTING max_bytes_to_merge_at_max_space_in_pool = 1, max_bytes_to_merge_at_min_space_in_pool = 1",
-			"CREATE OR REPLACE TABLE "+Aktuell(t)+" AS "+t+" ENGINE = Merge(currentDatabase(), '^"+t+"(_offen)?$')")
+			ohneMerges := "max_bytes_to_merge_at_max_space_in_pool = 1, max_bytes_to_merge_at_min_space_in_pool = 1"
+			if strings.Contains(engine, " SETTINGS ") {
+				engine += ", " + ohneMerges
+			} else {
+				engine += " SETTINGS " + ohneMerges
+			}
+			schritte = append(schritte, "CREATE OR REPLACE TABLE "+Offen(t)+" AS "+t+" ENGINE = "+engine)
+		}
+		if aktuellPasst == 0 {
+			schritte = append(schritte, "CREATE OR REPLACE TABLE "+Aktuell(t)+" AS "+t+" ENGINE = Merge(currentDatabase(), '^"+t+"(_offen)?$')")
+		}
 		for _, s := range schritte {
 			if err := c.conn.Exec(ctx, abfrageOffenAnlegen, s); err != nil {
 				return fmt.Errorf("Vorläufige Fakten zu %s lassen sich nicht anlegen (%s): %w", t, strings.Join(strings.Fields(s)[:5], " "), err)

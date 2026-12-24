@@ -30,6 +30,25 @@ func TestOffeneFakten(t *testing.T) {
 	}
 	defer c.Schliesse()
 	defer c.conn.Exec(ctx, abfrageTestOffen, "DROP DATABASE "+e.Datenbank+" SYNC")
+	// Verarbeiter und Auskunft starten zugleich gegen eine Datenbank ohne diese Tabellen
+	for range 3 {
+		for _, t0 := range faktenTabellen() {
+			for _, x := range []string{Offen(t0), Aktuell(t0)} {
+				if err := c.conn.Exec(ctx, abfrageTestOffen, "DROP TABLE IF EXISTS "+x+" SYNC"); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		fehler := make(chan error, 6)
+		for range cap(fehler) {
+			go func() { fehler <- c.legeOffeneAn(ctx) }()
+		}
+		for range cap(fehler) {
+			if err := <-fehler; err != nil {
+				t.Fatalf("gleichzeitiger Start: %v", err)
+			}
+		}
+	}
 	tag := time.Date(2030, 2, 4, 0, 0, 0, 0, time.UTC)
 	zeilen := func(fahrt string, halte int) [][]any {
 		var z [][]any
