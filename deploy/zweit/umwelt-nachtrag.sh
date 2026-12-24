@@ -20,6 +20,9 @@ cd "$(dirname "$(readlink -f "$0")")"
 roh="$ZWEIT_DATEN/daten/roh"
 [ -d "$roh" ] || fehler "$roh fehlt. Erst ausrollen."
 
+if [ -z "$(find "$UMWELT_NACHTRAG" "$roh" -maxdepth 1 -name '*.nachtrag' -print -quit 2>/dev/null)" ]; then
+  fehler "Die gesicherten Nachträge liegen weder in $UMWELT_NACHTRAG noch in $roh. Den Ordner mit UMWELT_NACHTRAG=… nennen."
+fi
 for o in "$UMWELT_NACHTRAG"/*.nachtrag; do
   [ -d "$o" ] || continue # schon eingehängt
   q=$(basename "$o")

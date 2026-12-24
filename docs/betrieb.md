@@ -2397,14 +2397,21 @@ Viertel des mittleren Tages, `NEU_MINDESTENS_PROZENT`), keine doppelten (`ankunf
 Tabellen dieselbe Zahl Halte nennen und die Gemeinden geladen waren. `fakten` löscht andere Tage und schreibt sie neu,
 `tauschen` verweigert den Tausch.
 
-**Letzte Tage.** `tauschen` wartet, bis der Verarbeiter jede Quelle bis zum Ende der Aufzeichnung gelesen hat, verwirft dann,
+**Aufgeholt** heißt: In `verarbeitung_stand` steht für jede Quelle aus `NEU_FRISCH` eine Zeit nach dem Ziel, für die übrigen auch
+dann, wenn nichts mehr auf sie wartet. Ziel ist bei `fakten` der Mittag nach dem letzten Tag, bei `tauschen` der Augenblick des
+Aufrufs. Antwortet der Verarbeiter nicht oder unverständlich, gilt nichts als aufgeholt.
+
+**Letzte Tage.** `tauschen` wartet, bis der Verarbeiter jede Quelle bis dahin gelesen hat, verwirft dann,
 was ein früherer Versuch für die letzten vier Tage schrieb (samt Tagesdateien), und schreibt sie erst danach. Eine Fahrt wird
 endgültig, sobald sie vorbei ist; ein Ausfall, der erst später gelesen wird, änderte sie nicht mehr. Vor dem Umbenennen hält
 das Skript den Faktenschreiber zwischen zwei Runden an und prüft auch diese Tage.
 
 **Rückweg.** Solange der Tausch läuft, steht `neuaufbau/tausch.offen` da. Scheitert ein Schritt, bis die öffentliche Seite
 bereit ist, stellt das Skript Datenbanken und Ordner zurück und startet die Dienste wieder. Bricht es hart ab, bleibt die
-Datei liegen; `reparieren` macht von jedem Zwischenstand aus dasselbe.
+Datei liegen; `reparieren` macht von jedem Zwischenstand aus dasselbe. Die Datei nennt UUID der Datenbanken und Inode der
+Ordner von vorher. Erst wenn beide wieder an ihrem Platz sind und die Dienste damit laufen, meldet das Skript Erfolg und löscht
+sie. Gelingt das nicht, startet es keinen Dienst mit der falschen Datenbank und nennt die nächsten Schritte; `reparieren` darf
+beliebig oft laufen.
 
 Verarbeiter und Auskunft des Neuaufbaus haben `cpu_shares` 64 und `oom_score_adj` 800: Fehlt Speicher, trifft es sie
 zuerst, und der Verarbeiter macht bei seinem gesicherten Stand weiter. Für `fakten` hält das Skript den Verarbeiter an, weil
@@ -2562,7 +2569,8 @@ sudo bash /opt/oepnv-zweit/repo/deploy/zweit/umwelt-nachtrag.sh
 
 Das Skript hängt die am 17.12.2026 gesicherten Nachträge (06.10. bis 16.12.2026, 276 MB unter
 `/daten/oepnv/umwelt-nachtrag/roh/`) in den eigenen Rohspeicher ein und holt die Tage ab dem 17.12. nach (rund 90
-Minuten, ein Abruf je Sekunde); ein zweiter Aufruf setzt fort. Der Verarbeiter nimmt die Ordner von selbst auf, der eines Neuaufbaus ebenso.
+Minuten, ein Abruf je Sekunde); ein zweiter Aufruf setzt fort. Schlägt ein Abruf fehl, endet es mit Fehler und nennt die
+Quelle. Der Verarbeiter nimmt die Ordner von selbst auf, der eines Neuaufbaus ebenso.
 Pegelonline (16.11. bis 17.12.2026 gesichert, 28,8 MB) braucht keinen Nachtrag: Der erste eigene Abruf holt 31 Tage.
 Liegen zwischen Sicherung und Einschalten mehr als 31 Tage (ab dem 17.01.2027), fehlen die Tage dazwischen für immer.
 

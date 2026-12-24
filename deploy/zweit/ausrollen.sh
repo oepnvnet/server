@@ -37,6 +37,7 @@ haupt() {
   exec 9>"$ZWEIT_SPERRE"
   flock -w 900 9 || fehler "Ein anderes Ausrollen des zweiten Stapels läuft seit 15 Minuten (Sperre $ZWEIT_SPERRE)."
   ein_sammler
+  kein_offener_tausch
   echo "Ausrollen beginnt: $(date -u '+%F %T UTC')"
 
   if [ ! -d "$ZWEIT_REPO/.git" ]; then
@@ -76,7 +77,7 @@ haupt() {
   trap "umstellung_verwerfen '$bisher'" EXIT
   umstellung_planen "$sha" "$id"
   clickhouse_vorab || f=1
-  auskunft_umstellen || rc=$?
+  auskunft_umstellen "$id" || rc=$?
   if [ "$rc" = 1 ]; then
     umstellung_verwerfen "$bisher"
     echo "$(date -u '+%F %T UTC') ${sha:0:12} nicht eingesetzt, weiter ${bisher:0:12}" >> "$ZWEIT_WURZEL/ausrollen.log"

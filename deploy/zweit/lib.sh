@@ -51,6 +51,12 @@ abbild_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || fehler "Das 
 container_von() { docker ps -aq --filter "name=^oepnv-zweit-$1-1\$"; } # auch Dienste, die der Checkout nicht mehr kennt
 # bleibt_stehen DIENST: compose ließe den laufenden Container bei "up" stehen (--dry-run ändert nichts)
 bleibt_stehen() { dc --dry-run up -d --no-deps "$1" 2>&1 | grep -E "Container oepnv-zweit-$1-1 +Running" >/dev/null; }
+# steht CONTAINER: Rückgabe 0 nur, wenn Docker sicher sagt, dass er nicht läuft (angehalten oder nicht da)
+steht() {
+  local da
+  da=$(docker ps -aq --filter "name=^$1\$") || return 1
+  [ -z "$da" ] || [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = false ]
+}
 laeuft() { [ "$(docker inspect -f '{{.State.Running}}' "$(container_von "$1")" 2>/dev/null)" = true ]; }
 frei_mb() { awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
 status_von() { curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$1" 2>/dev/null || true; }
@@ -81,7 +87,7 @@ betroffen() {
   fi
   if ! bleibt_mit "$d" "$alt"; then echo "geändert: compose.yml, .env oder Quellen"; return 0; fi
   # Das bisherige Abbild muss die neue Datei auch lesen können: Beim nächsten Neustart bekommt der Dienst sie.
-  if [ "$(wirksam "$d" "$alt" | sha256sum)" != "$(wirksam "$d" "$neu" | sha256sum)" ]; then echo "geänderte Einstellungen"; return 0; fi
+  if ! { alt=$(wirksam "$d" "$alt") && neu=$(wirksam "$d" "$neu") && [ "$alt" = "$neu" ]; }; then echo "geänderte Einstellungen"; return 0; fi
   return 1
 }
 
@@ -153,7 +159,8 @@ einzeln_weil() {
   if [ "${ZWEIT_NACHEINANDER:-}" = 1 ]; then echo "ZWEIT_NACHEINANDER=1 gesetzt ist"; return 0; fi
   if ! dc --profile wechsel config --services 2>/dev/null | grep -x auskunft-b >/dev/null; then echo "dieser Stand den Helfer auskunft-b noch nicht kennt"; return 0; fi
   if ! laeuft auskunft || [ "$(status_von http://127.0.0.1:18192/bereit)" != 200 ]; then echo "die laufende Auskunft nicht bereit ist"; return 0; fi
-  rss=$(awk '/VmRSS/ {print int($2 / 1024)}' "/proc/$(docker inspect -f '{{.State.Pid}}' "$(container_von auskunft)")/status")
+  rss=$(awk '/VmRSS/ {print int($2 / 1024)}' "/proc/$(docker inspect -f '{{.State.Pid}}' "$(container_von auskunft)")/status" 2>/dev/null || true)
+  if [ "${rss:-0}" -le 0 ]; then echo "sich der Speicherbedarf der laufenden nicht lesen lässt"; return 0; fi
   if [ "$(frei_mb)" -lt $((rss * 115 / 100 + ZWEIT_RESERVE_MB)) ]; then
     echo "der Speicher für zwei Auskünfte nicht reicht ($(frei_mb) MB verfügbar, nötig $((rss * 115 / 100 + ZWEIT_RESERVE_MB)) MB)"; return 0
   fi
@@ -191,9 +198,9 @@ auskunft_warten() {
   done
 }
 
-# auskunft_umstellen: Rückgabe 0 fertig, 1 nichts geändert (der bisherige Stand dient weiter), 2 neuer Stand, aber nicht gesund
+# auskunft_umstellen ID: Rückgabe 0 fertig, 1 nichts geändert (der bisherige Stand dient weiter), 2 neuer Stand, aber nicht gesund
 auskunft_umstellen() {
-  local grund helfer=1
+  local grund helfer=1 aus
   case " $NEUE_DIENSTE " in
     *" auskunft "*) ;;
     *)
@@ -215,11 +222,18 @@ auskunft_umstellen() {
     helfer_starten || return 1
   fi
   umstellung_gilt
+  # Lief noch keine, etwa beim ersten Aufbau, muss zuerst der Verarbeiter laufen: Von ihm kommt der Fahrplan
+  laeuft auskunft || uebrige_umstellen || true
   # ohne Vertretung zählt jede Sekunde: lange Anfragen höchstens 15 s zu Ende führen
   [ -n "$helfer" ] || docker stop -t 15 "$(container_von auskunft)" >/dev/null 2>&1 || true
   echo "Auskunft: Wechsel ($(date -u '+%T UTC'))"
-  dc up -d --no-deps auskunft >/dev/null 2>&1 || true
-  if ! auskunft_warten; then
+  aus=$(dc up -d --no-deps auskunft 2>&1) || printf '%s\n' "$aus" | tail -5 >&2
+  # die alte darf nicht als neue gelten, wenn compose sie stehen ließ
+  if [ "$(docker inspect -f '{{.Image}}' "$(container_von auskunft)" 2>/dev/null)" != "$1" ]; then
+    echo "auskunft ließ sich nicht mit dem neuen Abbild anlegen." >&2
+    aus=fehlt
+  else aus=""; fi
+  if [ -n "$aus" ] || ! auskunft_warten; then
     [ -z "$helfer" ] || echo "auskunft-b mit demselben Stand dient weiter. Ursache beheben, dann erneut ausrollen." >&2
     return 2
   fi
@@ -246,7 +260,8 @@ clickhouse_vorab() {
     echo "clickhouse: entsteht neu (Abbild, Grenzen oder Einstellungen geändert). Auswertungen gehen so lange nicht."
     CLICKHOUSE_NEU=1
   fi
-  dc up -d clickhouse >/dev/null 2>&1
+  local aus
+  aus=$(dc up -d clickhouse 2>&1) || { printf '%s\n' "$aus" | tail -5 >&2; echo "clickhouse ließ sich nicht anlegen." >&2; return 1; }
   ZWEIT_DIENSTE="" gesund_warten
 }
 
@@ -254,8 +269,14 @@ clickhouse_vorab() {
 # zerstören sich die Segmente.
 ein_sammler() {
   [ -e "$ZWEIT_UEBERNAHME" ] || return 0
-  [ "$(docker inspect -f '{{.State.Running}}' "${ALT_SAMMLER:-deploy-sammler-1}" 2>/dev/null || echo false)" = true ] || return 0
-  fehler "Der bisherige Sammler (${ALT_SAMMLER:-deploy-sammler-1}) läuft neben dem neuen im selben Rohspeicher. Einen sofort anhalten: docker stop ${ALT_SAMMLER:-deploy-sammler-1}"
+  steht "${ALT_SAMMLER:-deploy-sammler-1}" && return 0
+  fehler "Der bisherige Sammler (${ALT_SAMMLER:-deploy-sammler-1}) läuft (oder Docker antwortet nicht) neben dem neuen im selben Rohspeicher. Einen sofort anhalten: docker stop ${ALT_SAMMLER:-deploy-sammler-1}"
+}
+
+# kein_offener_tausch: bricht ab, solange ein Tausch der Datenbanken (neuaufbau.sh) nicht zu Ende ist: Die Dienste starteten
+# sonst mit der falschen Datenbank
+kein_offener_tausch() {
+  [ ! -e "$ZWEIT_DATEN/neuaufbau/tausch.offen" ] || fehler "Ein Tausch der Datenbanken ist nicht zu Ende. Erst: sudo bash $ZWEIT_REPO/deploy/zweit/neuaufbau.sh reparieren"
 }
 
 # ordner_anlegen: eigene Datenordner mit den Eigentümern der Container (ClickHouse 101, Go-Dienste 65532)
@@ -281,12 +302,8 @@ gesund_warten() {
     case " $ZWEIT_DIENSTE " in *" $name "*) ;; *) continue ;; esac
     # /health des Verarbeiters meldet 503, solange eine Quelle gestört ist (etwa während er aufholt); dort genügt eine Antwort
     erlaubt=200; [ "$name" = verarbeiter ] && erlaubt='200|503'
-    # die Auskunft ist erst bereit, wenn Fahrplan und Echtzeit für jetzt geladen sind (/bereit ab 0.3.15, sonst /health)
-    pfad=/health
-    if [ "$name" = auskunft ]; then
-      pfad=/bereit
-      [ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/bereit")" = 404 ] && pfad=/health
-    fi
+    # die Auskunft ist erst bereit, wenn Fahrplan und Echtzeit für jetzt geladen sind
+    pfad=/health; [ "$name" = auskunft ] && pfad=/bereit
     until curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port$pfad" 2>/dev/null | grep -qxE "$erlaubt"; do
       if [ "$(date +%s)" -ge "$ende" ]; then
         echo "FEHLER: $name antwortet unter 127.0.0.1:$port$pfad nicht gesund. Log: docker logs --tail 50 oepnv-zweit-$name-1" >&2

@@ -108,6 +108,29 @@ func containsDauer(l []time.Duration, d time.Duration) bool {
 }
 
 // Ströme ohne Zeit im Namen holt ein späterer Nachtrag wieder, wenn ihre Antwort älter als das neue Ende ist.
+// kaputtHoler bekommt eine Datei nie.
+type kaputtHoler struct{ zaehlHoler }
+
+func (h *kaputtHoler) Hole(ctx context.Context, a abruf.Anfrage) (abruf.Ergebnis, error) {
+	if strings.Contains(a.URL, "2610060200") {
+		return abruf.Ergebnis{}, &abruf.Fehler{Art: abruf.FehlerNetz, Status: 404, Meldung: "nicht da"}
+	}
+	return h.zaehlHoler.Hole(ctx, a)
+}
+
+// Ein Nachtrag mit fehlgeschlagenen Abrufen darf nicht als vollständig gelten: umwelt-nachtrag.sh richtet sich nach dem Fehler.
+func TestNachtragMeldetFehlendeAbrufe(t *testing.T) {
+	e := einstellungen.Vorgaben()
+	e.Rohspeicher.Pfad = filepath.Join(t.TempDir(), "roh")
+	e.Rohspeicher.WoerterbuchPfad = filepath.Join(t.TempDir(), "wb")
+	tag := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)
+	err := Nachtrag(context.Background(), io.Discard, e, NachtragOptionen{Quelle: "dwd_radolan", Von: tag, Bis: tag, Holer: &kaputtHoler{},
+		Jetzt: func() time.Time { return tag.AddDate(0, 0, 9) }, Schlafe: func(context.Context, time.Duration) error { return nil }})
+	if err == nil || !strings.Contains(err.Error(), "1 von 24 Abrufen") {
+		t.Fatalf("fehlender Abruf gemeldet: %v", err)
+	}
+}
+
 func TestNachtragHoltDateienOhneZeitNachDemEndeWieder(t *testing.T) {
 	e := einstellungen.Vorgaben()
 	e.Rohspeicher.Pfad = filepath.Join(t.TempDir(), "roh")

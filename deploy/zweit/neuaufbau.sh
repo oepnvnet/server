@@ -53,47 +53,52 @@ ch() {
   docker exec -i "$(dc ps -q clickhouse)" sh -c 'clickhouse-client --user fahrtenschreiber --password "$CLICKHOUSE_PASSWORT" --max_threads 2 -mn --format TSV'
 }
 frage() { printf '%s' "$1" | ch; }
-gibt_db() { [ "$(frage "SELECT count() FROM system.databases WHERE name = '$1'")" = 1 ]; }
+# gibt_db NAME: endet mit Fehler, wenn ClickHouse nicht antwortet; „weiß nicht“ darf nie als „gibt es nicht“ gelten
+gibt_db() {
+  local n
+  n=$(frage "SELECT count() FROM system.databases WHERE name = '$1'") || n="keine Antwort"
+  case "$n" in 1) return 0 ;; 0) return 1 ;; *) fehler "ClickHouse sagt nicht, ob es $1 gibt ($n)." ;; esac
+}
 
 ordner() {
   install -d -m 755 "$ORDNER"
   install -d -m 755 -o 65532 -g 65532 "$ORDNER/verarbeiter" "$ORDNER/tage"
 }
 
-# rueckstand SEKUNDEN: Quellen, die der Verarbeiter des Neuaufbaus noch nicht bis zum Ende der Aufzeichnung gelesen hat und
-# deren letzter Datensatz älter ist; dazu Quellen, die er noch nicht kennt, und jede aus NEU_FRISCH, deren letzter Datensatz
-# älter ist, auch wenn nichts mehr wartet (dann steht die Aufzeichnung selbst). Leer: alles aufgeholt.
+# rueckstand ZIEL: Quellen, die der Verarbeiter des Neuaufbaus noch nicht bis ZIEL (Unixzeit) gelesen und gespeichert hat. Es
+# zählt der Stand in ClickHouse, nicht das Gedächtnis des Verarbeiters. Eine Quelle, die nicht in NEU_FRISCH steht und selten
+# kommt, gilt auch als gelesen, wenn nichts mehr von ihr wartet. Leer heißt aufgeholt; gelingt die Prüfung selbst nicht, steht das da.
 rueckstand() {
-  local gesund erwartet
-  gesund=$(curl -s --max-time 20 "http://127.0.0.1:${NEU_PORT_VERARBEITER:-18291}/health" || true)
-  erwartet=$(frage "SELECT DISTINCT quelle FROM $LAUFEND.verarbeitung_stand" | paste -sd' ')
-  printf '%s' "$gesund" | python3 -c '
-import datetime, json, sys
-grenze, erwartet, frisch = int(sys.argv[1]), sys.argv[2].split(), sys.argv[3].split()
-try:
-    quellen = json.load(sys.stdin)["quellen"]
-except Exception:
-    sys.exit(print("verarbeiter antwortet nicht"))
-jetzt = datetime.datetime.now(datetime.timezone.utc)
-for name in sorted(set(quellen) | set(erwartet)):
-    q = quellen.get(name)
-    if q is None:
-        print(name, "noch nicht begonnen")
+  local gesund erwartet gelesen aus
+  gesund=$(curl -sS --max-time 20 "http://127.0.0.1:${NEU_PORT_VERARBEITER:-18291}/health" 2>&1) || { echo "Verarbeiter antwortet nicht"; return 0; }
+  erwartet=$(frage "SELECT DISTINCT quelle FROM $LAUFEND.verarbeitung_stand") || { echo "ClickHouse antwortet nicht"; return 0; }
+  gelesen=$(frage "SELECT quelle, toUnixTimestamp(max(letzte_zeit)) FROM $NEU.verarbeitung_stand GROUP BY quelle") || { echo "ClickHouse antwortet nicht"; return 0; }
+  [ -n "$erwartet" ] || { echo "$LAUFEND nennt keine Quellen"; return 0; }
+  aus=$(printf '%s' "$gesund" | python3 -c '
+import json, sys, time
+ziel, erwartet, frisch = int(sys.argv[1]), sys.argv[2].split(), sys.argv[3].split()
+gelesen = dict(z.split("\t") for z in sys.argv[4].splitlines())
+quellen = json.load(sys.stdin)["quellen"]
+for name in sorted(set(quellen) | set(erwartet) | set(frisch)):
+    bis = int(gelesen.get(name, 0))
+    if bis >= ziel or (name not in frisch and name in quellen and int(quellen[name]["rueckstand"]) == 0):
         continue
-    alter = (jetzt - datetime.datetime.fromisoformat(q["letzte_zeit"].replace("Z", "+00:00"))).total_seconds()
-    if alter > grenze and (q["rueckstand"] != 0 or name in frisch):
-        print(name, "bei", q["letzte_zeit"] if not q["letzte_zeit"].startswith("0001") else q["tag"])
-' "$1" "$erwartet" "$NEU_FRISCH"
+    print(name, "bis", time.strftime("%d.%m. %H:%M UTC", time.gmtime(bis)) if bis > 0 else "noch nicht begonnen")
+' "$1" "$erwartet" "$NEU_FRISCH" "$gelesen" 2>/dev/null) || { echo "Verarbeiter antwortet unverständlich"; return 0; }
+  printf '%s' "$aus"
 }
 
-# warte_aufgeholt SEKUNDEN HOECHSTENS: wartet, bis rueckstand SEKUNDEN leer ist
+# warte_aufgeholt ZIEL HOECHSTENS: wartet, bis rueckstand ZIEL leer ist
 warte_aufgeholt() {
   local rest ende=$(($(date +%s) + $2))
-  while rest=$(rueckstand "$1"); [ -n "$rest" ]; do
+  while rest=$(rueckstand "$1") || rest="Prüfung misslungen"; [ -n "$rest" ]; do
     [ "$(date +%s)" -lt "$ende" ] || fehler "Nicht aufgeholt: $(printf '%s' "$rest" | paste -sd, | sed 's/,/, /g')"
     sleep 10
   done
 }
+
+# ende_von TAG: Unixzeit, zu der alle Fahrten des Betriebstags vorbei und ihre letzten Meldungen da sind (Mittag danach)
+ende_von() { date -u -d "$1 +1 day 12:00" +%s; }
 
 # plan VON BIS: je Tag Abrufdatum und Version des Fahrplans, der ihn rechnet: der jüngste, der an dem Tag schon vorlag und
 # ihn abdeckt (Kalender), sonst der früheste danach. Ohne passenden bleiben beide leer. auskunft.fahrplan_stand wählt über
@@ -161,8 +166,10 @@ unfertig() {
 # solange die Auskunft des Neuaufbaus steht.
 verwerfen() {
   [ $# -gt 0 ] || return 0
-  local t tag sql="" liste=""
-  for t in $(frage "SELECT name FROM system.tables WHERE database = '$NEU' AND startsWith(name, 'ankunft') AND partition_key = 'tag'"); do
+  local t tag sql="" liste="" tabellen
+  tabellen=$(frage "SELECT name FROM system.tables WHERE database = '$NEU' AND startsWith(name, 'ankunft') AND partition_key = 'tag'")
+  [ -n "$tabellen" ] || fehler "In $NEU stehen keine Tabellen mit Fakten."
+  for t in $tabellen; do
     for tag in "$@"; do sql="${sql}ALTER TABLE $NEU.$t DROP PARTITION '$tag'; "; done
   done
   for tag in "$@"; do liste="$liste${liste:+,}'$tag'"; rm -f "$ORDNER/tage/tag-$tag.fstag"; done
@@ -187,7 +194,7 @@ stand() {
   frage "SELECT rightPad(l.quelle, 24), toString(n.letzte), round(dateDiff('second', n.letzte, l.letzte) / 3600, 1)
     FROM (SELECT quelle, max(letzte_zeit) AS letzte FROM $LAUFEND.verarbeitung_stand GROUP BY quelle) AS l
     LEFT JOIN (SELECT quelle, max(letzte_zeit) AS letzte FROM $NEU.verarbeitung_stand GROUP BY quelle) AS n ON n.quelle = l.quelle ORDER BY 3 DESC"
-  echo "Noch nicht aufgeholt: $(rueckstand 600 | paste -sd, | sed 's/,/, /g; s/^$/nichts/')"
+  echo "Noch nicht aufgeholt: $(rueckstand $(($(date +%s) - 600)) | paste -sd, | sed 's/,/, /g; s/^$/nichts/')"
   echo "Fakten: $(frage "SELECT concat(toString(count()), ' Tage fertig, ', toString(min(tag)), ' bis ', toString(max(tag))) FROM (SELECT tag FROM $NEU.ankunft_lauf GROUP BY tag HAVING argMax(abgeschlossen, geschrieben) = 1)")"
   frage "SELECT database, formatReadableSize(sum(bytes_on_disk)) FROM system.parts WHERE active AND database LIKE 'fahrtenschreiber%' GROUP BY database ORDER BY database"
   echo "Abgewiesen wegen Speicher in der letzten Stunde: $(frage "SELECT count() FROM system.query_log WHERE event_time > now() - 3600 AND event_date >= yesterday() AND exception_code = 241")"
@@ -197,7 +204,10 @@ stand() {
 }
 
 # auskunft_starten: mit den Angaben NEU_* der Umgebung neu erstellen
-auskunft_starten() { dcn up -d --force-recreate --no-deps auskunft 2>&1 | grep -iE 'error|fehler' || true; }
+auskunft_starten() {
+  local aus
+  aus=$(dcn up -d --force-recreate --no-deps auskunft 2>&1) || { printf '%s\n' "$aus" | tail -5 >&2; fehler "Die Auskunft des Neuaufbaus startet nicht."; }
+}
 
 plan() {
   gibt_db $NEU || fehler "$NEU gibt es nicht. Beginnen mit „beginnen“."
@@ -222,7 +232,7 @@ fakten() {
   gibt_db $NEU || fehler "$NEU gibt es nicht. Beginnen mit „beginnen“."
   local letzter p schlecht runde weg geholt von bis offen vorher seit
   letzter=$(date -u -d "-$NEU_OFFEN_TAGE days" +%F)
-  warte_aufgeholt 7200 60
+  warte_aufgeholt "$(ende_von "$letzter")" 60
   p=$(plan_sicher "$NEU_AB" "$letzter")
   # nicht beide zugleich: zusammen passen sie nicht in den freien Speicher
   dcn stop auskunft verarbeiter >/dev/null 2>&1
@@ -285,9 +295,8 @@ dienste_starten() {
     sleep 3
   done
   ende=$(($(date +%s) + NEU_WARTEN))
-  # /health des Verarbeiters meldet 503, solange er aufholt; 000 heißt keine Antwort
-  until [ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:18192/bereit)" = 200 ] \
-    && [ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:18191/health)" != 000 ]; do
+  # /health des Verarbeiters meldet 503, solange er aufholt
+  until [ "$(status_von http://127.0.0.1:18192/bereit)" = 200 ] && [[ "$(status_von http://127.0.0.1:18191/health)" =~ ^(200|503)$ ]]; do
     for d in $DIENSTE; do
       if [ "$(docker inspect -f '{{.RestartCount}}' "$(dc ps -aq "$d")" 2>/dev/null || echo 0)" -ge 3 ]; then
         echo "$d startet immer wieder neu. Log: docker logs --tail 50 oepnv-zweit-$d-1" >&2
@@ -301,12 +310,22 @@ dienste_starten() {
   frage "SELECT count() FROM $LAUFEND.ankunft_aktuell WHERE tag = today()" >/dev/null
 }
 
+# kennung_db A B: die UUIDs beider Datenbanken; sie bleiben beim Umbenennen gleich
+kennung_db() { frage "SELECT uuid FROM system.databases WHERE name = '$1'; SELECT uuid FROM system.databases WHERE name = '$2'" | paste -sd' '; }
+# kennung_ordner PFAD: Gerät und Inode; sie bleiben beim Verschieben gleich
+kennung_ordner() { stat -c '%d:%i' "$1" 2>/dev/null || true; }
+
 # umstellen WEG HER ORDNER_WEG ORDNER_HER: die laufende Datenbank heißt danach WEG, HER wird die laufende. Die Ordner der
 # Dienste wandern mit: die laufenden nach neuaufbau/ORDNER_WEG<name>, neuaufbau/ORDNER_HER<name> wird der laufende.
 # Scheitert irgendein Schritt, bevor die öffentliche Seite wieder bereit ist, stellt rette den Stand davor her.
 umstellen() {
-  local o
-  printf '%s\n' "$1" "$2" "$3" "$4" > "$OFFENER_TAUSCH"
+  local o db pfade
+  db=$(kennung_db $LAUFEND "$2")
+  pfade="$(kennung_ordner "$ZWEIT_DATEN/verarbeiter") $(kennung_ordner "$ZWEIT_DATEN/tage") $(kennung_ordner "$ORDNER/$4verarbeiter") $(kennung_ordner "$ORDNER/$4tage")"
+  [ "$(printf '%s' "$db $pfade" | wc -w)" = 6 ] || fehler "Datenbank oder Ordner fehlen, nichts geändert."
+  printf '%s\n' "$1" "$2" "$3" "$4" "$db" "$pfade" > "$OFFENER_TAUSCH.neu"
+  sync "$OFFENER_TAUSCH.neu"
+  mv "$OFFENER_TAUSCH.neu" "$OFFENER_TAUSCH"
   trap rette EXIT
   # shellcheck disable=SC2086
   dc stop $DIENSTE >/dev/null 2>&1
@@ -327,50 +346,78 @@ umstellen() {
   trap - EXIT
 }
 
+# aufgeben TEXT: der Rückweg selbst ist gescheitert. Die Angaben bleiben liegen, reparieren setzt dort wieder an
+aufgeben() {
+  {
+    echo "ALARM: $1"
+    echo "Der Stand vor dem Tausch ist NICHT wiederhergestellt, die öffentliche Seite steht. So geht es weiter:"
+    echo "  1. $NOTWEG"
+    echo "  2. Ursache beheben: docker logs --tail 50 oepnv-zweit-clickhouse-1; df -h $ZWEIT_DATEN; ls -l $ORDNER"
+    echo "  3. sudo bash $ZWEIT_REPO/deploy/zweit/neuaufbau.sh reparieren (beliebig oft, es macht dort weiter, wo es stehen blieb)"
+    echo "Bis dahin nicht ausrollen und an Datenbanken und Ordnern nichts von Hand ändern."
+  } >&2
+  exit 1
+}
+
+# steht_wie_vorher: Datenbanken und Ordner sind an ihrem Platz, geprüft an UUID und Inode. Sonst Rückgabe 1 und was nicht stimmt
+steht_wie_vorher() {
+  local ist soll
+  ist=$(kennung_db $LAUFEND "$her") || { echo "ClickHouse antwortet nicht"; return 1; }
+  [ "$ist" = "$uuid_alt $uuid_neu" ] || { echo "$LAUFEND ist nicht die Datenbank von vorher"; return 1; }
+  ist="$(kennung_ordner "$ZWEIT_DATEN/verarbeiter") $(kennung_ordner "$ZWEIT_DATEN/tage")" soll="$v_alt $t_alt"
+  [ "$ist" = "$soll" ] || { echo "$ZWEIT_DATEN/verarbeiter oder tage ist nicht der Ordner von vorher"; return 1; }
+}
+
 # rette: den Stand vor einem abgebrochenen umstellen herstellen, von jedem Zwischenstand aus. Endet mit Fehler,
-# denn der Tausch ist gescheitert; reparieren gibt für den Erfolg 0 an
+# denn der Tausch ist gescheitert; reparieren gibt für den Erfolg 0 an. Jeder Schritt wird geprüft; die Angaben zum Tausch
+# verschwinden erst, wenn Datenbanken und Ordner nachweislich die von vorher sind und die Dienste damit laufen
 rette() {
   trap - EXIT
   trap '' HUP INT TERM
   set +e
-  local weg her ordner_weg ordner_her o n
-  { read -r weg; read -r her; read -r ordner_weg; read -r ordner_her; } < "$OFFENER_TAUSCH"
+  local weg her ordner_weg ordner_her uuid_alt uuid_neu v_alt t_alt t_neu o n d name ist grund
+  { read -r weg; read -r her; read -r ordner_weg; read -r ordner_her; read -r uuid_alt uuid_neu; read -r v_alt t_alt _ t_neu; } < "$OFFENER_TAUSCH"
+  [ -n "$t_neu" ] || aufgeben "$OFFENER_TAUSCH ist unvollständig."
   echo "$(date -u '+%F %T') Tausch abgebrochen, stelle den Stand davor her." >&2
   for n in $(seq 1 60); do
     frage "SELECT 1" >/dev/null 2>&1 && break
     [ "$n" != 1 ] || dc start clickhouse >/dev/null 2>&1
-    if [ "$n" = 60 ]; then
-      echo "ALARM: ClickHouse antwortet nicht, nichts zurückgestellt. Sobald sie läuft: neuaufbau.sh reparieren. $NOTWEG" >&2
-      exit 1
-    fi
-    sleep 5
+    [ "$n" -lt 60 ] || aufgeben "ClickHouse antwortet nicht."
+    sleep "${NEU_PAUSE:-5}"
   done
   # shellcheck disable=SC2086
   dc stop $DIENSTE >/dev/null 2>&1
-  if gibt_db "$weg"; then
-    if gibt_db $LAUFEND; then frage "RENAME DATABASE $LAUFEND TO $her"; fi
-    frage "RENAME DATABASE $weg TO $LAUFEND"
-  fi
+  for d in $DIENSTE; do steht "oepnv-zweit-$d-1" || aufgeben "$d lässt sich nicht anhalten."; done
+
+  for n in 1 2 3; do
+    name=$(frage "SELECT name FROM system.databases WHERE uuid = '$uuid_alt'")
+    [ "$name" = $LAUFEND ] && break
+    if [ -n "$name" ]; then
+      if [ "$(frage "SELECT uuid FROM system.databases WHERE name = '$LAUFEND'")" = "$uuid_neu" ]; then frage "RENAME DATABASE $LAUFEND TO $her"; fi
+      frage "RENAME DATABASE $name TO $LAUFEND"
+    fi
+    [ "$n" = 3 ] || sleep "${NEU_PAUSE:-5}"
+  done
   for o in verarbeiter tage; do
-    if [ -d "$ORDNER/$ordner_weg$o" ]; then
-      if [ -d "$ZWEIT_DATEN/$o" ]; then mv "$ZWEIT_DATEN/$o" "$ORDNER/$ordner_her$o"; fi
-      mv "$ORDNER/$ordner_weg$o" "$ZWEIT_DATEN/$o"
+    if [ "$o" = tage ]; then d=$t_alt; else d=$v_alt; fi
+    if [ "$(kennung_ordner "$ZWEIT_DATEN/$o")" != "$d" ] && [ "$(kennung_ordner "$ORDNER/$ordner_weg$o")" = "$d" ]; then
+      if [ -d "$ZWEIT_DATEN/$o" ]; then mv -T "$ZWEIT_DATEN/$o" "$ORDNER/$ordner_her$o" || aufgeben "$ZWEIT_DATEN/$o lässt sich nicht verschieben."; fi
+      mv -T "$ORDNER/$ordner_weg$o" "$ZWEIT_DATEN/$o" || aufgeben "$ORDNER/$ordner_weg$o lässt sich nicht verschieben."
     fi
   done
-  if dienste_starten; then
-    rm -f "$OFFENER_TAUSCH"
-    echo "$(date -u '+%F %T') Der Stapel läuft wieder wie vor dem Tausch." >&2
-    exit "${1:-1}"
-  else
-    echo "ALARM: Auch der Stand davor wird nicht bereit. Erneut versuchen: neuaufbau.sh reparieren. $NOTWEG" >&2
-  fi
-  exit 1
+  # erst prüfen, dann starten: Die Dienste schrieben sonst in die falsche Datenbank
+  grund=$(steht_wie_vorher) || aufgeben "$grund."
+  dienste_starten || aufgeben "Datenbanken und Ordner sind wieder die von vorher, aber die Dienste werden nicht bereit."
+  grund=$(steht_wie_vorher) || aufgeben "$grund."
+  rm -f "$OFFENER_TAUSCH" || aufgeben "$OFFENER_TAUSCH lässt sich nicht löschen."
+  echo "$(date -u '+%F %T') Der Stapel läuft wieder wie vor dem Tausch (Datenbank und Ordner geprüft)." >&2
+  exit "${1:-1}"
 }
 
 tauschen() {
   gibt_db $NEU || fehler "$NEU gibt es nicht."
   gibt_db $ALT && fehler "$ALT gibt es noch; erst wegräumen."
-  local letzter ab gestern heute p schlecht offene beginn seit vorher jetzt versuch deckt
+  local letzter ab gestern heute p schlecht offene beginn seit vorher jetzt versuch deckt ziel
   if [ -n "$(docker ps -q --filter name=oepnv-zweit-auskunft-b-)" ]; then fehler "Ein Ausrollen blieb unfertig, auskunft-b läuft noch. Erst ausrollen.sh."; fi
   dc config -q || fehler "compose.yml oder .env sind ungültig (Meldung oben), nichts getauscht."
   letzter=$(date -u -d "-$NEU_OFFEN_TAGE days" +%F) heute=$(date -u +%F) gestern=$(date -u -d '-1 day' +%F)
@@ -388,7 +435,9 @@ tauschen() {
   dcn stop auskunft >/dev/null 2>&1
   echo "$(date -u '+%F %T') Quellen aufholen"
   dcn up -d verarbeiter >/dev/null 2>&1
-  warte_aufgeholt 600 "$NEU_STILLSTAND"
+  # alles, was bis jetzt aufgezeichnet ist: Gestern gilt danach als vollständig gelesen
+  ziel=$(date +%s)
+  warte_aufgeholt "$ziel" "$NEU_STILLSTAND"
 
   # Erst jetzt schreiben: Eine Fahrt wird endgültig, sobald sie vorbei ist, auch wenn ihr Ausfall noch nicht gelesen wäre.
   # Was ein früherer Versuch für diese Tage schrieb, zählt nicht.
@@ -405,15 +454,17 @@ tauschen() {
       jetzt=$(frage "SELECT uniqExactIf(tag, tag < '$heute'), dateDiff('second', max(geschrieben), now()) >= $NEU_RUHE FROM $NEU.ankunft_lauf WHERE tag >= '$ab'")
       if [ "$jetzt" = "$((NEU_OFFEN_TAGE - 1))"$'\t'1 ] \
         && [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:${NEU_PORT_AUSKUNFT:-18292}/bereit")" = 200 ] \
-        && [ -z "$(rueckstand 600)" ]; then break; fi
+        && [ -z "$(rueckstand $(($(date +%s) - 600)) || echo misslungen)" ]; then break; fi
       if [ "$jetzt" != "$vorher" ]; then vorher=$jetzt seit=$(date +%s); fi
       if [ $(($(date +%s) - seit)) -gt "$NEU_STILLSTAND" ]; then
         dcn logs --tail 20 auskunft >&2 || true
-        fehler "Seit $NEU_STILLSTAND s kein Fortschritt (Protokoll oben; Rückstand: $(rueckstand 600 | paste -sd,)). Nichts getauscht."
+        fehler "Seit $NEU_STILLSTAND s kein Fortschritt (Protokoll oben; Rückstand: $(rueckstand $(($(date +%s) - 600)) | paste -sd,)). Nichts getauscht."
       fi
     done
     dcn stop auskunft verarbeiter >/dev/null 2>&1
-    schlecht=$(schlechte_tage "$(plan_tage "$ab" "$gestern")" offen)
+    p=$(plan_tage "$ab" "$gestern")
+    [ "$(printf '%s\n' "$p" | wc -l)" = "$((NEU_OFFEN_TAGE - 1))" ] || fehler "Der Plan nennt nicht jeden Tag von $ab bis $gestern. Nichts getauscht."
+    schlecht=$(schlechte_tage "$p" offen)
     [ -n "$schlecht" ] || break
     printf '%s\n' "$schlecht" >&2
     [ "$versuch" -lt 3 ] || fehler "Diese Tage stimmen auch nach drei Versuchen nicht. Nichts getauscht."
