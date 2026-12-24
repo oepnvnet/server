@@ -447,13 +447,19 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 				}
 			}
 			zahl := 0
-			for ab < ende && ctx.Err() == nil {
-				w := r.SucheIn(n, Suche{Ab: ab + 1 - int64(gehzeit(plan)), Start: startAb(ab + 1 - int64(gehzeit(plan))), Ziel: abgang, Direkt: -1, Bis: Soll, Tage: tage, Kontext: ctx})
+			// ab wann man losgeht: gerade zu spät für diese Abfahrt. Näher liegende Halte erreicht man dann noch früher; fährt
+			// dort etwas vor ihr, zählt es nicht, und die Suche geht eine Minute später weiter
+			for los := ab + 1 - int64(gehzeit(plan)); ctx.Err() == nil; {
+				w := r.SucheIn(n, Suche{Ab: los, Start: startAb(los), Ziel: abgang, Direkt: -1, Bis: Soll, Tage: tage, Kontext: ctx})
 				x, ok := ersteAbfahrt(w)
-				if !ok || x <= ab || x >= ende {
+				if !ok || x >= ende {
 					break
 				}
-				ab, plan = x, w
+				if x <= ab {
+					los += 60
+					continue
+				}
+				ab, los = x, x+1-int64(gehzeit(w))
 				zahl++
 			}
 			weitere[i+k] = &zahl

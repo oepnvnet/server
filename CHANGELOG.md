@@ -5,6 +5,7 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Reise: Halte mit Komma oder Ziffer im Namen („Düren, Bf“) gelten als Halt, nicht als Adresse. (#138)
 - Fernzüge heißen auch so, wie sie auf der Anzeige stehen: Tafel, Reise, Karte, Zugseite, Suche und Listen nennen neben der
   Linie den Zug, „ICE 556“ statt „ICE 19“ (`zug`, in Suche und Listen `anzeige`). Aus „THA“ wird Eurostar.
 - Ziele sind lesbar: `ziel_name` schreibt „MG Hbf /Europaplatz“ als „Mönchengladbach Hbf/Europaplatz“ und „Hauptbahnhof“ als
