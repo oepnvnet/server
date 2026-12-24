@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.5 (24.12.2026)
+
 - Zahlen eines Tages ändern sich nicht mehr, wenn er abgeschlossen wird, und ein neuer Fahrplan mitten am Tag lässt keine
   Fahrt doppelt stehen oder fehlen: Offene Tage entstehen dann ganz neu. Ein Tag ohne Fahrplan bleibt offen und meldet einen
   Fehler, statt leer als fertig zu gelten. Abgeschlossen heißt er erst mit den verdichteten Tabellen.

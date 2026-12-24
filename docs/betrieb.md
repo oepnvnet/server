@@ -902,7 +902,7 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   `auskunft.echtzeit_abruf_raster`, Vorgabe 3 s, Position und Status in einem Feld); Tage vor gestern gibt die
   Auskunft nach dem Laden frei von allem, was nur zum Nachladen dient (Zuordnung fremder Quellen, IRIS-Index),
   und legt ihre Änderungen am Stück ab (eine Liste je Tag mit sortiertem Verzeichnis der Fahrten, Quelle als
-  Nummer). Wiederholte Angaben bleiben (seit Version @@VERSION@@): Aus ihnen liest die Auskunft, dass ein Zug schon da
+  Nummer). Wiederholte Angaben bleiben (seit Version 0.15.5): Aus ihnen liest die Auskunft, dass ein Zug schon da
   war; ohne sie änderten rund 130 Fahrten je Tag beim Abschließen ihre Zeiten. Log „Echtzeit eines Tages kompakt
   abgelegt“. Ein gewöhnlicher Tag braucht so rund 100 MB, 28 Tage für Reise rund 3 GB plus
   1,1 GB Fahrplan. Auf dem Server: `tage_im_speicher = 31`, `echtzeit_max_aenderungen = 450000000`,
