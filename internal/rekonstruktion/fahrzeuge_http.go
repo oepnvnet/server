@@ -88,7 +88,7 @@ func (a *Auskunft) fahrzeugAus(x *fahrzeugStand, f *fahrzeug, stufe int, halte m
 	ft := p.Fahrten[f.fahrt]
 	l := p.Linien[ft.Linie]
 	aus := fzAus{ID: p.fahrzeugID(f.tag, f.fahrt), Linie: l.Name, Nummer: ZugNummer(ft.Nummer), Art: a.art(l), Klasse: einstellungen.FahrzeugKlassen[f.klasse],
-		Ziel: ft.Ziel, Betreiber: l.Betreiber, Echtzeit: f.echtzeit, Lon: rund5(f.lon), Lat: rund5(f.lat), Ende: f.ende, Beine: make([]fzBeinAus, 0, len(f.beine))}
+		Ziel: ft.Ziel, Betreiber: betreiberAnzeige(l.Betreiber), Echtzeit: f.echtzeit, Lon: rund5(f.lon), Lat: rund5(f.lat), Ende: f.ende, Beine: make([]fzBeinAus, 0, len(f.beine))}
 	if f.echtzeit {
 		v := f.verspaetung
 		aus.Verspaetung = &v
@@ -307,7 +307,7 @@ func (a *Auskunft) FahrzeugDetail(ctx context.Context, x *fahrzeugStand, id stri
 	li := p.Linien[ft.Linie]
 	klasse := Verkehrsklasse(li.Typ)
 	d := &FahrzeugDetail{ID: id, Stand: x.stand, Naechster: x.stand + x.takt, Linie: li.Name, Nummer: ZugNummer(ft.Nummer), Art: a.art(li), Klasse: klasse,
-		Ziel: ft.Ziel, Betreiber: li.Betreiber, Echtzeit: l.Echtzeit, Ausgefallen: l.Ausgefallen, Halte: []FahrzeugHalt{}, Wege: []fzWegAus{}}
+		Ziel: ft.Ziel, Betreiber: betreiberAnzeige(li.Betreiber), Echtzeit: l.Echtzeit, Ausgefallen: l.Ausgefallen, Halte: []FahrzeugHalt{}, Wege: []fzWegAus{}}
 	s, e := p.Positionen(f)
 	for i := range e - s {
 		h := ort(p, p.HaltIdx[s+i])

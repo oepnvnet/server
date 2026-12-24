@@ -162,7 +162,7 @@ func (b antwortBauer) abschnitt(a Abschnitt) AbschnittAusgabe {
 		richtung = b.p.Halte[b.p.HaltIdx[e-1]].Name
 	}
 	x.Art, x.Linie, x.Verkehrsmittel, x.Richtung, x.Nummer, x.FahrtID = "fahrt", l.Name, Verkehrsmittel(l.Typ), richtung, f.Nummer, f.ID
-	x.Betriebstag, x.SollAb, x.SollAn, x.Betreiber = a.Datum.String(), &sollAb, &sollAn, l.Betreiber
+	x.Betriebstag, x.SollAb, x.SollAn, x.Betreiber = a.Datum.String(), &sollAb, &sollAn, betreiberAnzeige(l.Betreiber)
 	x.Echtzeit = b.zeitleiste(a.Datum).HatEchtzeit(a.Fahrt)
 	x.Halte, x.Ausgefallen = b.halteZeiten(a, basis, s)
 	if m, err := b.a.q.Meldungen(b.ctx, b.a.e.EchtzeitVorrang, []string{f.ID}, []string{l.ID}, b.zeit(a.Ab), b.zeit(a.An)); err == nil {

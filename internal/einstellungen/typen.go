@@ -3,6 +3,7 @@ package einstellungen
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -145,10 +146,11 @@ type Editor struct {
 	Tageszeiten          []string `toml:"tageszeiten"`           // Stufen der Dimension Tageszeit, "Name|von-bis" in Stunden
 	// Verkehrsverbünde als Gebiete: "Kürzel|Name|Kreis;Kreis;…" mit den Kreisnamen der Aufzeichnung (Dimension landkreis).
 	// Ein Kreis gehört zum ersten Verbund, der ihn nennt; Teilgebiete einzelner Gemeinden fehlen.
-	Verbuende         []string `toml:"verbuende"`
-	BetreiberNamen    []string `toml:"betreiber_namen"`    // Anzeigenamen für Betreiber, "Name im Fahrplan|Anzeigename", etwa wenn DELFI nur den Kreis nennt
-	LinienMax         int      `toml:"linien_max"`         // Listen im Überblick („Alle Linien“, „Alle Verkehrsunternehmen“): höchstens so viele Zeilen (die mit den meisten Halten)
-	ListenDimensionen []string `toml:"listen_dimensionen"` // nach diesen Dimensionen liefert /erkunden/linien eine Liste
+	Verbuende          []string `toml:"verbuende"`
+	BetreiberNamen     []string `toml:"betreiber_namen"`     // Anzeigenamen für Betreiber, "Name im Fahrplan|Anzeigename", etwa wenn DELFI nur den Kreis nennt
+	LinienMax          int      `toml:"linien_max"`          // Listen im Überblick („Alle Linien“, „Alle Verkehrsunternehmen“): höchstens so viele Zeilen (die mit den meisten Halten)
+	ListenDimensionen  []string `toml:"listen_dimensionen"`  // nach diesen Dimensionen liefert /erkunden/linien eine Liste
+	BetreiberUnbekannt []string `toml:"betreiber_unbekannt"` // Muster für Namen im Fahrplan, die kein Unternehmen nennen (ganzer Name, ohne Groß- und Kleinschreibung)
 	// Kürzel und bekannte Namen für die Suche: "Dimension|Kürzel|Wert;Wert", etwa "betreiber|BVG|Berliner Verkehrsbetriebe".
 	// Die Werte sind die Namen, wie die Anwendung sie zeigt (nach editor.betreiber_namen).
 	SuchKuerzel         []string `toml:"such_kuerzel"`
@@ -431,6 +433,25 @@ func BetreiberName(s string) (fahrplan, anzeige string, err error) {
 	return strings.TrimSpace(f), strings.TrimSpace(a), nil
 }
 
+// BetreiberUnbekanntVorsatz beginnt den Betreiber einer Linie, deren Name im Fahrplan kein Unternehmen nennt
+// („unbekannt (Bus8)“).
+const BetreiberUnbekanntVorsatz = "unbekannt ("
+
+// BetreiberUnbekannt setzt die Muster aus editor.betreiber_unbekannt zu einem zusammen; nil ohne Muster.
+func BetreiberUnbekannt(muster []string) (*regexp.Regexp, error) {
+	if len(muster) == 0 {
+		return nil, nil
+	}
+	teile := make([]string, len(muster))
+	for i, m := range muster {
+		if _, err := regexp.Compile(m); err != nil || strings.TrimSpace(m) == "" {
+			return nil, fmt.Errorf("Eintrag %q ist kein regulärer Ausdruck, etwa \"Bus|Omnibus\" oder \".*Linienbündel.*\".", kurz(m))
+		}
+		teile[i] = "(?:" + m + ")"
+	}
+	return regexp.Compile("(?i)^(?:" + strings.Join(teile, "|") + ")$")
+}
+
 func kurz(s string) string {
 	if r := []rune(s); len(r) > 80 {
 		return string(r[:80]) + "…"
@@ -471,6 +492,7 @@ type Auskunft struct {
 	IRISGattungenTage       int      `toml:"iris_gattungen_tage"`          // IRIS-Fahrpläne so vieler Tage zurück lesen
 	SollzeitenErsatz        []string `toml:"sollzeiten_ersatz"`            // GTFS-Quellen, aus denen fehlende Sollzeiten übernommen werden
 	SollzeitenToleranz      Dauer    `toml:"sollzeiten_toleranz"`          // Startzeit der Ersatzfahrt darf so weit abweichen
+	DoppelteFahrtenMeter    int      `toml:"doppelte_fahrten_meter"`       // dieselbe Fahrt unter zwei Unternehmen zählt einmal, wenn ihre Halte höchstens so weit auseinander liegen (0: alle zählen)
 	SollzeitenAnteil        int      `toml:"sollzeiten_anteil"`            // Prozent der Halte, die in der Ersatzfahrt gefunden werden müssen
 	SollzeitenMindesthalte  int      `toml:"sollzeiten_mindesthalte"`      // Fahrten mit so vielen Halten und überall derselben Soll-Zeit gelten als ohne Sollzeiten (0: aus)
 	EchtzeitVorrang         []string `toml:"echtzeit_vorrang"`             // GTFS-RT-Quellen (und iris_echtzeit) in Rangfolge; je Fahrt gilt die erste Quelle mit Daten

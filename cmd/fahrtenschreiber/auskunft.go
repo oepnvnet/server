@@ -47,6 +47,9 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 	if err != nil {
 		return err
 	}
+	if err := ak.MitBetreibern(e.Editor); err != nil {
+		return err
+	}
 	ob := oberflaeche.Neu(a.OberflaecheOrdner, e.Editor)
 	if err := ob.Pruefe(); err != nil {
 		log.Warn(err.Error()) // die Auskunft läuft trotzdem; die Seiten antworten bis dahin mit 503

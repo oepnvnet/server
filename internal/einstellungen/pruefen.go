@@ -296,6 +296,9 @@ func (e Einstellungen) Pruefe() error {
 			p.melde("editor.betreiber_namen: %v", err)
 		}
 	}
+	if _, err := BetreiberUnbekannt(ed.BetreiberUnbekannt); err != nil {
+		p.melde("editor.betreiber_unbekannt: %v", err)
+	}
 	p.zahl("editor.linien_max", int64(ed.LinienMax), 1, 50_000)
 	if len(ed.ListenDimensionen) == 0 {
 		p.melde("editor.listen_dimensionen ist leer. Mindestens eine Dimension eintragen, etwa [\"linie\"].")
@@ -467,6 +470,7 @@ func (e Einstellungen) Pruefe() error {
 		}
 	}
 	p.dauer("auskunft.sollzeiten_toleranz", a.SollzeitenToleranz, 0, time.Hour)
+	p.zahl("auskunft.doppelte_fahrten_meter", int64(a.DoppelteFahrtenMeter), 0, 5000)
 	p.zahl("auskunft.sollzeiten_anteil", int64(a.SollzeitenAnteil), 1, 100)
 	if len(a.EchtzeitVorrang) == 0 {
 		p.melde("auskunft.echtzeit_vorrang ist leer. Mindestens eine Quelle mit format = \"gtfs-rt\" angeben, etwa gtfsde_rt.")

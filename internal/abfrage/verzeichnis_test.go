@@ -43,7 +43,7 @@ func TestGebiete(t *testing.T) {
 		t.Fatalf("Verbund: %v %s", d.Stufen, d.Ausdruck)
 	}
 	b, _ := v.Dimension("betreiber")
-	if b.Ausdruck != "transform(toString(betreiber), ['Kreis X'], ['Bus X'], toString(betreiber))" {
+	if b.Ausdruck != "if(startsWith(toString(betreiber), 'unbekannt ('), 'unbekannt', transform(toString(betreiber), ['Kreis X'], ['Bus X'], toString(betreiber)))" {
 		t.Fatalf("Betreiber: %s", b.Ausdruck)
 	}
 	e.Verbuende, e.BetreiberNamen = nil, nil
@@ -51,7 +51,7 @@ func TestGebiete(t *testing.T) {
 	if d, _ = v.Dimension("verbund"); d.Ausdruck != "''" || len(d.Stufen) != 0 {
 		t.Fatalf("ohne Verbünde: %s", d.Ausdruck)
 	}
-	if b, _ = v.Dimension("betreiber"); b.Ausdruck != "betreiber" {
+	if b, _ = v.Dimension("betreiber"); b.Ausdruck != "if(startsWith(toString(betreiber), 'unbekannt ('), 'unbekannt', betreiber)" {
 		t.Fatalf("ohne Namen: %s", b.Ausdruck)
 	}
 }

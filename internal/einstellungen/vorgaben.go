@@ -397,9 +397,10 @@ func Vorgaben() Einstellungen {
 			SollzeitenMindesthalte: 3,
 			// VBN/Connect hat für Niedersachsen und Bremen korrekte Zeiten (07.10.2026: keine Fahrt mit überall derselben Zeit),
 			// NAH.SH für Schleswig-Holstein (Kiel, Lübeck, Flensburg)
-			SollzeitenErsatz:   []string{"vbn_gtfs", "nahsh_gtfs"},
-			SollzeitenToleranz: Dauer(time.Minute),
-			SollzeitenAnteil:   80,
+			SollzeitenErsatz:     []string{"vbn_gtfs", "nahsh_gtfs"},
+			SollzeitenToleranz:   Dauer(time.Minute),
+			SollzeitenAnteil:     80,
+			DoppelteFahrtenMeter: 500,
 			// Rangfolge nach Entscheidung D1 (07.10.2026)
 			EchtzeitVorrang: []string{"delfi_original_rt", "vbb_rt", "vbn_rt", "gtfsde_rt", "iris"},
 			// IRIS zuletzt: füllt Fahrten ohne GTFS-RT, vor allem den Fernverkehr der DB (09.10.2026: 89 % der
@@ -752,7 +753,17 @@ func Vorgaben() Einstellungen {
 				"VVO|Verkehrsverbund Oberelbe|Kreisfreie Stadt Dresden;Landkreis Meißen;Landkreis Sächsische Schweiz-Osterzgebirge",
 				"MDV|Mitteldeutscher Verkehrsverbund|Kreisfreie Stadt Leipzig;Kreisfreie Stadt Halle;Landkreis Leipzig;Landkreis Nordsachsen;Landkreis Altenburger Land;Landkreis Burgenlandkreis;Landkreis Saalekreis",
 			},
-			BetreiberNamen:    []string{"Nordwestmecklenburg|nahbus Nordwestmecklenburg", "Stadtbahn|SSB Stadtbahn", "Bus (SSB)|SSB Bus"},
+			// Belegt durch gleiche Fahrten unter beiden Namen (24.12.2026) oder durch das Netz der Linien
+			BetreiberNamen: []string{"Nordwestmecklenburg|nahbus Nordwestmecklenburg", "NAHBUS GmbH|nahbus Nordwestmecklenburg", "Stadtbahn|SSB Stadtbahn", "Bus (SSB)|SSB Bus",
+				"ODEG Ostdeutsche Eisenbahn GmbH|Ostdeutsche Eisenbahn GmbH", "AKMasten|Autokraft Kiel GmbH", "KVG_HVV|KVG Stade GmbH & Co. KG",
+				"BRS Busverkehr Ruhr-Sieg GmbH|Busverkehr Ruhr-Sieg", "RBO-Bus|RBO-Busverkehr", "Harzer Schmalspurbahn|Harzer Schmalspurbahnen",
+				"Lokale Nahverkehrsgesellschaft Fulda mbH|LNG Fulda", "Weser-Ems-Bus Auftragnehmerleistung von Wilmering|Bus Wilmering", "Busübernahme OVPS|OVPS",
+				"VGBreitenbach|Verkehrsgesellschaft Breitenbach", "Schwebebahn|Wuppertaler Stadtwerke", "STRASSENBAHN|Stadtwerke Augsburg", "OMNIBUS|Stadtwerke Augsburg", "CD|České dráhy"},
+			BetreiberUnbekannt: []string{`(Omni|Express)?bus`, `Stra(ß|ss)e`, `Linienverkehr`, `Bahnersatzverkehr`, `Regionalbuslinien`, `Nahreisezug`,
+				`Anrufsammeltaxi|AST|Ruftaxi|Taxiverkehre`, `Kein Bereich`, `Bus \((Region|Stadtverkehr)\)`, `Bus (Region|Sonstige) .*`, `VRE24 .*`, `PVU-.*`,
+				`Private nicht im .*`, `restliches .*`, `MEW Auftragnehmerleistungen`, `POB Vnetz .*`, `.*Fahrplan 20\d\d.*`, `.*Linien?b(ü|ue)ndel.*`, `Bündel [\d ]+`,
+				`GT(Nord|Süd|Stadt).*`, `Lippe`, `(Buende|Herford|Lübbecke|Minden|Löhne/Oey) [A-Z]`, `LB \d.*`, `Linien [\d -]+`, `DivVgl.*`,
+				`Bad Salzuflen|Bergisch Gladbach|Detmold|Emmendingen|Euskirchen|Forchheim|Freudenstadt|Haßberge|Koenigsbrunn|Lemgo|Lörrach|Meckenheim|Müllheim|Offenburg|Vorderpfalz|Weissenburg|Wermelskirchen|Westpfalz`},
 			LinienMax:         3000,
 			ListenDimensionen: []string{"linie", "betreiber"},
 			// Kürzel der großen Stadtbetriebe; die Werte sind die Namen im DELFI-Fahrplan (geprüft am 13.10.2026),

@@ -92,6 +92,7 @@ fahrplan_quelle = "delfi_original_gtfs" # Quelle mit format = "gtfs" für das So
 sollzeiten_mindesthalte = 3                 # Fahrten mit so vielen Halten und überall derselben Soll-Zeit: ohne Sollzeiten, nicht in Pünktlichkeit, Karte, Reisen (0: aus)
 sollzeiten_ersatz = ["vbn_gtfs", "nahsh_gtfs"] # GTFS-Quellen, aus denen die Zeiten solcher Fahrten übernommen werden (gleiche Linie, Startzeit, erster Halt)
 sollzeiten_toleranz = "1m"                  # Startzeit der Ersatzfahrt darf so weit abweichen (0 bis 1h)
+doppelte_fahrten_meter = 500                # dieselbe Fahrt unter zwei Unternehmen zählt einmal, wenn ihre Halte höchstens so weit auseinander liegen (0 bis 5000, 0: alle zählen)
 sollzeiten_anteil = 80                      # Prozent der Halte, die in der Ersatzfahrt gefunden werden müssen; Lücken werden aufgefüllt (1 bis 100)
 # Echtzeitquellen (format = "gtfs-rt") in Rangfolge: je Fahrt gilt die erste Quelle mit Daten, ohne Mischen.
 echtzeit_vorrang = ["delfi_original_rt", "vbb_rt", "vbn_rt", "gtfsde_rt", "iris"]
@@ -359,7 +360,11 @@ tageszeiten = ["Nacht|0-5", "Früh|5-7", "Berufsverkehr morgens|7-9", "Vormittag
 # Ein Kreis gehört zum ersten Verbund, der ihn nennt. Vorgabe: VBB, saarVV, VRS, VVS, VGN, VBN, VMT, VMS, KVV, HVV und MVV
 # nach den Wikipedia-Artikeln (12.10.2026); HVV und MVV nur im festen Kern. Weitere Verbünde hier ergänzen.
 # verbuende = ["VVS|Verkehrs- und Tarifverbund Stuttgart|Stadtkreis Stuttgart;Landkreis Böblingen;Landkreis Esslingen"]
-betreiber_namen = ["Nordwestmecklenburg|nahbus Nordwestmecklenburg", "Stadtbahn|SSB Stadtbahn", "Bus (SSB)|SSB Bus"]  # Anzeigenamen für Betreiber, "Name im Fahrplan|Anzeigename"
+# Namen der Verkehrsunternehmen, "Name im Fahrplan|Anzeigename"; gelten für Fakten, Tafel, Karte und Erkunden. Unterstriche
+# und angehängte Zählnummern („vlexx1“) fallen ohne Eintrag weg. Die Vorgabe nennt rund 20 Namen.
+# betreiber_namen = ["Nordwestmecklenburg|nahbus Nordwestmecklenburg", "ODEG Ostdeutsche Eisenbahn GmbH|Ostdeutsche Eisenbahn GmbH"]
+# Muster (reguläre Ausdrücke für den ganzen Namen) für Einträge, die kein Unternehmen nennen; sie heißen „unbekannt“
+# betreiber_unbekannt = ["Bus|Omnibus", ".*Linienbündel.*"]
 linien_max = 3000                           # Listen im Überblick: höchstens so viele Zeilen (1 bis 50000)
 listen_dimensionen = ["linie", "betreiber"]  # nach diesen Dimensionen liefert /erkunden/linien eine Liste
 # Kürzel für die Suche, "Dimension|Kürzel|Wert;Wert" mit den Namen, wie die Anwendung sie zeigt
