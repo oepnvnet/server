@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,15 +20,34 @@ type Ort struct {
 	Name     string  `json:"name"`
 	Lat      float64 `json:"lat"`
 	Lon      float64 `json:"lon"`
-	Halt     int32   `json:"-"`        // Halt aus halt:<stop_id>, sonst -1
-	Herkunft string  `json:"herkunft"` // halt, koordinate oder photon
+	Halt     int32   `json:"-"`                  // Halt aus halt:<stop_id>, sonst -1
+	Herkunft string  `json:"herkunft"`           // halt, haltestelle, koordinate oder photon
+	Gemeinde string  `json:"gemeinde,omitempty"` // Gemeinde der Stelle, sobald die Grenzen geladen sind
+	// Auch nennt Bahnhöfe anderer Städte, die die Eingabe ebenso meinen kann (nur bei Namen, die mehrere Städte tragen)
+	Auch []OrtWahl `json:"auch,omitempty"`
 }
+
+// OrtWahl ist eine andere Deutung einer mehrdeutigen Eingabe; Eingabe führt eindeutig dorthin.
+type OrtWahl struct {
+	Eingabe  string `json:"eingabe"` // halt:<stop_id>
+	Name     string `json:"name"`
+	Gemeinde string `json:"gemeinde"`
+}
+
+// geoStoerung: Die Adresssuche ist gestört. Besucher lesen einen einfachen Satz, die Ursache kommt ins Log.
+type geoStoerung struct{ ursache error }
+
+func (geoStoerung) Error() string {
+	return "Die Suche nach Adressen antwortet gerade nicht. Wähl einen Halt oder versuch es gleich noch einmal."
+}
+func (g geoStoerung) Unwrap() error { return g.ursache }
 
 // Geo löst Orte auf: halt:<stop_id>, Koordinate lat,lon oder Adresse über Photon.
 type Geo struct {
 	URL         string
 	Parameter   string
 	Nutzeragent string
+	Laender     []string // Namen ohne Hausnummer oder Komma nur in diesen Ländern (auskunft.photon_laender); leer: überall
 	Client      *http.Client
 }
 
@@ -45,12 +65,12 @@ func (g *Geo) Finde(ctx context.Context, text string, p *Fahrplan, suche func(st
 	text = strings.TrimSpace(text)
 	o := Ort{Eingabe: text, Halt: -1}
 	if text == "" {
-		return o, fmt.Errorf("Ort fehlt. Adresse, Koordinate (lat,lon) oder halt:<stop_id> angeben.")
+		return o, fmt.Errorf("Ort fehlt. Gib einen Halt oder eine Adresse an.")
 	}
 	if id, ok := strings.CutPrefix(text, "halt:"); ok {
 		h, gefunden := p.HaltNach[id]
 		if !gefunden {
-			return o, fmt.Errorf("Halt %q ist im Fahrplan %s unbekannt. stop_id aus gtfs_haltestelle verwenden.", id, p.Version)
+			return o, fmt.Errorf("Den Halt „%s“ kennen wir nicht. Such ihn mit seinem Namen.", id)
 		}
 		o.Halt, o.Name, o.Lat, o.Lon, o.Herkunft = h, p.Halte[h].Name, p.Halte[h].Lat, p.Halte[h].Lon, "halt"
 		return o, nil
@@ -87,28 +107,61 @@ func (g *Geo) photon(ctx context.Context, o Ort) (Ort, error) {
 	q.Set("q", o.Eingabe)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.URL+"?"+q.Encode(), nil)
 	if err != nil {
-		return o, fmt.Errorf("Anfrage an die Geokodierung lässt sich nicht bauen: %w. auskunft.photon_url prüfen.", err)
+		return o, geoStoerung{fmt.Errorf("Anfrage lässt sich nicht bauen, auskunft.photon_url prüfen: %w", err)}
 	}
 	req.Header.Set("User-Agent", g.Nutzeragent)
 	resp, err := g.Client.Do(req)
 	if err != nil {
-		return o, fmt.Errorf("Die Geokodierung (%s) ist nicht erreichbar: %v. Später erneut versuchen oder den Ort als Koordinate lat,lon angeben.", g.URL, err)
+		return o, geoStoerung{fmt.Errorf("%s ist nicht erreichbar: %w", g.URL, err)}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return o, fmt.Errorf("Die Geokodierung antwortet mit Status %d. Später erneut versuchen oder den Ort als Koordinate lat,lon angeben.", resp.StatusCode)
+		return o, geoStoerung{fmt.Errorf("%s antwortet mit Status %d", g.URL, resp.StatusCode)}
 	}
 	var a photonAntwort
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&a); err != nil {
-		return o, fmt.Errorf("Die Antwort der Geokodierung ist nicht lesbar: %v. Später erneut versuchen oder den Ort als Koordinate angeben.", err)
+		return o, geoStoerung{fmt.Errorf("Antwort von %s nicht lesbar: %w", g.URL, err)}
 	}
 	if len(a.Features) == 0 || len(a.Features[0].Geometry.Coordinates) < 2 {
-		return o, fmt.Errorf("Ort %q nicht gefunden. Schreibweise prüfen, genauer angeben (Straße, Ort) oder eine Koordinate lat,lon verwenden.", o.Eingabe)
+		return o, unbekannterOrt(o.Eingabe)
 	}
 	f := a.Features[0]
+	if !adressMerkmal.MatchString(o.Eingabe) && !g.meintDenOrt(o.Eingabe, f.Properties) {
+		return o, unbekannterOrt(o.Eingabe)
+	}
 	o.Lon, o.Lat, o.Herkunft = f.Geometry.Coordinates[0], f.Geometry.Coordinates[1], "photon"
 	o.Name = photonName(f.Properties)
 	return o, nil
+}
+
+func unbekannterOrt(text string) error {
+	return fmt.Errorf("„%s“ kennen wir nicht. Schreib es anders oder gib eine Adresse mit Straße und Ort an.", text)
+}
+
+// keinOrt sind Arten von Treffern, die niemand mit einem bloßen Namen meint: Läden, Büros, Handwerker. „xyz“ war so ein
+// Friseur in Belgien, und die Reise dorthin rechnete eine halbe Minute.
+var keinOrt = map[string]bool{"shop": true, "office": true, "craft": true}
+
+// meintDenOrt prüft einen Treffer zu einem Namen, der kein Halt ist: Land, Art und jedes Wort der Eingabe im Treffer. Was
+// die Antwort nicht nennt, zählt nicht dagegen.
+func (g *Geo) meintDenOrt(text string, p map[string]any) bool {
+	land, _ := p["countrycode"].(string)
+	art, _ := p["osm_key"].(string)
+	if keinOrt[art] || land != "" && len(g.Laender) > 0 && !slices.Contains(g.Laender, land) {
+		return false
+	}
+	var name []string
+	for _, k := range []string{"name", "street", "locality", "district", "city", "county", "state"} {
+		if v, ok := p[k].(string); ok {
+			name = append(name, woerter(v)...)
+		}
+	}
+	for _, w := range woerter(text) {
+		if !bahnhofsWoerter[w] && wortTreffer(name, w, 1, 1) == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // photonName setzt einen lesbaren Namen zusammen: Name, Straße Hausnummer, PLZ Ort.

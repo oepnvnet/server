@@ -204,13 +204,9 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	if p == nil {
 		return nil, ErrNichtBereit
 	}
-	start, err := a.geo.Finde(ctx, von, p, n.SucheHalt)
+	start, ziel, err := a.findeWeg(ctx, von, nach, p, n)
 	if err != nil {
-		return nil, EingabeFehler{fmt.Errorf("Start: %w", err)}
-	}
-	ziel, err := a.geo.Finde(ctx, nach, p, n.SucheHalt)
-	if err != nil {
-		return nil, EingabeFehler{fmt.Errorf("Ziel: %w", err)}
+		return nil, err
 	}
 	zugang, abgang := n.Zugang(start.Lat, start.Lon), n.Zugang(ziel.Lat, ziel.Lon)
 	if len(zugang) == 0 || len(abgang) == 0 {

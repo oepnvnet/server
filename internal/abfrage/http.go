@@ -117,6 +117,14 @@ func (d *Dienst) Routen(mux *frische.Mux) {
 		}
 		schreibe(w, http.StatusOK, map[string]any{"orte": o})
 	})
+	mux.HandleFunc("GET /orte/aehnlich", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
+		o, err := d.AehnlicheOrte(r.Context(), r.URL.Query().Get("name"))
+		if err != nil {
+			fehlerAntwort(w, err)
+			return
+		}
+		schreibe(w, http.StatusOK, map[string]any{"orte": o})
+	})
 	mux.HandleFunc("GET /editor/verzeichnis", frische.Minute, func(w http.ResponseWriter, r *http.Request) {
 		von, bis, err := d.Datenstand(r.Context())
 		stand := map[string]any{"von": von, "bis": bis}

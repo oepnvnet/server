@@ -317,6 +317,15 @@ func (e Einstellungen) Pruefe() error {
 	p.klassen("editor.verspaetungsklassen", ed.Verspaetungsklassen)
 	p.klassen("editor.vorlaufklassen", ed.Vorlaufklassen)
 	p.url("editor.grenzen_url", ed.GrenzenURL)
+	p.zahl("editor.aehnlich_anzahl", int64(ed.AehnlichAnzahl), 1, 50)
+	if ed.AehnlichAbstand < 0 || ed.AehnlichAbstand > 1 {
+		p.melde("editor.aehnlich_abstand = %v liegt außerhalb von 0 bis 1. Etwa 0.5 eintragen.", ed.AehnlichAbstand)
+	}
+	for _, x := range ed.GemeindeNamen {
+		if s, n, ok := strings.Cut(x, "|"); !ok || len(s) != 8 || strings.Trim(s, "0123456789") != "" || strings.TrimSpace(n) == "" {
+			p.melde("editor.gemeinde_namen: %q ist kein Eintrag. Form: achtstelliger Gemeindeschlüssel, senkrechter Strich, Name, etwa \"12053000|Frankfurt (Oder)\".", x)
+		}
+	}
 	if ed.GemeindenURL != "" {
 		p.url("editor.gemeinden_url", ed.GemeindenURL)
 		p.url("editor.kreise_url", ed.KreiseURL)

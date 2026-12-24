@@ -852,6 +852,10 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   NDJSON (Schritte, zuletzt `ergebnis` oder `fehler`). Je Abfahrtszeit im Raster (`auskunft.reise_zeiten_raster_min`)
   und abgeschlossenem Tag: Plan suchen, ihn mit `Reisender.fahre` in Wirklichkeit fahren, bei einem Riss die
   nächstbeste Verbindung nach Ist-Zeiten.
+- `von` und `nach` nennen, wohin die Eingabe aufgelöst wurde: `name`, `gemeinde`, `herkunft`. Tragen mehrere Städte den
+  Namen („Frankfurt“), gilt der Bahnhof der Stadt mit den meisten Fahrten, und `auch` nennt die der anderen (`eingabe`
+  `halt:<stop_id>`, `name`, `gemeinde`). Umlaute zählen ausgeschrieben gleich („koeln“). Was kein Halt ist, geht an die
+  Adresssuche; ohne Hausnummer oder Komma gelten nur Treffer in `auskunft.photon_laender`, keine Läden und Büros.
 - Jede Fahrt (`ergebnis.abfahrten[].fahrten[]`) nennt die Fahrten ihres Plans als `abschnitte`
   (`linie`, `von`, `nach` mit dem Namen der Station, `soll_ab`, `soll_an`, `ist_ab`, `ist_an` als `HH:MM`, `ausfall`),
   ohne Fußwege. `ist_*` sind `null` ohne Echtzeit oder bei Ausfall; sie stehen auch für Abschnitte nach einem Riss,
@@ -1093,6 +1097,10 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 - Ohne Fahrten im Zeitraum 404, falscher Name 400. Zeiträume bis gestern gelten wie abgeschlossene Tage
   (`Cache-Control` der Klasse `abgeschlossen`). Auf dem zweiten Stapel über vier Tage rund 0,9 s je Anfrage mit zwei
   Threads.
+
+Vorschläge zu einem Ort, den es nicht gibt: `GET /orte/aehnlich?name=Titisee` nennt höchstens `editor.aehnlich_anzahl`
+Gemeinden und Bahnhöfe vom Vortag (`name`, `art` gemeinde oder bahnhof, `land`, `halte`): zuerst Namen, die so beginnen, dann
+solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_abstand`).
 
 ## Suchmaschinen und Teilen
 

@@ -366,7 +366,9 @@ func ladeGebiete(ctx context.Context, ed einstellungen.Editor, nutzeragent strin
 	if gemeinden != nil {
 		kreise = hole("Kreise", ed.KreiseURL, grenzen.Felder{Name: []string{"gen", "GEN"}, Schluessel: []string{"ags", "AGS"}, Zusatz: []string{"bez"}})
 	}
-	return grenzen.NeueGebiete(laender, gemeinden, kreise, "unbekannt")
+	g := grenzen.NeueGebiete(laender, gemeinden, kreise, "unbekannt")
+	g.NenneUm(einstellungen.GemeindeNamen(ed.GemeindeNamen))
+	return g
 }
 
 // befehlFaktenNeu merkt Tage zum Neuschreiben der Faktentabelle beim Dienst auskunft vor.

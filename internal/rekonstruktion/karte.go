@@ -70,6 +70,7 @@ type kartenSchluessel struct {
 	ist     bool
 	verkehr string
 	rahmen  [4]float64 // leer: ganz Deutschland
+	bis     int64      // Minute, bis zu der die Lage zählt, wenn ihr Fenster noch nicht vorbei ist; sonst 0
 }
 
 type kartenSpeicher struct {
@@ -199,7 +200,8 @@ func (a *Auskunft) Kartenlage(ctx context.Context, t time.Time, ist bool, verkeh
 
 // KartenlageIm berechnet die Lage im Rahmen (w, s, o, n; nil: ganz Deutschland). Sie rechnet nur Fahrten, deren
 // Muster den Rahmen berührt, und zählt nur Halte darin und Abschnitte mit einem Ende darin: Halte, Abschnitte und
-// Summe im Rahmen sind dieselben wie in der Lage für ganz Deutschland.
+// Summe im Rahmen sind dieselben wie in der Lage für ganz Deutschland. Sie zählt nur, was bis jetzt geschah: Was der
+// Fahrplan oder eine Prognose für später sagt, ist keine Lage.
 func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verkehr map[string]bool, rahmen *[4]float64) (*Kartenlage, error) {
 	a.mu.RLock()
 	p := a.p
@@ -215,6 +217,10 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 	}
 	sort.Strings(namen)
 	sch := kartenSchluessel{zeit: t.Unix() / 60, ist: ist, verkehr: strings.Join(namen, ",")}
+	bisJetzt := a.jetzt().Unix()
+	if t.Unix()+int64(a.e.KarteFenster.D().Seconds()/2) > bisJetzt {
+		sch.bis = bisJetzt / 60
+	}
 	var muster []bool
 	drin := func(int32) bool { return true }
 	if rahmen != nil {
@@ -242,6 +248,7 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 		teile[i] = &Kartenlage{p: p, netz: netz, gleis: gleis, halte: map[int32]*kartenHalt{}, kanten: map[[2]int32]*kartenKante{}}
 	}
 	err := a.kartenFahrten(ctx, p, t, ist, verkehr, arbeiter, muster, func(w int, basis int64, fahrt int32, l *Lage, von, bis int64) {
+		bis = min(bis, bisJetzt)
 		k := teile[w]
 		s := p.Start[fahrt]
 		klasse := klassenBit(Verkehrsklasse(p.Linien[p.Fahrten[fahrt].Linie].Typ))

@@ -21,9 +21,10 @@ type Fussweg struct {
 type Netz struct {
 	p       *Fahrplan
 	e       einstellungen.Auskunft
-	bedient []bool // Halt hat mindestens eine Fahrt
-	bahn    []bool // Halt wird von Zügen bedient
-	station []bool // Halt ist Station mit Bahnsteigen
+	bedient []bool  // Halt hat mindestens eine Fahrt
+	bahn    []bool  // Halt wird von Zügen bedient
+	station []bool  // Halt ist Station mit Bahnsteigen
+	fahrten []int32 // je Bahnhof (ort) die Fahrten des Fahrplans, die ihn bedienen: der große Ort vor dem kleinen
 	namen   *namenIndex
 	// gemeinde nennt die Gemeinde einer Stelle für die Namenssuche; nil ohne Grenzen (Auskunft.MitGemeinden)
 	gemeinde Gemeindename
@@ -35,13 +36,14 @@ type Netz struct {
 }
 
 func NeuesNetz(p *Fahrplan, e einstellungen.Auskunft) *Netz {
-	n := &Netz{p: p, e: e, bedient: make([]bool, len(p.Halte)), bahn: make([]bool, len(p.Halte)), station: make([]bool, len(p.Halte)), zellen: map[[2]int32][]int32{}}
+	n := &Netz{p: p, e: e, bedient: make([]bool, len(p.Halte)), bahn: make([]bool, len(p.Halte)), station: make([]bool, len(p.Halte)), zellen: map[[2]int32][]int32{}, fahrten: make([]int32, len(p.Halte))}
 	for f := range p.Fahrten {
 		vm := Verkehrsmittel(p.Linien[p.Fahrten[f].Linie].Typ)
 		zug := vm == "Zug" || vm == "S-Bahn"
 		a, e := p.Positionen(int32(f))
 		for _, h := range p.HaltIdx[a:e] {
 			n.bedient[h] = true
+			n.fahrten[ort(p, h)]++
 			if zug {
 				n.bahn[h] = true
 				if s := p.Halte[h].Station; s >= 0 {
