@@ -14,6 +14,9 @@
 export ZWEIT_DATEN QUELLE_DATEN
 ZWEIT_ENV="$ZWEIT_WURZEL/.env"; export ZWEIT_ENV
 ZWEIT_REPO="$ZWEIT_WURZEL/repo"
+# ID des laufenden Abbilds als ZWEIT_IMAGE. Nicht in .env: die ist auch die Umgebung der Dienste, und compose erstellte
+# mit jeder neuen ID auch ClickHouse neu.
+ZWEIT_ABBILD="$ZWEIT_WURZEL/abbild.env"
 # ZWEIT_START: nur diese Dienste starten und prüfen (Vorgabe alle), etwa beim ersten Aufbau "clickhouse"
 : "${ZWEIT_START:=clickhouse sammler verarbeiter auskunft}"
 ZWEIT_DIENSTE=$(printf '%s
@@ -27,7 +30,22 @@ fehler() { echo "FEHLER: $*" >&2; exit 1; }
 # andere Werte nannte (19.12.2026, Verarbeiter mit 3 statt 7 GiB neu erstellt).
 dc() {
   [ -r "$ZWEIT_ENV" ] || fehler "$ZWEIT_ENV fehlt oder ist nicht lesbar; ohne sie nähme compose die Vorgaben. Als root ausführen."
-  docker compose --project-directory "$ZWEIT_REPO/deploy/zweit" -f "$ZWEIT_REPO/deploy/zweit/compose.yml" --env-file "$ZWEIT_ENV" "$@"
+  local abbild=()
+  [ -r "$ZWEIT_ABBILD" ] && abbild=(--env-file "$ZWEIT_ABBILD")
+  # Prüfsumme der Dateien von ClickHouse als Label: ändert sich eine, erstellt compose den Container neu. Ohne sie bliebe
+  # er beim alten Stand, denn eingebundene Dateien zählen für compose nicht.
+  ZWEIT_CLICKHOUSE_KONFIG=$(cat "$ZWEIT_REPO"/deploy/zweit/clickhouse/*.xml "$ZWEIT_REPO"/deploy/clickhouse/p*.xml | sha256sum | cut -c1-16) \
+    docker compose --project-directory "$ZWEIT_REPO/deploy/zweit" -f "$ZWEIT_REPO/deploy/zweit/compose.yml" \
+    --env-file "$ZWEIT_ENV" "${abbild[@]}" "$@"
+}
+
+# abbild_merken BILD: die Go-Dienste starten mit genau diesem Abbild (ID), nicht mit einem Tag, das jemand umhängen kann
+abbild_merken() {
+  local id
+  id=$(docker image inspect -f '{{.Id}}' "$1") || fehler "Das Abbild $1 fehlt."
+  printf '# von ausrollen.sh oder zurueck.sh geschrieben: %s\nZWEIT_IMAGE=%s\n' "$1" "$id" > "$ZWEIT_ABBILD.neu"
+  chmod 644 "$ZWEIT_ABBILD.neu"
+  mv "$ZWEIT_ABBILD.neu" "$ZWEIT_ABBILD"
 }
 
 # ordner_anlegen: eigene Datenordner mit den Eigentümern der Container (ClickHouse 101, Go-Dienste 65532)

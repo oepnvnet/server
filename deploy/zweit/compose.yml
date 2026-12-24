@@ -10,6 +10,7 @@
 name: oepnv-zweit
 
 x-dienst: &dienst
+  # ID des Abbilds aus /opt/oepnv-zweit/abbild.env (ausrollen.sh, zurueck.sh); das Tag gilt nur, solange die Datei fehlt
   image: ${ZWEIT_IMAGE:-oepnv-zweit:aktuell}
   restart: unless-stopped
   read_only: true
@@ -31,6 +32,9 @@ services:
     env_file: ${ZWEIT_ENV:-/opt/oepnv-zweit/.env}
     environment:
       CLICKHOUSE_SKIP_USER_SETUP: "1"
+    labels:
+      # Prüfsumme der eingebundenen Dateien (dc in lib.sh): neue Einstellungen erstellen den Container neu
+      net.oepnv.konfig: ${ZWEIT_CLICKHOUSE_KONFIG:-}
     volumes:
       - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/clickhouse:/var/lib/clickhouse
       - ./clickhouse/server.xml:/etc/clickhouse-server/config.d/zweit.xml:ro
