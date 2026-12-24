@@ -565,7 +565,7 @@ gleiswechsel_min_halte = 200                # Bahnhöfe mit weniger Halten im Ze
 gleiswechsel_anzahl = 10                    # so viele Bahnhöfe nennt die Liste (1 bis 200)
 gleiswechsel_umkreis = 400                  # IRIS-Stationen in so vielen Metern um einen Bahnhof gehören zu ihm (50 bis 5000)
 # Leihräder und Roller
-leih_rueckblick = "24h"                     # so weit zurück gilt die jüngste Meldung eines Fahrzeugs als Bestand (10m bis 168h)
+leih_rueckblick = "336h"                    # so weit zurück gilt die jüngste Meldung eines Fahrzeugs als Bestand (10m bis 1440h)
 leih_umkreis = 300                          # Fahrzeuge in so vielen Metern um einen Halt oder Bahnhof zählen (25 bis 3000)
 leih_arten = ["Rad|Räder|bicycle,bike,nextbike,callabike,cab:,fifteen", "Roller|Roller|scooter,ridedott,voi,bolt,zeus,yimi,lime,tier,rideatom,hopp", "Auto|Autos|carsharing,stadtmobil,teilauto,flinkster,getaround,naturenergie,gruene-flotte,mikar,deer"]  # erste passende Art gilt
 leih_sonst = "Leihfahrzeug|Leihfahrzeuge"   # Name für Fahrzeuge ohne passendes Muster

@@ -2,6 +2,7 @@ package abfrage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -218,5 +219,6 @@ func prozentVon(teil, ganz uint64) float64 {
 func (d *Dienst) Aufwaermen(ctx context.Context) error {
 	heute := d.jetzt().In(mustZone(d.e.Zeitzone))
 	_, err := d.GleiswechselIm(ctx, Musterfrage{Von: heute.AddDate(0, 0, -1).Format(time.DateOnly), Bis: heute.Format(time.DateOnly)})
-	return err
+	_, leihen := d.leihKacheln(ctx)
+	return errors.Join(err, leihen)
 }

@@ -14,7 +14,8 @@ import (
 
 // Leihräder und Roller aus GBFS (gbfs_fahrzeug). Die Tabelle hält Änderungen: eine Zeile, wenn ein Fahrzeug
 // auftaucht, sich ändert oder verschwindet (vorhanden = 0). Der Bestand zu einem Zeitpunkt ist je Fahrzeug die
-// jüngste Zeile im Rückblick editor.leih_rueckblick; frei heißt vorhanden, nicht reserviert, nicht defekt.
+// jüngste Zeile im Rückblick editor.leih_rueckblick; frei heißt vorhanden, nicht reserviert, nicht defekt. Systeme, die
+// leihStumm lang nichts meldeten, zählen nicht.
 // Ob Rad oder Roller, entscheiden die Muster in editor.leih_arten über Anbieter und Fahrzeugtyp.
 
 // LeihArt zählt freie Fahrzeuge einer Art.
@@ -105,13 +106,16 @@ func (d *Dienst) leihBestand(ctx context.Context, zeit time.Time, rahmen [4]floa
 	if zelle > 0 {
 		feld = "round(assumeNotNull(la) / @zelle) * @zelle, round(assumeNotNull(lo) / @zelle) * @zelle"
 	}
-	sql := "SELECT " + feld + ", toString(sys), toString(t), count() FROM (SELECT system AS sys, fahrzeug_id, argMax(vorhanden, abgerufen) AS v," +
-		" argMax(lat, abgerufen) AS la, argMax(lon, abgerufen) AS lo, argMax(reserviert, abgerufen) AS r, argMax(defekt, abgerufen) AS d, argMax(typ, abgerufen) AS t" +
+	// Die jüngste Zeile je Fahrzeug in der Reihenfolge der Tabelle: Das hält nur die Kennungen im Speicher, 14 Tage um den
+	// Frankfurter Hauptbahnhof belegen 29 MB.
+	sql := "SELECT " + feld + ", toString(sys), toString(t), count() FROM (SELECT system AS sys, typ AS t, lat AS la, lon AS lo, vorhanden = 1 AND reserviert = 0 AND defekt = 0 AS f" +
 		" FROM gbfs_fahrzeug WHERE abgerufen BETWEEN toDateTime64(@ab, 3, 'UTC') AND toDateTime64(@zeit, 3, 'UTC')" +
-		" AND (system, fahrzeug_id) IN (SELECT system, fahrzeug_id FROM gbfs_fahrzeug WHERE abgerufen BETWEEN toDateTime64(@ab, 3, 'UTC') AND toDateTime64(@zeit, 3, 'UTC')" +
-		" AND lon BETWEEN @w AND @o AND lat BETWEEN @s AND @n) GROUP BY sys, fahrzeug_id)" +
-		" WHERE v = 1 AND r = 0 AND d = 0 AND la IS NOT NULL AND lo BETWEEN @w AND @o AND la BETWEEN @s AND @n"
-	par := []any{clickhouse.Named("ab", ab.UTC().Format(zeitFormat)), clickhouse.Named("zeit", zeit.UTC().Format(zeitFormat)),
+		" AND " + leihHash + " IN (SELECT " + leihHash + " FROM gbfs_fahrzeug WHERE abgerufen BETWEEN toDateTime64(@ab, 3, 'UTC') AND toDateTime64(@zeit, 3, 'UTC')" +
+		" AND lon BETWEEN @w AND @o AND lat BETWEEN @s AND @n)" +
+		" AND system IN (SELECT system FROM gbfs_fahrzeug WHERE abgerufen BETWEEN toDateTime64(@stumm, 3, 'UTC') AND toDateTime64(@zeit, 3, 'UTC') GROUP BY system)" +
+		" ORDER BY quelle DESC, system DESC, fahrzeug_id DESC, abgerufen DESC LIMIT 1 BY quelle, system, fahrzeug_id)" +
+		" WHERE f AND la IS NOT NULL AND lo BETWEEN @w AND @o AND la BETWEEN @s AND @n"
+	par := []any{clickhouse.Named("ab", ab.UTC().Format(zeitFormat)), clickhouse.Named("stumm", zeit.Add(-leihStumm).UTC().Format(zeitFormat)), clickhouse.Named("zeit", zeit.UTC().Format(zeitFormat)),
 		clickhouse.Named("w", rahmen[0]), clickhouse.Named("s", rahmen[1]), clickhouse.Named("o", rahmen[2]), clickhouse.Named("n", rahmen[3]), clickhouse.Named("zelle", zelle)}
 	if umkreis > 0 {
 		sql += " AND geoDistance(assumeNotNull(lo), assumeNotNull(la), @lon, @lat) <= @umkreis"

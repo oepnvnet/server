@@ -201,7 +201,7 @@ func pruefeAnsicht(p *pruefer, ed Editor) {
 	p.zahl("editor.gleiswechsel_min_halte", int64(ed.GleiswechselMinHalte), 1, 1_000_000)
 	p.zahl("editor.gleiswechsel_anzahl", int64(ed.GleiswechselAnzahl), 1, 200)
 	p.zahl("editor.gleiswechsel_umkreis", int64(ed.GleiswechselUmkreis), 50, 5000)
-	p.dauer("editor.leih_rueckblick", ed.LeihRueckblick, 10*time.Minute, 7*24*time.Hour)
+	p.dauer("editor.leih_rueckblick", ed.LeihRueckblick, 10*time.Minute, 60*24*time.Hour)
 	p.zahl("editor.leih_umkreis", int64(ed.LeihUmkreis), 25, 3000)
 	for _, a := range ed.LeihArten {
 		if teile := strings.SplitN(a, "|", 3); len(teile) != 3 || teile[0] == "" || teile[1] == "" || strings.Trim(teile[2], ", ") == "" {

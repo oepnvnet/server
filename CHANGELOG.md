@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Leihräder und Roller, die länger als 24 Stunden still stehen, erscheinen auf der Karte und im Bestand: am 24.12. fehlten
+  dadurch 24.000 von 76.000. `editor.leih_rueckblick` steht jetzt auf 14 Tagen; die Karte liest nach dem Start nur noch neue
+  Meldungen. Fahrzeuge eines Anbieters, dessen Feed einen Tag schweigt, fallen weg. #151
+
 ## 0.15.21 (24.12.2026)
 
 - Ausfälle und Verspätungen von Zügen gehen im laufenden Betrieb nicht mehr verloren, wenn die Bahn sie meldet, bevor der

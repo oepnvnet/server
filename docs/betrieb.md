@@ -270,7 +270,7 @@ feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
   `anlagen_verlauf`, `bahnhoefe_im_netz`, `bahnhof_lage`, `bahnsteige_am`, `editor_datenstand`, `editor_frage`,
   `editor_werte`, `editor_zusatz`, `entstehung`, `erkunden_karte`, `erkunden_kennzahlen`, `erkunden_pivot`,
   `erkunden_rangliste`, `erkunden_verlauf`, `evas_fuer`, `gleiswechsel_je_bahnhof`, `gleiswechsel_je_stunde`,
-  `karte_leih_frei`, `karte_leih_stationen`, `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
+  `karte_leih_erste`, `karte_leih_neue`, `karte_leih_stationen`, `karte_leih_systeme`, `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
   `nutzung_rangliste`, `nutzung_suchen`, `nutzung_verteilt`, `orte_gemeinden`, `orte_standort`, `plan_netz`,
   `plan_version`, `puffer_am`, `suche_orte`, `ursachen`, `verbindungen_plan`, `verbindungen_werte`, `wetter_zu`,
   `zahlen_gattungen`, `zahlen_stufen`, `zahlen_tag`, `zahlen_verlauf`, `zusaetze`, `zusammenhang_land`,
@@ -1684,7 +1684,10 @@ damit viele Ausschnitte keine Abfragen kosten:
   Die letzten bleiben im Speicher, höchstens 8 MB. Seltene Stücke ohne bekannten Verlauf (unter 10 % der Fahrten) fehlen.
 - **Baustellen** liest die Auskunft höchstens alle 5 Minuten, wenn jemand die Ebene zeigt.
 - **Leihfahrzeuge** ebenso: Stationen aus `gbfs_station_status`, dazu freie Fahrzeuge, die sich in `editor.leih_rueckblick`
-  gemeldet haben. Wer länger still steht als das, fehlt.
+  (14 Tage) gemeldet haben; `gbfs_fahrzeug` bekommt nur bei Änderungen eine Zeile. Den Rückblick liest die Auskunft einmal
+  nach dem Start, je System und in Scheiben von 2 Mio. Zeilen, danach alle 5 Minuten nur neue Zeilen je Quelle. Meldet ein
+  Feed 24 Stunden nichts, zählen seine Fahrzeuge nicht. Am 24.12.2026 standen 23.879 von 75.706 freien Fahrzeugen länger
+  als 24 Stunden still und fehlten bis dahin. Nach einem Neuaufbau von `gbfs_fahrzeug` die Auskunft neu starten.
 
 Namensnennung auf der Karte: Warnungen BBK (NINA) und Deutscher Wetterdienst, Baustellen Die Autobahn GmbH des Bundes, Aufzüge DB
 InfraGO, Leihfahrzeuge MobiData BW und die Anbieter.
