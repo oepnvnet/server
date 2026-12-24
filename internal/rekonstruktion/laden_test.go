@@ -97,9 +97,21 @@ func TestCHQuelleEcht(t *testing.T) {
 			t.Fatalf("%s: %v", tab, err)
 		}
 	}
-	quelle := CHQuelle{ch}
+	quelle := CHQuelle{CH: ch}
 	if ver, err := quelle.NeuesteVersion(ctx, q); err != nil || ver != v {
 		t.Fatalf("Version: %q %v", ver, err)
+	}
+	// Neuaufbau alter Fakten: mit FahrplanStand gilt die Version, die an diesem Tag die neueste war
+	if err := ch.Schreibe(ctx, "gtfs_version", [][]any{{q, "url", "spaeter", tag.AddDate(0, 0, 7), "", uint64(1)}}); err != nil {
+		t.Fatal(err)
+	}
+	for stand, soll := range map[time.Time]string{{}: "spaeter", tag: v, tag.AddDate(0, 0, 6): v, tag.AddDate(0, 0, 7): "spaeter"} {
+		if ver, err := (CHQuelle{CH: ch, FahrplanStand: stand}).NeuesteVersion(ctx, q); err != nil || ver != soll {
+			t.Fatalf("Version am %s: %q statt %q, %v", stand.Format(time.DateOnly), ver, soll, err)
+		}
+	}
+	if _, err := (CHQuelle{CH: ch, FahrplanStand: tag.AddDate(0, 0, -1)}).NeuesteVersion(ctx, q); err == nil {
+		t.Fatal("vor der ersten Version muss ein Fehler kommen")
 	}
 	p, err := quelle.LadeFahrplan(ctx, q, v, zone)
 	if err != nil {

@@ -2131,6 +2131,36 @@ sudo bash -c '. ./lib.sh; for q in $(ls /daten/fahrtenschreiber/daten/roh); do
 sudo ZWEIT_START="clickhouse sammler verarbeiter" bash ausrollen.sh main   # die Auskunft erst, wenn er aufgeholt hat
 ```
 
+### Neuaufbau neben dem Betrieb
+
+`deploy/zweit/neuaufbau.sh` baut die ganze Geschichte in der Datenbank `fahrtenschreiber_neu` derselben ClickHouse auf,
+während die öffentliche Seite mit `fahrtenschreiber` weiterläuft, und benennt am Ende beide um. Eigenes Compose-Projekt
+`oepnv-zweit-neu` (`neuaufbau.yml`), Ordner `/daten/oepnv/zweit/neuaufbau`.
+
+| Befehl | Was |
+|---|---|
+| `neuaufbau.sh beginnen` | Verarbeiter für die neue Datenbank starten; eine leere Datenbank beginnt je Quelle am ersten aufgezeichneten Tag |
+| `neuaufbau.sh stand` | Rückstand je Quelle, fertige Tage, abgewiesene Abfragen, Platte, Speicher |
+| `neuaufbau.sh fakten` | Fakten aller abgeschlossenen Tage, je Fahrplan ein Lauf; nach einem Abbruch einfach erneut |
+| `neuaufbau.sh vergleich` | Zeilen und Anteil mit Echtzeit je Tag in beiden Datenbanken |
+| `neuaufbau.sh tauschen` | letzte Tage schreiben, umbenennen, prüfen; bei einem Fehler gilt von selbst wieder der Stand davor |
+| `neuaufbau.sh zurueck` | wieder die alte Datenbank (`fahrtenschreiber_alt`) |
+| `neuaufbau.sh abbrechen --ja` | Neuaufbau verwerfen |
+
+**Fakten mit dem Fahrplan von damals.** Die Auskunft rechnet alle Tage mit dem neuesten Fahrplan. Für die Fakten alter Tage
+wäre das falsch: DELFI vergibt mit jeder Fassung (rund wöchentlich) neue Fahrt-Kennungen, und die Echtzeit eines Tages
+passt nur zu ihrer eigenen. Mit dem Fahrplan vom 20.12.2026 blieben von der Echtzeit des 18.12. 7,5 von 15 Mio.
+Änderungen ohne Fahrt, von der des 21.12. 0,7 von 11 Mio. `fakten` startet die Auskunft deshalb je Fassung einmal mit
+`auskunft.fahrplan_stand`, `editor.ab_tag` und `editor.bis_tag`; `ankunft_lauf.fahrplan` nennt die benutzte.
+
+Verarbeiter und Auskunft des Neuaufbaus haben `cpu_shares` 64 und `oom_score_adj` 800: Fehlt Speicher, trifft es sie
+zuerst, und der Verarbeiter macht bei seinem gesicherten Stand weiter. Für `fakten` hält das Skript den Verarbeiter an, weil
+beide zusammen nicht in den freien Speicher passen. Wer Datenbanken von Hand umbenennt: Die Sichten `…_aktuell` nennen
+ihre Datenbank beim Namen; der nächste Start von Verarbeiter oder Auskunft stellt sie richtig.
+
+Ablauf in einer Sandbox geprüft (Testdaten mit zwei Fahrplänen): Aufbau, Fakten je Fahrplan, Abbruch mitten im Tausch,
+Tausch, Rückweg. Mit den echten Daten noch nicht gelaufen.
+
 ### Umschalten der öffentlichen Seite
 
 oepnv.net zeigt nach dem Umschalten die neue Oberfläche aus dem zweiten Stapel. Umgeschaltet wird nur der Weg im

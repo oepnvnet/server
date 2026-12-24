@@ -347,6 +347,11 @@ func (e Einstellungen) Pruefe() error {
 	if _, err := time.Parse("2006-01-02", ed.AbTag); err != nil {
 		p.melde("editor.ab_tag = %q ist kein Datum. Form JJJJ-MM-TT eintragen, etwa \"2026-10-06\".", ed.AbTag)
 	}
+	if ed.BisTag != "" {
+		if _, err := time.Parse("2006-01-02", ed.BisTag); err != nil || ed.BisTag < ed.AbTag {
+			p.melde("editor.bis_tag = %q ist kein Datum ab editor.ab_tag (%s). Form JJJJ-MM-TT eintragen oder leer lassen.", ed.BisTag, ed.AbTag)
+		}
+	}
 	p.zahl("editor.erkunden_tage", int64(ed.ErkundenTage), 1, int64(max(ed.MaxZeitraumTage, 1)))
 	if len(ed.ErkundenDimensionen) == 0 {
 		p.melde("editor.erkunden_dimensionen ist leer. Mindestens eine Dimension eintragen, etwa \"linie\".")
@@ -462,6 +467,9 @@ func (e Einstellungen) Pruefe() error {
 	}
 	if _, ok := e.Quellen[a.FahrplanQuelle]; !ok || e.Quellen[a.FahrplanQuelle].Format != "gtfs" {
 		p.melde("auskunft.fahrplan_quelle = %q ist keine Quelle mit format = \"gtfs\". Namen aus [quellen] verwenden, etwa delfi_gtfs.", a.FahrplanQuelle)
+	}
+	if _, err := time.Parse("2006-01-02", a.FahrplanStand); a.FahrplanStand != "" && err != nil {
+		p.melde("auskunft.fahrplan_stand = %q ist kein Datum. Form JJJJ-MM-TT eintragen oder leer lassen (neuester Fahrplan).", a.FahrplanStand)
 	}
 	p.zahl("auskunft.sollzeiten_mindesthalte", int64(a.SollzeitenMindesthalte), 0, 1000)
 	for _, q := range a.SollzeitenErsatz {

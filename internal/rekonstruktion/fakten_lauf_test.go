@@ -99,6 +99,25 @@ func TestFaktenNeuSchreiben(t *testing.T) {
 }
 
 // Ohne Löschfähigkeit des Ziels lehnt der Faktenschreiber das Vormerken ab.
+// Der Neuaufbau rechnet je Fahrplan nur dessen Tage: editor.bis_tag begrenzt die Runde.
+func TestFaktenBisTag(t *testing.T) {
+	a := testAuskunft(t)
+	ziel := &faktenSpeicher{stand: map[Datum][2]int64{}}
+	e := einstellungen.Vorgaben().Editor
+	e.AbTag, e.BisTag = (testTag - 1).String(), testTag.String()
+	e.NachholenJeRunde = 31
+	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+5*86400, 0) }
+	if err := fs.Runde(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for tag, soll := range map[Datum]bool{testTag - 2: false, testTag - 1: true, testTag: true, testTag + 1: false} {
+		if _, da := ziel.stand[tag]; da != soll {
+			t.Errorf("%s geschrieben: %v, erwartet %v", tag, da, soll)
+		}
+	}
+}
+
 func TestFaktenNeuOhneLoescher(t *testing.T) {
 	a := testAuskunft(t)
 	e := einstellungen.Vorgaben().Editor

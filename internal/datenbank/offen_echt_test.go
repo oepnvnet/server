@@ -125,3 +125,45 @@ func TestOffeneFakten(t *testing.T) {
 		t.Fatalf("Bautabellen übrig: %v %v", n, err)
 	}
 }
+
+// Der Neuaufbau tauscht Datenbanken durch Umbenennen. Eine Merge-Sicht behält dabei den alten Namen der Datenbank; der
+// nächste Start muss sie auf die eigene stellen, sonst liest jede Auswertung aus der falschen oder scheitert.
+func TestOffeneFaktenNachUmbenennen(t *testing.T) {
+	adresse := os.Getenv("FS_TEST_CLICKHOUSE")
+	if adresse == "" {
+		t.Skip("FS_TEST_CLICKHOUSE nicht gesetzt")
+	}
+	ctx := context.Background()
+	passwort := os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT")
+	e := einstellungen.Vorgaben().ClickHouse
+	e.Adresse, e.Datenbank = adresse, "fahrtenschreiber_test_vorher"
+	alt, err := Verbinde(ctx, e, passwort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer alt.Schliesse()
+	const nachher = "fahrtenschreiber_test_nachher"
+	defer func() {
+		for _, d := range []string{e.Datenbank, nachher} {
+			alt.conn.Exec(ctx, abfrageTestOffen, "DROP DATABASE IF EXISTS "+d+" SYNC")
+		}
+	}()
+	if err := alt.conn.Exec(ctx, abfrageTestOffen, "DROP DATABASE IF EXISTS "+nachher+" SYNC"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alt.conn.Exec(ctx, abfrageTestOffen, "RENAME DATABASE "+e.Datenbank+" TO "+nachher); err != nil {
+		t.Fatal(err)
+	}
+	e.Datenbank = nachher
+	neu, err := Verbinde(ctx, e, passwort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer neu.Schliesse()
+	for _, x := range faktenTabellen() {
+		var n uint64
+		if err := neu.conn.QueryRow(ctx, abfrageTestOffen, "SELECT count() FROM "+Aktuell(x)).Scan(&n); err != nil {
+			t.Errorf("%s nach dem Umbenennen: %v", Aktuell(x), err)
+		}
+	}
+}
