@@ -5,6 +5,14 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Meldungen, die verspätet oder berichtigt in die Datenbank kommen, fehlen nicht mehr: Jeder offene Tag lädt alle halbe Stunde
+  am Stück neu (`auskunft.echtzeit_ganz_takt`), und Fakten schließen eine Fahrt nur mit einem solchen Tag. Damit gleichen die
+  Zahlen des Betriebs denen eines Neuaufbaus.
+- Fällt ein Zug unterwegs aus, behält er die Halte, an denen er schon war, auch wenn danach noch eine spätere Abfahrt gemeldet
+  war. Ein zurückgenommener Ausfall widerspricht einem späteren nicht mehr, und wer am Bahnsteig wartet, hört nichts von einem
+  Ausfall, wenn im selben Abruf Ersatz fährt. Der Vorlauf zählt nur Ankündigungen in die Richtung, in die es kam.
+  (`auskunft.reise_zeiten_stand` 12)
+
 ## 0.18.0 (24.12.2026)
 
 - MCP-Server für KI-Programme unter `/mcp` und mit `oepnv mcp`: sieben Werkzeuge für dieselben Fragen wie die API, nur lesend

@@ -176,16 +176,22 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 	planAb := ab.Add(-irisPlanSpielraum)
 	tag := z.Datum.Zeit()
 	// betriebstag in IRIS ist der Kalendertag des Halts; ein Betriebstag reicht über Mitternacht hinaus
-	rows, err := q.CH.Zeilen(ctx, abfrageLadeIris, `SELECT p.zugnummer, toInt64(toUnixTimestamp(if(c.art = 'dp', p.soll_ab, p.soll_an))), ifNull(toInt64(toUnixTimestamp(c.ist_zeit)), toInt64(0)),
+	// Beim Nachladen nur die Züge mit neuen Meldungen; am Stück braucht es die Liste nicht, sie wäre so groß wie der Plan. Beide
+	// Seiten verbindet der Hash der ID: Mit den IDs selbst brauchte ein ganzer Tag rund ein Gigabyte.
+	nurNeue := ""
+	if z.Stand(eq.Name) > 0 {
+		nurNeue = `AND (abgerufen >= @planab OR cityHash64(eva, iris_id) IN (SELECT cityHash64(eva, iris_id) FROM iris_aenderung
+				WHERE betriebstag BETWEEN @von AND @bis AND abgerufen >= @ab AND art IN ('ar', 'dp')))`
+	}
+	rows, err := q.CH.Zeilen(ctx, abfrageLadeIris, `SELECT p.plan.1, toInt64(if(c.art = 'dp', p.plan.3, p.plan.2)), ifNull(toInt64(toUnixTimestamp(c.ist_zeit)), toInt64(0)),
 		toUInt32(toUnixTimestamp(c.abgerufen)), c.art = 'dp', c.status = 'c'
-		FROM iris_aenderung AS c
-		INNER JOIN (SELECT eva, iris_id, argMax(zugnummer, abgerufen) AS zugnummer, argMax(soll_an, abgerufen) AS soll_an, argMax(soll_ab, abgerufen) AS soll_ab, min(abgerufen) AS geplant
-			FROM iris_plan WHERE betriebstag BETWEEN @von AND @bis AND (empty(@kategorien) OR kategorie IN (@kategorien))
-				AND (abgerufen >= @planab OR (eva, iris_id) IN (SELECT eva, iris_id FROM iris_aenderung WHERE betriebstag BETWEEN @von AND @bis AND abgerufen >= @ab AND art IN ('ar', 'dp')))
-			GROUP BY eva, iris_id) AS p
-			ON p.eva = c.eva AND p.iris_id = c.iris_id
-		WHERE c.betriebstag BETWEEN @von AND @bis AND (c.abgerufen >= @ab OR p.geplant >= @planab) AND c.art IN ('ar', 'dp')
-			AND if(c.art = 'dp', p.soll_ab, p.soll_an) IS NOT NULL AND (c.ist_zeit IS NOT NULL OR c.status IN ('c', 'p'))`,
+		FROM (SELECT cityHash64(eva, iris_id) AS id, art, ist_zeit, abgerufen, status FROM iris_aenderung
+			WHERE betriebstag BETWEEN @von AND @bis AND art IN ('ar', 'dp') AND (ist_zeit IS NOT NULL OR status IN ('c', 'p'))) AS c
+		INNER JOIN (SELECT cityHash64(eva, iris_id) AS id, min(abgerufen) AS geplant,
+				argMax((zugnummer, ifNull(toUnixTimestamp(soll_an), toUInt32(0)), ifNull(toUnixTimestamp(soll_ab), toUInt32(0))), abgerufen) AS plan
+			FROM iris_plan WHERE betriebstag BETWEEN @von AND @bis AND (empty(@kategorien) OR kategorie IN (@kategorien)) `+nurNeue+`
+			GROUP BY id) AS p ON p.id = c.id
+		WHERE (c.abgerufen >= @ab OR p.geplant >= @planab) AND if(c.art = 'dp', p.plan.3, p.plan.2) != 0`,
 		clickhouse.Named("von", tag), clickhouse.Named("bis", tag.AddDate(0, 0, 1)), clickhouse.Named("kategorien", append([]string{}, eq.Kategorien...)), clickhouse.Named("ab", ab), clickhouse.Named("planab", planAb))
 	if err != nil {
 		return fmt.Errorf("Echtzeit aus IRIS für den %s lässt sich nicht laden: %w", z.Datum, err)
@@ -238,14 +244,14 @@ var abfrageLadeIrisGeplant = datenbank.Benenne("lade_iris_geplant")
 // kennt (ausfaelleAusIRIS). Die Züge eines Laufs teilen die iris_id bis auf die Nummer des Halts am Ende.
 func (q CHQuelle) ladeIRISGeplant(ctx context.Context, z *Zeitleiste, eq Echtzeitquelle, idx irisVerzeichnis, ab, planAb time.Time) error {
 	tag := z.Datum.Zeit()
-	rows, err := q.CH.Zeilen(ctx, abfrageLadeIrisGeplant, `WITH aus AS (SELECT replaceRegexpOne(iris_id, '-[0-9]+$', '') AS lauf, max(abgerufen) AS letzter FROM iris_aenderung
+	rows, err := q.CH.Zeilen(ctx, abfrageLadeIrisGeplant, `WITH aus AS (SELECT cityHash64(replaceRegexpOne(iris_id, '-[0-9]+$', '')) AS lauf, max(abgerufen) AS letzter FROM iris_aenderung
 			WHERE betriebstag BETWEEN @von AND @bis AND status = 'c' AND art IN ('ar', 'dp') GROUP BY lauf)
-		SELECT nummer, ifNull(toInt64(toUnixTimestamp(an)), toInt64(0)), ifNull(toInt64(toUnixTimestamp(ab)), toInt64(0))
-		FROM (SELECT replaceRegexpOne(iris_id, '-[0-9]+$', '') AS lauf, argMax(zugnummer, abgerufen) AS nummer, argMax(soll_an, abgerufen) AS an,
-				argMax(soll_ab, abgerufen) AS ab, max(abgerufen) AS geholt
-			FROM iris_plan WHERE betriebstag BETWEEN @von AND @bis AND replaceRegexpOne(iris_id, '-[0-9]+$', '') IN (SELECT lauf FROM aus)
-			GROUP BY eva, iris_id)
-		WHERE geholt >= @planab OR lauf IN (SELECT lauf FROM aus WHERE letzter >= @ab)`,
+		SELECT plan.1, toInt64(plan.2), toInt64(plan.3) FROM (SELECT cityHash64(eva, iris_id) AS id,
+				argMax((zugnummer, ifNull(toUnixTimestamp(soll_an), toUInt32(0)), ifNull(toUnixTimestamp(soll_ab), toUInt32(0))), abgerufen) AS plan
+			FROM (SELECT eva, iris_id, zugnummer, soll_an, soll_ab, abgerufen, cityHash64(replaceRegexpOne(iris_id, '-[0-9]+$', '')) AS lauf
+				FROM iris_plan WHERE betriebstag BETWEEN @von AND @bis)
+			WHERE lauf IN (SELECT lauf FROM aus WHERE letzter >= @ab) OR abgerufen >= @planab AND lauf IN (SELECT lauf FROM aus)
+			GROUP BY id)`,
 		clickhouse.Named("von", tag), clickhouse.Named("bis", tag.AddDate(0, 0, 1)), clickhouse.Named("ab", ab), clickhouse.Named("planab", planAb))
 	if err != nil {
 		return fmt.Errorf("Halte der Züge mit Ausfällen für den %s lassen sich nicht aus IRIS laden: %w", z.Datum, err)

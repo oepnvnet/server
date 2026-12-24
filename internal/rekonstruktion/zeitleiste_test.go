@@ -46,10 +46,10 @@ func TestZeitleisteStandUndIst(t *testing.T) {
 	if l.Bedient[2] || !l.Bedient[1] {
 		t.Fatalf("C ausgelassen im Ist: %v", l.Bedient)
 	}
-	if k, ok := z.BekanntAb(0, 2, t1, Ist); !ok || k != t2 {
+	if k, ok := z.BekanntAb(p, 0, basis, 2, t1, Ist, &l); !ok || k != t2 {
 		t.Fatalf("Auslassung bekannt ab %d, erwartet %d", k, t2)
 	}
-	if _, ok := z.BekanntAb(0, 1, 0, Ist); ok {
+	if _, ok := z.BekanntAb(p, 0, basis, 1, 0, Ist, &l); ok {
 		t.Fatal("B1 war nie ausgelassen")
 	}
 	// erneutes Laden derselben Zeilen verdoppelt nichts; Ausfall der ganzen Fahrt

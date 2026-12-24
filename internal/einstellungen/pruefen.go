@@ -561,6 +561,7 @@ func (e Einstellungen) Pruefe() error {
 	p.zahl("auskunft.echtzeit_max_aenderungen", a.EchtzeitMaxAenderungen, 1_000_000, 2_000_000_000)
 	p.dauer("auskunft.tag_laden_zeitlimit", a.TagLadenZeitlimit, 10*time.Second, 2*time.Hour)
 	p.dauer("auskunft.nachladen", a.Nachladen, 10*time.Second, 24*time.Hour)
+	p.dauer("auskunft.echtzeit_ganz_takt", a.EchtzeitGanzTakt, time.Minute, 24*time.Hour)
 	p.dauer("auskunft.suchfenster", a.Suchfenster, 30*time.Minute, 48*time.Hour)
 	p.dauer("auskunft.max_reisedauer", a.MaxReisedauer, a.Suchfenster.D(), 72*time.Hour)
 	p.dauer("auskunft.verspaetung_puffer", a.VerspaetungPuffer, 0, 24*time.Hour)
