@@ -258,6 +258,14 @@ func (d *Dienst) Routen(mux *frische.Mux) {
 		}
 		schreibe(w, http.StatusOK, z)
 	})
+	mux.HandleFunc("GET /muster/zusammenhaenge", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
+		a, err := d.Zusammenhaenge(r.Context())
+		if err != nil {
+			fehlerAntwort(w, err)
+			return
+		}
+		schreibe(w, http.StatusOK, a)
+	})
 	mux.HandleFunc("GET /muster/nutzung", frische.Minute, func(w http.ResponseWriter, r *http.Request) {
 		n, err := d.Nutzung(r.Context())
 		if err != nil {

@@ -3,6 +3,19 @@
 Fortlaufendes Protokoll der Entscheidungen des Maintainers, neueste oben. Jede
 Entscheidung nennt Datum, Frage, Wahl und Begründung.
 
+## 24.12.2026 · Zusammenhänge auswerten
+
+Anlass: die Seite „Zusammenhänge“. Regeln aus der Recherche vom 17.12.2026 (Einheit ist der Tag, Gleiches mit Gleichem,
+Mindestzahlen, Bestätigung an einem zweiten Zeitraum).
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E75 | Ort der Rechnung | im Verarbeiter, einmal am Tag, über kleine Tageswerte; die Auskunft liest ein fertiges JSON | die öffentliche Seite rechnet nichts, und ein Neuaufbau füllt die Tabellen von selbst |
+| E76 | Vergleich | Schichten aus Ort, Tageszeit, Art des Tages und vier Wochen; Anteil verspäteter Halte statt mittlerer Minuten | wenige sehr späte Züge bestimmen den Mittelwert |
+| E77 | Unsicherheit | Ziehen ganzer Tage, bei Ferien ganzer Wochen | Halte eines Tages teilen Wetter und Störungen |
+| E78 | Regeln fest im Code | Mindestzahlen, Falscherkennungsrate und Echtzeit-Grenze sind keine Einstellungen; die Mindestzahlen kommen aus der Recherche, keine ist am Ergebnis nachgestellt | wer sie nach dem Ergebnis verschieben kann, findet immer etwas |
+| E79 | Streiks nicht | keine Frage dazu | Ausfälle ohne Meldung sehen aus wie fehlende Echtzeit |
+
 ## 17.12.2026 · Strecke je Gattung
 
 Anlass: Linus zur Grafik „Wer oft fährt, fährt pünktlicher“: „Can we also plot this against distance driven“.

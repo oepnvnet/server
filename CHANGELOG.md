@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zusammenhänge: `GET /muster/zusammenhaenge` sagt, wie viel öfter Busse und Bahnen bei Regen, rund um Heimspiele und in den
+  Ferien zu spät sind, verglichen mit gleichen Orten, Tageszeiten und Tagen, mit Zahl der Tage und Unsicherheit. Was die
+  Regeln nicht erfüllt, fehlt. Rechnet im Verarbeiter, sobald `umwelt.aktiv` an ist.
+
 ## 0.15.2 (24.12.2026)
 
 - Umweltdaten: Der zweite Stapel zeichnet Wetter, Pegel, Spielpläne und die übrigen Quellen auf; `umwelt-nachtrag.sh` holt die
