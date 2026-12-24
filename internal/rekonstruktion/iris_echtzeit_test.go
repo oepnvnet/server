@@ -188,14 +188,14 @@ func TestLadeIRISEcht(t *testing.T) {
 	plan := func(id, kategorie, nummer string, soll time.Time) []any {
 		return []any{tag, uint32(1), id, um(4, 0), kategorie, nummer, "", "", "", "", &soll, &soll, "", "", "", ""}
 	}
-	if err := ch.Schreibe(ctx, "iris_plan", [][]any{plan("a", "RE", "00101", um(8, 10)), plan("b", "ICE", "102", um(8, 15)), plan("c", "S", "103", um(8, 11))}); err != nil {
+	if err := ch.Schreibe(ctx, "iris_plan", [][]any{plan("a-1-2", "RE", "00101", um(8, 10)), plan("a-1-3", "RE", "00101", um(8, 30)), plan("b", "ICE", "102", um(8, 15)), plan("c", "S", "103", um(8, 11))}); err != nil {
 		t.Fatal(err)
 	}
 	aenderung := func(id string, abgerufen time.Time, ist *time.Time, status string) []any {
 		return []any{tag, uint32(1), id, abgerufen, "dp", ist, "", status, (*time.Time)(nil), "", ""}
 	}
 	spaeter := um(8, 40)
-	if err := ch.Schreibe(ctx, "iris_aenderung", [][]any{aenderung("a", um(7, 0), nil, "c"), aenderung("b", um(7, 0), &spaeter, ""), aenderung("c", um(7, 0), nil, "c")}); err != nil {
+	if err := ch.Schreibe(ctx, "iris_aenderung", [][]any{aenderung("a-1-2", um(7, 0), nil, "c"), aenderung("b", um(7, 0), &spaeter, ""), aenderung("c", um(7, 0), nil, "c")}); err != nil {
 		t.Fatal(err)
 	}
 	basis := testTag.Basis(p.Zone)
@@ -204,7 +204,7 @@ func TestLadeIRISEcht(t *testing.T) {
 		var l Lage
 		z.Lage(p, f, basis, Ist, &l)
 		k := map[int32]int{0: 1, 1: 0, 2: 0}[f]
-		return fmt.Sprintf("%v %v %+d", l.Echtzeit, l.Bedient[k], (l.Ab[k]-basis-int64(p.Ab[p.Start[f]+int32(k)]))/60)
+		return fmt.Sprintf("%v %v %+d", l.Echtzeit, !l.AbAus[k], (l.Ab[k]-basis-int64(p.Ab[p.Start[f]+int32(k)]))/60)
 	}
 	nurICE, alle := NeueZeitleiste(testTag), NeueZeitleiste(testTag)
 	quelle := Echtzeitquelle{Name: "iris", IRIS: true, Kategorien: []string{"ICE"}, Klassen: e.Auskunft.IRISEchtzeitKlassen}
@@ -221,8 +221,13 @@ func TestLadeIRISEcht(t *testing.T) {
 	if a, b, c := lage(alle, 0), lage(alle, 1), lage(alle, 2); a != "true false +0" || b != "true true +25" || c != "true false +0" {
 		t.Fatalf("alle Gattungen: %s, %s, %s", a, b, c)
 	}
+	// iris_plan nennt an 8:10 auch eine Ankunft und 8:30 als weiteren Halt, beide ohne Ausfall: F1 endet nicht dort
+	var l Lage
+	if alle.Lage(p, 0, basis, Ist, &l); l.Ausgefallen || !l.Bedient[1] || l.AnAus[1] || !l.Bedient[2] || l.iris[2] != [2]uint8{1, 1} {
+		t.Fatalf("Halte ohne Ausfall: %+v", l)
+	}
 	// Rücknahme ohne Zeit, beim Nachladen
-	if err := ch.Schreibe(ctx, "iris_aenderung", [][]any{aenderung("a", um(7, 30), nil, "p")}); err != nil {
+	if err := ch.Schreibe(ctx, "iris_aenderung", [][]any{aenderung("a-1-2", um(7, 30), nil, "p")}); err != nil {
 		t.Fatal(err)
 	}
 	vorher := alle.IRISZuordnung().Zugeordnet

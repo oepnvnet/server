@@ -618,7 +618,7 @@ func (rs *Reisender) abschnitteDesPlans(plan Weg, zug func(*Fahrplan, int32) str
 		}
 		rs.zeitleiste(a.Datum).Lage(p, a.Fahrt, basis, Ist, &l)
 		if l.Echtzeit {
-			x.Ausfall = l.Ausgefallen || !l.Bedient[a.PosVon] || !l.Bedient[a.PosNach]
+			x.Ausfall = l.Ausgefallen || l.AbAus[a.PosVon] || l.AnAus[a.PosNach] || a.PosNach > l.EndetNach(a.PosVon)
 			if !x.Ausfall {
 				ab, an := uhrMin(p, l.Ab[a.PosVon]), uhrMin(p, l.An[a.PosNach])
 				x.IstAb, x.IstAn = &ab, &an

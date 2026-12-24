@@ -255,7 +255,7 @@ func (a *Auskunft) tafelZeile(p *Fahrplan, f int32, pos int, soll int64, art str
 	switch {
 	case l.Ausgefallen:
 		z.Status = "ausgefallen"
-	case !l.Bedient[pos]:
+	case !l.Bedient[pos], art == "ab" && l.AbAus[pos], art == "an" && l.AnAus[pos]:
 		z.Status = "halt_entfaellt"
 	case !l.Echtzeit:
 		z.Status = "ohne_echtzeit"

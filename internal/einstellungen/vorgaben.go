@@ -456,7 +456,7 @@ func Vorgaben() Einstellungen {
 			ReiseZeitenMinTage:      10,
 			ReiseZeitenGleichzeitig: 2, // zwei Tage zugleich: je Tag rund 0,5 GB Verbindungen (Lübeck → München, 10.10.2026)
 			ReiseGleichzeitig:       1,
-			ReiseZeitenStand:        7, // 24.12.2026: 7 = mit zug und weitere je Fahrt; 6 = ohne Angaben des vorigen Laufs, doppelte Fahrten einmal; 5 = anderer Lauf erst nach bestätigtem Halt; 4 = ohne Angaben eines anderen Laufs (Zeitleiste.Lage); 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt
+			ReiseZeitenStand:        8, // 24.12.2026: 8 = Ausfälle aus IRIS je Ankunft und Abfahrt; 7 = mit zug und weitere je Fahrt; 6 = ohne Angaben des vorigen Laufs, doppelte Fahrten einmal; 5 = anderer Lauf erst nach bestätigtem Halt; 4 = ohne Angaben eines anderen Laufs (Zeitleiste.Lage); 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt
 			ReiseZeitenAufbewahrung: Dauer(90 * 24 * time.Hour),
 			ReiseZeitenNachtStunde:  5, // nach dem Abschluss des Vortags und dem nächtlichen Antwort-Abgleich
 			ReiseZeitenSpeicher:     2000,
@@ -505,7 +505,7 @@ func Vorgaben() Einstellungen {
 			Vorladen:                true,
 			VorladenTage:            7,
 			TagDateienTage:          35,
-			TagDateienStand:         4, // 24.12.2026: Echtzeit alter Tage über den Inhalt der Fahrten
+			TagDateienStand:         5, // 24.12.2026: 5 = Halte, die IRIS bei Zügen mit Ausfällen weiter führt; 4 = Echtzeit alter Tage über den Inhalt der Fahrten
 			TagDateienKompression:   "standard",
 			TagDateienMaxAbweichend: 1000, // 11.10.2026: je Ladung desselben Fahrplans 4 von 2,9 Mio. Fahrten mit anderen Sollzeiten
 			StartseiteTakt:          Dauer(time.Minute),

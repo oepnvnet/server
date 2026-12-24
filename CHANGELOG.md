@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Fällt nur ein Halt aus, gilt nicht mehr der ganze Zug als ausgefallen, und nimmt die Bahn einen Ausfall zurück, fährt der
+  Zug wieder. Endet ein Zug vorzeitig, zählt seine Ankunft dort, und die Tafel zeigt nur die Abfahrt als entfallen. Ausfälle
+  gelten auch, wenn zwei Unternehmen denselben Zug nennen. Meldungen ohne passenden Halt verdrängen keine Echtzeit mehr.
+  Tagesdateien und gespeicherte Reisen entstehen einmal neu (`auskunft.tag_dateien_stand` 5, `auskunft.reise_zeiten_stand` 8).
+
 ## 0.15.0 (24.12.2026)
 
 ## 0.14.37 (24.12.2026)

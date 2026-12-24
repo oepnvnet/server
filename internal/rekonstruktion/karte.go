@@ -263,7 +263,7 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 					k.halte[h] = kh
 				}
 				kh.klassen |= klasse
-				if !l.Bedient[i] {
+				if !l.Bedient[i] || i > 0 && l.AnAus[i] {
 					kh.ausfall++
 				} else {
 					kh.n++
@@ -278,7 +278,7 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 			if !l.Bedient[i] {
 				continue
 			}
-			if l.Echtzeit && vorher >= 0 && l.Ab[vorher] >= von && l.Ab[vorher] <= bis { // Abschnitte nur mit Echtzeit
+			if l.Echtzeit && vorher >= 0 && !l.AbAus[vorher] && !l.AnAus[i] && l.Ab[vorher] >= von && l.Ab[vorher] <= bis { // Abschnitte nur mit Echtzeit
 				hv := ort(p, p.HaltIdx[s+int32(vorher)])
 				if hv != h && (drin(hv) || drin(h)) {
 					sch := [2]int32{min(hv, h), max(hv, h)}
@@ -519,9 +519,9 @@ func (a *Auskunft) HaltFahrten(ctx context.Context, id string, t time.Time, ist 
 			if ort(p, h) != ziel {
 				continue
 			}
-			soll := basis + int64(p.Ab[s+int32(i)])
+			soll, faehrt := basis+int64(p.Ab[s+int32(i)]), l.Bedient[i] && !l.AbAus[i]
 			if s+int32(i) == e-1 {
-				soll = basis + int64(p.An[s+int32(i)])
+				soll, faehrt = basis+int64(p.An[s+int32(i)]), l.Bedient[i]
 			}
 			if soll < von || soll > bis {
 				continue
@@ -531,12 +531,12 @@ func (a *Auskunft) HaltFahrten(ctx context.Context, id string, t time.Time, ist 
 				Verkehr: Verkehrsklasse(p.Linien[f.Linie].Typ), Halt: p.Halte[h].Name, Status: "planmäßig",
 				Zug: a.zugname(p, fahrt), ZielName: a.zielName(p, p.HaltIdx[e-1])}
 			switch {
-			case !l.Bedient[i]:
+			case !faehrt:
 				x.Status = "ausgefallen"
 			case !l.Echtzeit:
 				x.Status = "ohne Echtzeit"
 			}
-			if l.Bedient[i] {
+			if faehrt {
 				istZeit := l.Ab[i]
 				if s+int32(i) == e-1 {
 					istZeit = l.An[i]
@@ -584,7 +584,7 @@ func durchfahrt(p *Fahrplan, netz *Streckennetz, zh Halt, ziel, fahrt int32, l *
 						f := p.Fahrten[fahrt]
 						h := HaltFahrt{Soll: time.Unix(soll, 0), Linie: p.Linien[f.Linie].Name, Richtung: p.Halte[p.HaltIdx[e-1]].Name,
 							Verkehr: Verkehrsklasse(p.Linien[f.Linie].Typ), Status: "Durchfahrt", Durchfahrt: true}
-						if !l.Bedient[vorher] || !l.Bedient[i] {
+						if l.AbAus[vorher] || l.AnAus[i] {
 							h.Status = "ausgefallen"
 						} else if l.Echtzeit {
 							ist := l.Ab[vorher] + int64(anteil*float64(l.An[i]-l.Ab[vorher]))

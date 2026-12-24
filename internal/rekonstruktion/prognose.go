@@ -133,7 +133,7 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 			jeVerkehr[v] = make([]prognoseSumme, len(stufen))
 		}
 		for i := 1; i < len(ist.Bedient); i++ {
-			if !ist.Bedient[i] || ist.an[i] == keinWert {
+			if ist.AnAus[i] || ist.an[i] == keinWert {
 				continue // ohne eigene Ist-Angabe am Halt gibt es nichts zu vergleichen
 			}
 			for j, vor := range stufen {
