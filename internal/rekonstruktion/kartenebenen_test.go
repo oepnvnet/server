@@ -56,7 +56,8 @@ func TestKartenAusfaelleDerNaechstenStunde(t *testing.T) {
 		t.Fatalf("F1 fällt aus und führe um 8:10 am Bahnhof ab (Anfang 8:00 ist vorbei, Christusplatz ist das Ziel): %v", je)
 	}
 	l := a.ausfaelle(x, kachelVon(ausfallKachel, 52.1, 13))
-	if len(l) != 2 || l[0].Name != "Bahnhof" || l[0].N != 1 {
+	// geplant sind am Bahnhof bis 9:05 Uhr F1 (8:10), F2 (8:15) und F3 (8:11); F7 endet dort
+	if len(l) != 2 || l[0].Name != "Bahnhof" || l[0].N != 1 || l[0].Von != 3 {
 		t.Fatalf("Kachel: %+v", l)
 	}
 }

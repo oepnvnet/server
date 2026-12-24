@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -189,26 +190,72 @@ type KachelAusfall struct {
 	Name string  `json:"name"`
 	Lon  float64 `json:"lon"`
 	Lat  float64 `json:"lat"`
-	N    int32   `json:"n"` // ausgefallene Abfahrten in der nächsten Stunde
+	N    int32   `json:"n"`   // ausgefallene Abfahrten in der nächsten Stunde
+	Von  int32   `json:"von"` // so viele waren geplant
 }
 
 func (a *Auskunft) ausfaelle(x *fahrzeugStand, k uint64) []KachelAusfall {
 	h := a.kartenHalteVon(x.p)
 	je := map[int32]int32{}
+	stationen := map[int32]bool{} // Punkte der Kachel mit Ausfällen
 	for s, n := range x.ausfaelle {
 		o := h.punktVon(s)
 		if q := x.p.Halte[o]; kachelVon(ausfallKachel, q.Lat, q.Lon) == k {
 			je[o] += n
+			stationen[o] = true
 		}
 	}
+	geplant := a.geplanteAbfahrten(x, h, stationen)
 	aus := make([]KachelAusfall, 0, len(je))
 	for s, n := range je {
 		q := x.p.Halte[s]
-		aus = append(aus, KachelAusfall{Name: h.namen.von(x.p, s), Lon: rund5(q.Lon), Lat: rund5(q.Lat), N: n})
+		aus = append(aus, KachelAusfall{Name: h.namen.von(x.p, s), Lon: rund5(q.Lon), Lat: rund5(q.Lat), N: n, Von: max(n, geplant[s])})
 	}
 	slices.SortFunc(aus, func(a, b KachelAusfall) int {
 		return cmp.Or(cmp.Compare(b.N, a.N), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Lon, b.Lon))
 	})
+	return aus
+}
+
+// geplanteAbfahrten zählt je Punkt die Abfahrten laut Fahrplan in dem Fenster, in dem zaehle die Ausfälle zählt. Ob 2 von 3
+// oder 2 von 200 Abfahrten ausfallen, ist für die Karte der Unterschied. Der Stand selbst kennt nicht alle: Fahrten ohne
+// Echtzeit, die erst später beginnen, rechnet er nicht.
+func (a *Auskunft) geplanteAbfahrten(x *fahrzeugStand, h *kartenHalte, punkte map[int32]bool) map[int32]int32 {
+	p := x.p
+	aus := make(map[int32]int32, len(punkte))
+	idx := p.index()
+	if idx == nil || len(punkte) == 0 {
+		return aus
+	}
+	// die Stationen, die zu einem dieser Punkte gehören
+	var orte []int32
+	for s := range punkte {
+		orte = append(orte, s)
+	}
+	for s, o := range h.punkt {
+		if punkte[o] {
+			orte = append(orte, s)
+		}
+	}
+	for _, tag := range a.kartenTage(p, time.Unix(x.stand, 0)) {
+		if p.Gueltig(tag) != nil {
+			continue
+		}
+		basis, aktiv := tag.Basis(p.Zone), p.aktivBits(tag)
+		for _, b := range orte {
+			for e := idx.ortStart[b]; e < idx.ortStart[b+1]; e++ {
+				m, stelle := idx.ortMuster[e], int32(idx.ortStelle[e])
+				if idx.kopf[m]+stelle == idx.kopfEnde[m]-1 {
+					continue // am letzten Halt fährt nichts ab
+				}
+				for _, f := range idx.fahrtenAb(m, x.stand-basis-int64(idx.nach[m]), x.stand+ausfallVoraus-basis-int64(idx.vor[m])) {
+					if ab := basis + int64(p.Ab[p.Start[f]+stelle]); ab >= x.stand && ab <= x.stand+ausfallVoraus && aktiv.hat(f) && !p.Fahrten[f].OhneSollzeiten {
+						aus[h.punktVon(b)]++
+					}
+				}
+			}
+		}
+	}
 	return aus
 }
 
@@ -278,7 +325,18 @@ func (a *Auskunft) halteRouten(mux *frische.Mux) {
 		if a.kopfFuerStand(w, r, x, abgeschlossen) {
 			return
 		}
-		schreibeKompakt(w, r, http.StatusOK, map[string]any{"stand": x.stand, "bis": time.Unix(x.stand+ausfallVoraus, 0).In(a.zone).Format(time.RFC3339),
-			"halte": a.ausfaelle(x, kachelSchl(z, kx, ky))})
+		// im Speicher der Fahrzeugkacheln, mit negativer Zoomstufe: Alle Besucher eines Stands teilen sich eine Rechnung
+		sch := kachelSchluessel{x.p.kennung(), x.stand, -z, kx, ky}
+		b, ok := a.fahrzeuge.kacheln.Hole(sch)
+		if !ok {
+			if b, err = json.Marshal(map[string]any{"stand": x.stand, "bis": time.Unix(x.stand+ausfallVoraus, 0).In(a.zone).Format(time.RFC3339),
+				"halte": a.ausfaelle(x, kachelSchl(z, kx, ky))}); err != nil {
+				a.kartenFehler(w, err)
+				return
+			}
+			a.legeFuer(x.p, func() { a.fahrzeuge.kacheln.Lege(sch, b, int64(len(b))) })
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Write(b)
 	})
 }
