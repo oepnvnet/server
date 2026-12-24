@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.13 (24.12.2026)
+
 - Ausrollen ohne Unterbrechung: Der neue Stand der Auskunft startet neben dem laufenden und übernimmt erst, wenn er alles
   geladen hat; wird er nicht bereit, bleibt der bisherige. Reicht der Speicher nicht für beide, sagt `ausrollen.sh` es und
   wechselt wie bisher. ClickHouse, Sammler und Verarbeiter starten nur neu, wenn sich an ihnen etwas geändert hat. Neu:
