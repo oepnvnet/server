@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.1 (24.12.2026)
+
 - Fällt nur ein Halt aus, gilt nicht mehr der ganze Zug als ausgefallen, und nimmt die Bahn einen Ausfall zurück, fährt der
   Zug wieder. Endet ein Zug vorzeitig, zählt seine Ankunft dort, und die Tafel zeigt nur die Abfahrt als entfallen. Ausfälle
   gelten auch, wenn zwei Unternehmen denselben Zug nennen. Meldungen ohne passenden Halt verdrängen keine Echtzeit mehr.

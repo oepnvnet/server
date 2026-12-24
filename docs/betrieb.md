@@ -1389,7 +1389,7 @@ sollte. Der DELFI-Feed meldet Ausfälle aber fast nie. Gemessen am 15.12.2026, Z
 Arbeitsspeicher je Tag und 14 MB für das Verzeichnis der Fahrten je offenem Tag; die Abfrage beim Nachladen braucht 0,08 s
 Rechenzeit in ClickHouse je Minute (vorher 0,18 s), ein ganzer Tag 1,5 s und 250 MiB.
 
-Seit Version @@VERSION@@ reißt ein ausgefallener Halt nicht mehr den ganzen Zug mit. Gemessen an Zügen und S-Bahnen vom
+Seit Version 0.15.1 reißt ein ausgefallener Halt nicht mehr den ganzen Zug mit. Gemessen an Zügen und S-Bahnen vom
 14. und 15.12.2026: 20 und 25 Züge galten als ganz ausgefallen, obwohl sie Teile ihres Wegs fuhren; an 700 bis 760
 Halten je Tag kam der Zug an, stand aber als ausgelassen da, und an 560 bis 680 zählte eine Ankunft, die ausfiel. Die
 Ausfallquote sinkt um 0,04 Prozentpunkte; Busse und Bahnen ohne IRIS ändern sich nicht. An 550 bis 600 Halten hinter
