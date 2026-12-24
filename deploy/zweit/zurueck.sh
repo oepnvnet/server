@@ -20,6 +20,7 @@ haupt() {
   jetzt=$(cat "$ZWEIT_WURZEL/stand")
   exec 9>"$ZWEIT_SPERRE"
   flock -w 900 9 || fehler "Ein Ausrollen des zweiten Stapels läuft (Sperre $ZWEIT_SPERRE)."
+  ein_sammler
   echo "Zurück: ${jetzt:0:12} -> ${vorher:0:12} ($(date -u '+%F %T UTC'))"
 
   git -c safe.directory="$ZWEIT_REPO" -C "$ZWEIT_REPO" checkout --quiet --force --detach "$vorher"

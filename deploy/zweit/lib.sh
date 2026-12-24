@@ -17,8 +17,14 @@ ZWEIT_REPO="$ZWEIT_WURZEL/repo"
 # ID des laufenden Abbilds als ZWEIT_IMAGE. Nicht in .env: die ist auch die Umgebung der Dienste, und compose erstellte
 # mit jeder neuen ID auch ClickHouse neu.
 ZWEIT_ABBILD="$ZWEIT_WURZEL/abbild.env"
+# da, solange der Sammler dieses Stapels alle Quellen abruft (sammler-uebernehmen.sh): Quellen, Ordner und Grenzen
+ZWEIT_UEBERNAHME="$ZWEIT_WURZEL/uebernahme.env"
 # ZWEIT_START: nur diese Dienste starten und prüfen (Vorgabe alle), etwa beim ersten Aufbau "clickhouse"
 : "${ZWEIT_START:=clickhouse sammler verarbeiter auskunft}"
+# Gibt es die Datei strecken.an im Ordner des Stapels, gehören gleise und strassen dazu (docs/betrieb.md, „Streckendateien“)
+if [ -e "$ZWEIT_WURZEL/strecken.an" ] && [ "$ZWEIT_START" = "clickhouse sammler verarbeiter auskunft" ]; then
+  ZWEIT_START="$ZWEIT_START gleise strassen"
+fi
 ZWEIT_DIENSTE=$(printf '%s
 ' $ZWEIT_START | { grep -vx clickhouse || true; } | tr '
 ' ' ')
@@ -32,6 +38,7 @@ dc() {
   [ -r "$ZWEIT_ENV" ] || fehler "$ZWEIT_ENV fehlt oder ist nicht lesbar; ohne sie nähme compose die Vorgaben. Als root ausführen."
   local abbild=()
   [ -r "$ZWEIT_ABBILD" ] && abbild=(--env-file "$ZWEIT_ABBILD")
+  [ -r "$ZWEIT_UEBERNAHME" ] && abbild+=(--env-file "$ZWEIT_UEBERNAHME")
   # Prüfsumme der Dateien von ClickHouse als Label: ändert sich eine, erstellt compose den Container neu. Ohne sie bliebe
   # er beim alten Stand, denn eingebundene Dateien zählen für compose nicht.
   ZWEIT_CLICKHOUSE_KONFIG=$(cat "$ZWEIT_REPO"/deploy/zweit/clickhouse/*.xml "$ZWEIT_REPO"/deploy/clickhouse/p*.xml | sha256sum | cut -c1-16) \
@@ -46,6 +53,14 @@ abbild_merken() {
   printf '# von ausrollen.sh oder zurueck.sh geschrieben: %s\nZWEIT_IMAGE=%s\n' "$1" "$id" > "$ZWEIT_ABBILD.neu"
   chmod 644 "$ZWEIT_ABBILD.neu"
   mv "$ZWEIT_ABBILD.neu" "$ZWEIT_ABBILD"
+}
+
+# ein_sammler: bricht ab, wenn nach der Übernahme auch der bisherige Sammler läuft. Zwei Sammler im selben Rohspeicher
+# zerstören sich die Segmente.
+ein_sammler() {
+  [ -e "$ZWEIT_UEBERNAHME" ] || return 0
+  [ "$(docker inspect -f '{{.State.Running}}' "${ALT_SAMMLER:-deploy-sammler-1}" 2>/dev/null || echo false)" = true ] || return 0
+  fehler "Der bisherige Sammler (${ALT_SAMMLER:-deploy-sammler-1}) läuft neben dem neuen im selben Rohspeicher. Einen sofort anhalten: docker stop ${ALT_SAMMLER:-deploy-sammler-1}"
 }
 
 # ordner_anlegen: eigene Datenordner mit den Eigentümern der Container (ClickHouse 101, Go-Dienste 65532)
