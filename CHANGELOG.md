@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- `next.oepnv.net` entfällt: Der Eingang liefert den Kartengrund selbst aus, und die öffentliche Seite zeigt die neue
+  Oberfläche. `deploy/next`, der Weg im Eingang und der Eintrag in authentik sind entfernt.
+
 ## 0.14.18 (24.12.2026)
 
 - Zweiter Stapel: `deploy/zweit/neuaufbau.sh` baut die ganze Geschichte in einer zweiten Datenbank neben der laufenden auf,

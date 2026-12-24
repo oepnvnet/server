@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Kartengrund einrichten: Skript nach /opt/oepnv-karte, Timer für den monatlichen Abruf, beim ersten Mal den Grund
-# holen (5,8 GB, gut 10 Minuten). Ausgeliefert wird er von next (deploy/next/Caddyfile, /kartengrund/*) und nach dem
-# Wechsel vom Eingang (deploy/proxy).
+# holen (5,8 GB, gut 10 Minuten). Ausgeliefert wird er vom Eingang (deploy/proxy).
 # Aufruf auf dem Rechner mit dem Repo:  bash deploy/karte/ausrollen.sh   (ZIEL=... für einen anderen SSH-Namen als oepnv)
 set -euo pipefail
 

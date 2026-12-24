@@ -37,8 +37,7 @@
 
 # Kartengrund der Karte /karte (deploy/karte): eine PMTiles-Datei, die MapLibre in Stücken per Range-Anfrage liest,
 # direkt aus /daten/oepnv/karte/kartengrund (in compose.yml nur lesend eingebunden), ohne encode. Liegt die Datei hier
-# nicht (Ordner noch nicht eingebunden), geht die Anfrage weiter an den Dienst dahinter; so schadet die Zeile weder
-# vor noch nach dem Wechsel der öffentlichen Seite auf den zweiten Stapel.
+# nicht, geht die Anfrage weiter an die Auskunft, die 404 antwortet.
 (kartengrund) {
 	@kartengrund {
 		path /kartengrund/*
@@ -62,20 +61,6 @@
 	handle @anmeldung {
 		header X-Robots-Tag noindex
 		reverse_proxy oepnv-anmeldung:9000
-	}
-
-	# next.oepnv.net: neue Oberfläche (deploy/next), vorläufig mit den Daten der laufenden Auskunft. Sobald der zweite
-	# Stapel läuft, zeigt das Ziel auf dessen Auskunft.
-	@next host next.oepnv.net
-	handle @next {
-		header X-Robots-Tag noindex
-		route {
-			import anmeldung
-			import kartengrund
-			reverse_proxy oepnv-next:8080 {
-				flush_interval -1
-			}
-		}
 	}
 
 	# Grafana (deploy/monitoring): erst die Sitzung bei authentik, dann meldet Grafana selbst per OIDC an
@@ -133,12 +118,6 @@
 	# führt der Rückweg (eingang-neu-laden.sh --zurueck).
 	handle {
 		import kartengrund
-		# Solange der laufende Container den Ordner des Kartengrunds nicht eingebunden hat (das braucht einen neuen
-		# Container), liefert ihn der Dienst hinter next.oepnv.net, der dieselben Dateien einbindet.
-		@kartengrund_next path /kartengrund/*
-		handle @kartengrund_next {
-			reverse_proxy oepnv-next:8080
-		}
 		reverse_proxy oepnv-zweit-auskunft-1:8083 {
 			# Antworten mit Fortschritt (/reise/zeiten) sofort weiterreichen
 			flush_interval -1
