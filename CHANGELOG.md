@@ -10,6 +10,8 @@ in Konfiguration, Datenformat oder API.
   gelten auch, wenn zwei Unternehmen denselben Zug nennen. Meldungen ohne passenden Halt verdrängen keine Echtzeit mehr.
   Tagesdateien und gespeicherte Reisen entstehen einmal neu (`auskunft.tag_dateien_stand` 5, `auskunft.reise_zeiten_stand` 8).
 
+## 0.15.0 (24.12.2026)
+
 ## 0.14.37 (24.12.2026)
 
 - Zweiter Stapel: `sammler-uebernehmen.sh` nimmt Quellen, die nur er abrief (Umweltdaten), mit in den gemeinsamen Rohspeicher
