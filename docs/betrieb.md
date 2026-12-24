@@ -1949,6 +1949,9 @@ Gemessen auf dem Server ohne Zwischenspeicher; Ausgangslage aus `system.query_lo
 |---|---|---|---|
 | Suche beim Tippen, ein Tag | 0,24–0,66 s | 0,09–0,19 s | kleinste Tabelle mit allen Spalten (`ankunft_bahnhof`), Dimensionen mit `zusatz_spalten` |
 | Suche beim Tippen, 30 Tage | 1,1–4,1 s | 0,36–1,08 s | ebenso |
+| Seite eines Zugs, 28 Tage, je Abfrage (24.12.2026) | 5,5 s, 155 Mio. Zeilen | 0,3 s, 4 Mio. Zeilen | Bedingung auf Zug oder Linie nennt auch die Spalte `linie`, nach der `ankunft` sortiert ist (`linie_vor` in `verzeichnis.toml`) |
+| Suche nach Zügen beim Tippen (24.12.2026) | 2–12 s | 0,5–1 s | ein Wort muss im Zug stehen (`suche_im_namen`), alles andere fällt vor dem Gruppieren weg |
+| Linien eines Halts (`/erkunden/verbindungen` mit `nur_linien`, 24.12.2026) | 4–10 s | 0,1–0,3 s | ohne Laufwege und Fahrplan |
 | Netz einer Linie oder eines Zugs | 3,0–3,6 s | 0,46–0,72 s | `planFahrten` mit Vorfilter auf `gtfs_fahrt`, Name je Linie per Fensterfunktion, Verläufe über die Obermenge |
 | Verbindungen am Bahnhof Hamburg Hbf | 4,5–8,1 s | 1,4–1,7 s | ebenso; Gleis- und Straßendatei lädt die Auskunft beim Start |
 

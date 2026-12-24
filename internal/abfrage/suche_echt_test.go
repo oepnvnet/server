@@ -89,6 +89,9 @@ func TestOrtssucheReihenfolgeEcht(t *testing.T) {
 		{"bahnhof", "Hamburg", "Hamburg Hbf"},
 		{"bahnhof", "Berlin Hauptbahnhof", "Berlin Hbf"},
 		{"bahnhof", "Stuttgart", "Stuttgart Hbf"},
+		{"gemeinde", "koeln", "Köln"}, // ohne Umlaute getippt
+		{"gemeinde", "MUENCHEN", "München"},
+		{"bahnhof", "koeln hbf", "Köln Hbf"},
 	} {
 		w, err := d.Werte(ctx, WerteFrage{Dimension: f.dimension, Suche: f.suche, Frage: frage})
 		if err != nil {
