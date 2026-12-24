@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.11 (24.12.2026)
+
 - Dienste `gleise` und `strassen`: Ob es etwas zu tun gibt, entscheiden sie jetzt am Kopf der gespeicherten Dateien. Bisher
   lud `strassen` dafür alle sechs Stunden das ganze Straßennetz (6 bis 8 GB); auf der VM ging dabei der Speicher aus, und
   der Kernel beendete andere Dienste. Nach jeder Runde geben sie ihren Speicher zurück. Ältere Netzdateien gelten weiter
