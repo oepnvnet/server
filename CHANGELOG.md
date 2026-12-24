@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- `/karte/tafel` liefert mit `bis` alle Fahrten eines Zeitraums in einer Antwort, etwa eine ganze Stunde. Ohne `bis`
+  verdrängen verspätete Fahrten von vorher keine pünktlichen mehr; neues Feld `gekuerzt`. #154
+
 ## 0.15.11 (24.12.2026)
 
 - `klauspost/compress` 1.21: Stufe 19 beim nächtlichen Nachverdichten packt wie bisher. Das neue, viel langsamere

@@ -38,7 +38,7 @@ func TestTafelNenntZugUndZiel(t *testing.T) {
 	p.Linien[0].Name, p.Fahrten[0].Nummer = "ICE 19", "556"
 	p.Halte[p.HaltNach["C"]].Name = "Hauptbahnhof"
 	a.MitGemeinden(func(lat, lon float64) string { return "Kassel" })
-	tafel, err := a.Bahntafel(context.Background(), "Anfang", time.Unix(zeit(p, 7, 55), 0), "ab", "", nil)
+	tafel, err := a.Bahntafel(context.Background(), "Anfang", time.Unix(zeit(p, 7, 55), 0), time.Time{}, "ab", "", nil)
 	if err != nil || len(tafel.Zeilen) == 0 {
 		t.Fatalf("%+v %v", tafel, err)
 	}

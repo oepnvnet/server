@@ -46,7 +46,7 @@ func TestMusterIndexGleicheAntworten(t *testing.T) {
 				for _, wissen := range []string{"", "ist", "stand"} {
 					for _, verkehr := range []map[string]bool{nil, verkehrAus("bus")} {
 						f := func() any {
-							tafel, err := a.Bahntafel(ctx, name, t0, art, wissen, verkehr)
+							tafel, err := a.Bahntafel(ctx, name, t0, time.Time{}, art, wissen, verkehr)
 							if err != nil {
 								return err.Error()
 							}
