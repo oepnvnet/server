@@ -1,13 +1,20 @@
 package gleise
 
 import (
+	"encoding/gob"
+	"errors"
+	"github.com/paulmach/osm"
 	"math"
+	"math/rand/v2"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/paulmach/osm"
+	"github.com/klauspost/compress/zstd"
 )
 
 func TestLiesTempo(t *testing.T) {
@@ -171,5 +178,80 @@ func TestNetzDateiTempo(t *testing.T) {
 	}
 	if _, _, err := LiesNetz(alt, f, 250); err == nil || !strings.Contains(err.Error(), "Fassung") {
 		t.Fatalf("Netz ohne Tempo muss neu gelesen werden: %v", err)
+	}
+}
+
+// Der Dienst strassen fragt alle sechs Stunden, ob es etwas zu tun gibt. Dafür darf er weder das Netz (rund 6 GB) noch
+// die Strecken laden: Bis zum 24.12.2026 ging der VM dabei der Speicher aus. Beide Köpfe müssen sich auch dann lesen
+// lassen, wenn der Rest der Datei fehlt.
+func TestKoepfeOhneInhalt(t *testing.T) {
+	ordner := t.TempDir()
+	pfad := filepath.Join(ordner, "netz.gob.zst")
+	f := Filter{Schluessel: "highway", Arten: []string{"primary"}}
+	n := tempoNetz()
+	n.Arten = f.Arten
+	zufall := rand.New(rand.NewPCG(1, 2))
+	for range 200_000 { // unpackbare Punkte: der Inhalt füllt viele zstd-Blöcke
+		n.Knoten = append(n.Knoten, Punkt{zufall.Float64() * 90, zufall.Float64() * 90})
+	}
+	geladen := time.Date(2026, 12, 5, 2, 0, 0, 0, time.UTC)
+	if err := SchreibeNetz(pfad, n, f, []NetzQuelle{{URL: "https://example.org/a.osm.pbf", Geladen: geladen}}); err != nil {
+		t.Fatal(err)
+	}
+	strecken := filepath.Join(ordner, "strassen.json.gz")
+	d := &Datei{Fassung: Fassung, Fahrplan: "delfi abc", OSMDateien: 1, Erstellt: geladen.Add(time.Hour), Toleranzen: []float64{1, 30}}
+	for i := range 20_000 {
+		d.Strecken = append(d.Strecken, Strecke{Von: strconv.Itoa(i), Nach: strconv.FormatUint(zufall.Uint64(), 36)})
+	}
+	if err := Schreibe(strecken, d); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{pfad, strecken} { // hintere Hälfte abschneiden
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(p, info.Size()/2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q, err := LiesNetzQuellen(pfad, f)
+	if err != nil || len(q) != 1 || !q[0].Geladen.Equal(geladen) {
+		t.Fatalf("Quellen aus dem Kopf: %v, %v", q, err)
+	}
+	if _, err := LiesNetzQuellen(pfad, Filter{Schluessel: "highway", Arten: []string{"tertiary"}}); err == nil {
+		t.Error("ein Netz für andere Arten darf nicht passen")
+	}
+	k, err := LiesDateiKopf(strecken)
+	if err != nil || k.Fahrplan != d.Fahrplan || k.Fassung != Fassung || !k.Erstellt.Equal(d.Erstellt) || len(k.Toleranzen) != 2 {
+		t.Fatalf("Kopf der Streckendatei: %+v, %v", k, err)
+	}
+}
+
+// Netze von vor der Trennung haben Kopf und Inhalt in einer Nachricht und müssen lesbar bleiben.
+func TestNetzDateiInEinemStueck(t *testing.T) {
+	pfad := filepath.Join(t.TempDir(), "alt.gob.zst")
+	datei, err := os.Create(pfad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, err := zstd.NewWriter(datei)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alt := struct {
+		Fassung int
+		Arten   []string
+		Quellen []NetzQuelle
+		Knoten  [][2]float32
+		Kanten  []netzKante
+	}{2, []string{"rail"}, []NetzQuelle{{URL: "https://example.org/a.osm.pbf"}}, [][2]float32{{50, 7}, {50.01, 7}},
+		[]netzKante{{A: 0, B: 1, Tempo: 80, Punkte: [][2]float32{{50, 7}, {50.01, 7}}}}}
+	if err := errors.Join(gob.NewEncoder(z).Encode(alt), z.Close(), datei.Close()); err != nil {
+		t.Fatal(err)
+	}
+	n, q, err := LiesNetz(pfad, Filter{Arten: []string{"rail"}}, 250)
+	if err != nil || len(q) != 1 || len(n.Kanten) != 1 || n.Kanten[0].Tempo != 80 {
+		t.Fatalf("älteres Netz: %v, %v", q, err)
 	}
 }

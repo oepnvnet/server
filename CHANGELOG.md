@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Dienste `gleise` und `strassen`: Ob es etwas zu tun gibt, entscheiden sie jetzt am Kopf der gespeicherten Dateien. Bisher
+  lud `strassen` dafür alle sechs Stunden das ganze Straßennetz (6 bis 8 GB); auf der VM ging dabei der Speicher aus, und
+  der Kernel beendete andere Dienste. Nach jeder Runde geben sie ihren Speicher zurück. Ältere Netzdateien gelten weiter
+  und bekommen den Kopf bei der ersten Runde.
+
 ## 0.14.10 (24.12.2026)
 
 - oepnv.net fällt nicht mehr mehrmals am Tag für bis zu eine Minute aus. Im zweiten Stapel rechnet die Auskunft einen Tag
