@@ -21,7 +21,7 @@ func TestRadolanZelleSQLGleichGo(t *testing.T) {
 		t.Skip("FS_TEST_CLICKHOUSE nicht gesetzt")
 	}
 	e := einstellungen.Vorgaben().ClickHouse
-	e.Adresse, e.Datenbank = adresse, "fahrtenschreiber_test"
+	e.Adresse, e.Datenbank = adresse, "fahrtenschreiber_test_datenbank"
 	c, err := datenbank.Verbinde(context.Background(), e, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
 	if err != nil {
 		t.Fatal(err)

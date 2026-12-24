@@ -30,7 +30,7 @@ func TestOrdneFahrt(t *testing.T) {
 	}
 }
 
-// Läuft nur mit FS_TEST_CLICKHOUSE=host:port und FS_TEST_CLICKHOUSE_PASSWORT (Datenbank fahrtenschreiber_test).
+// Läuft nur mit FS_TEST_CLICKHOUSE=host:port und FS_TEST_CLICKHOUSE_PASSWORT (Datenbank fahrtenschreiber_test_rekonstruktion).
 func TestCHQuelleEcht(t *testing.T) {
 	adresse := os.Getenv("FS_TEST_CLICKHOUSE")
 	if adresse == "" {
@@ -38,7 +38,7 @@ func TestCHQuelleEcht(t *testing.T) {
 	}
 	ctx := context.Background()
 	e := einstellungen.Vorgaben().ClickHouse
-	e.Adresse, e.Datenbank = adresse, "fahrtenschreiber_test"
+	e.Adresse, e.Datenbank = adresse, "fahrtenschreiber_test_rekonstruktion"
 	ch, err := datenbank.Verbinde(ctx, e, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
 	if err != nil {
 		t.Fatal(err)

@@ -12,7 +12,7 @@ import (
 
 // Gleiswechsel, Ursachen und Entstehung mit stunden (#48): nur Halte, Meldungen und Ankünfte ab dem Beginn der Stunde
 // stunden-1 vor der laufenden (Ortszeit) zählen. Jetzt ist 10:30 Ortszeit, stunden = 3: ab 8 Uhr.
-// Läuft nur mit FS_TEST_CLICKHOUSE=host:port und FS_TEST_CLICKHOUSE_PASSWORT (Datenbank fahrtenschreiber_test).
+// Läuft nur mit FS_TEST_CLICKHOUSE=host:port und FS_TEST_CLICKHOUSE_PASSWORT (Datenbank fahrtenschreiber_test_abfrage).
 func TestMusterLetzteStundenEcht(t *testing.T) {
 	adresse := os.Getenv("FS_TEST_CLICKHOUSE")
 	if adresse == "" {
@@ -20,7 +20,7 @@ func TestMusterLetzteStundenEcht(t *testing.T) {
 	}
 	ctx := context.Background()
 	ce := einstellungen.Vorgaben().ClickHouse
-	ce.Adresse, ce.Datenbank = adresse, "fahrtenschreiber_test"
+	ce.Adresse, ce.Datenbank = adresse, "fahrtenschreiber_test_abfrage"
 	ch, err := datenbank.Verbinde(ctx, ce, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
 	if err != nil {
 		t.Fatal(err)

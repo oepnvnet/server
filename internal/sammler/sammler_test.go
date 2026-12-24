@@ -25,8 +25,13 @@ import (
 
 func TestSammlerZeichnetAuf(t *testing.T) {
 	var n atomic.Int32
+	var beenden context.CancelFunc
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "antwort %d", n.Add(1))
+		nr := n.Add(1)
+		fmt.Fprintf(w, "antwort %d", nr)
+		if nr == 3 {
+			beenden()
+		}
 	}))
 	defer srv.Close()
 
@@ -46,13 +51,15 @@ func TestSammlerZeichnetAuf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, stop := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	// Bis zum dritten Abruf: Dann ist der zweite sicher gespeichert. Ein festes Fenster reichte unter Last nicht immer
+	ctx, stop := context.WithTimeout(context.Background(), 30*time.Second)
 	defer stop()
+	beenden = stop
 	if err := s.Lauf(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if n.Load() < 2 {
-		t.Fatalf("erwartet mindestens 2 Abrufe, bekam %d", n.Load())
+	if n.Load() < 3 {
+		t.Fatalf("erwartet mindestens 3 Abrufe in 30 s, bekam %d", n.Load())
 	}
 	var aus bytes.Buffer
 	if err := werkzeuge.Rohauszug(&aus, e.Rohspeicher, "test", time.Now().UTC(), srv.URL+"/feed", time.Time{}); err != nil {

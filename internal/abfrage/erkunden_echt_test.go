@@ -15,7 +15,7 @@ import (
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
-// Läuft nur mit FS_TEST_CLICKHOUSE=host:port und FS_TEST_CLICKHOUSE_PASSWORT (Datenbank fahrtenschreiber_test).
+// Läuft nur mit FS_TEST_CLICKHOUSE=host:port und FS_TEST_CLICKHOUSE_PASSWORT (Datenbank fahrtenschreiber_test_abfrage).
 func TestErkundenEcht(t *testing.T) {
 	adresse := os.Getenv("FS_TEST_CLICKHOUSE")
 	if adresse == "" {
@@ -23,7 +23,7 @@ func TestErkundenEcht(t *testing.T) {
 	}
 	ctx := context.Background()
 	ce := einstellungen.Vorgaben().ClickHouse
-	ce.Adresse, ce.Datenbank = adresse, "fahrtenschreiber_test"
+	ce.Adresse, ce.Datenbank = adresse, "fahrtenschreiber_test_abfrage"
 	ch, err := datenbank.Verbinde(ctx, ce, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
 	if err != nil {
 		t.Fatal(err)
