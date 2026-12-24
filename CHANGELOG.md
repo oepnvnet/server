@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.15.16 (24.12.2026)
+
 - Radarniederschlag: gespeichert wird jede Rasterzelle mit Regen, nicht mehr nur die mit Halt. Beim Neuaufbau der Geschichte
   ging sonst der Regen an allen Halten verloren, deren Fahrplan noch nicht gelesen war.
 
