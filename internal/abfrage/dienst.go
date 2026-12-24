@@ -403,7 +403,45 @@ func (d *Dienst) zusatzFuer(ctx context.Context, dim *Dimension, wo []string, pa
 
 var abfrageEditorDatenstand = datenbank.Benenne("editor_datenstand")
 
-// Datenstand liefert den ersten und letzten Betriebstag in der Faktentabelle.
+// ersterTagProzent: Ab so vielen Prozent der Halte mit Echtzeit zählt ein Tag als aufgezeichnet. Die Tabelle beginnt mit dem
+// Fahrplan: Am 24.12.2026 hatte sie die Tage ab dem 5.12., aufgezeichnet wurde seit dem 17.12. (davor 0 bis 1 %, danach
+// 31 bis 82 %).
+const ersterTagProzent = 5
+
+var abfrageErsterTag = datenbank.Benenne("erster_tag")
+
+// ersterTag liefert den ersten Betriebstag mit Echtzeit (JJJJ-MM-TT); leer, solange es keinen gibt oder ohne
+// editor.verdichten.
+func (d *Dienst) ersterTag(ctx context.Context) (string, error) {
+	if !d.e.Verdichten {
+		return "", nil
+	}
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageErsterTag, "SELECT if(count() = 0, '', toString(min(tag))) FROM"+
+		" (SELECT tag FROM ankunft_tag GROUP BY tag HAVING sum(mit) * 100 >= sum(halte) * @prozent AND sum(halte) > 0)", clickhouse.Named("prozent", ersterTagProzent))
+	if err != nil {
+		return "", uebersetze(err)
+	}
+	defer rows.Close()
+	var tag string
+	if rows.Next() {
+		if err := rows.Scan(&tag); err != nil {
+			return "", uebersetze(err)
+		}
+	}
+	return tag, rows.Err()
+}
+
+// abErstemTag schiebt den Beginn eines Zeitraums auf den ersten Tag mit Echtzeit, wenn er davor liegt und der Zeitraum
+// noch danach endet: So nennt eine Antwort die Tage, auf denen sie beruht.
+func (d *Dienst) abErstemTag(ctx context.Context, von, bis string) (string, error) {
+	erster, err := d.ersterTag(ctx)
+	if err == nil && erster > von && erster <= bis {
+		von = erster
+	}
+	return von, err
+}
+
+// Datenstand liefert den ersten Betriebstag mit Echtzeit und den letzten in der Faktentabelle.
 func (d *Dienst) Datenstand(ctx context.Context) (string, string, error) {
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageEditorDatenstand, "SELECT if(count() = 0, '', toString(min(tag))), if(count() = 0, '', toString(max(tag))) FROM"+
 		" (SELECT tag FROM ankunft_lauf WHERE zeilen > 0 UNION ALL SELECT tag FROM "+datenbank.Offen("ankunft")+" GROUP BY tag)")
@@ -417,5 +455,11 @@ func (d *Dienst) Datenstand(ctx context.Context) (string, string, error) {
 			return "", "", uebersetze(err)
 		}
 	}
-	return von, bis, rows.Err()
+	if err := rows.Err(); err != nil {
+		return von, bis, err
+	}
+	if von != "" {
+		von, err = d.abErstemTag(ctx, von, bis)
+	}
+	return von, bis, err
 }
