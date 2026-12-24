@@ -478,6 +478,7 @@ func (e Einstellungen) Pruefe() error {
 		}
 	}
 	p.dauer("auskunft.sollzeiten_toleranz", a.SollzeitenToleranz, 0, time.Hour)
+	p.zahl("auskunft.bahnhof_umkreis", int64(a.BahnhofUmkreis), 0, 1000)
 	p.zahl("auskunft.doppelte_fahrten_meter", int64(a.DoppelteFahrtenMeter), 0, 5000)
 	p.zahl("auskunft.sollzeiten_anteil", int64(a.SollzeitenAnteil), 1, 100)
 	if len(a.EchtzeitVorrang) == 0 {

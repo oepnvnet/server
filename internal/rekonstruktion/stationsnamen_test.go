@@ -54,7 +54,7 @@ func TestStationsnamen(t *testing.T) {
 		}
 		return "Stuttgart"
 	}
-	x := baueStationsnamen(p, gemeinde)
+	x := baueStationsnamen(p, gemeinde, 400)
 	var namen []string
 	for s := range p.Halte {
 		namen = append(namen, x.von(p, int32(s)))
@@ -79,10 +79,10 @@ func TestStationsnamen(t *testing.T) {
 			t.Errorf("NamenZu(%s) = %s, erwartet %s", name, n, w)
 		}
 	}
-	if n, ids := a.StationenZu("Marienplatz (Stuttgart)"); n != "Marienplatz" || !slices.Equal(ids, []string{"1"}) {
+	if n, ids := a.StationenZu("Marienplatz (Stuttgart)"); !slices.Equal(n, []string{"Marienplatz"}) || !slices.Equal(ids, []string{"1"}) {
 		t.Fatalf("StationenZu: %s %v", n, ids)
 	}
-	if n, ids := a.StationenZu("Göttingen"); n != "Göttingen" || ids != nil {
+	if n, ids := a.StationenZu("Göttingen"); !slices.Equal(n, []string{"Göttingen"}) || ids != nil {
 		t.Fatalf("StationenZu ohne Stadt: %s %v", n, ids)
 	}
 	p.Fahrten = nil
@@ -129,5 +129,70 @@ func TestFaktenUndTafelMitStadt(t *testing.T) {
 		if err != nil || len(tafel.Zeilen) != w {
 			t.Errorf("Tafel %s: %v %+v, erwartet %d Ankünfte", name, err, tafel, w)
 		}
+	}
+}
+
+// Halte eines großen Bahnhofs, die der Fahrplan einzeln führt, gehören zum Bahnhof (Prüfung vom 24.12.2026): der Köln Hbf
+// ohne Stadtbahn, Frankfurt (Main) Hauptbahnhof ohne S-Bahn.
+func TestNebenhalte(t *testing.T) {
+	p := &Fahrplan{Linien: []Linie{{Name: "RE1", Typ: 106}, {Name: "18", Typ: 0}, {Name: "S8", Typ: 109}}}
+	halt := func(name string, meter float64, linie int32) {
+		p.Halte = append(p.Halte, Halt{ID: name, Name: name, Lat: 50.943 + meter/meterJeGrad, Lon: 6.959, Station: -1})
+		h := int32(len(p.Halte) - 1)
+		p.FuegeFahrt(Fahrt{ID: name, Linie: linie}, []int32{h, h}, []uint32{1, 2}, []int32{0, 60}, []int32{0, 60})
+	}
+	const zug, bahn, sbahn = 0, 1, 2
+	halt("Köln Hbf", 0, zug)
+	halt("Köln Dom/Hbf", -190, bahn)
+	halt("HBF/Kirchenallee", 150, bahn)                // ohne die Stadt
+	halt("Köln Hbf (tief)", 60, sbahn)                 // Tiefbahnhof
+	halt("Köln Hansaring", 300, sbahn)                 // kein Bahnhof im Namen
+	halt("Köln Eifelwall Bahnhof", 350, bahn)          // anderer Bahnhof der Stadt
+	halt("Köln Messe/Deutz Hbf", 900, bahn)            // zu weit
+	halt("Neustadt Bahnhof", 20000, zug)               // kleiner Bahnhof mit Busbahnhof
+	halt("Neustadt Bahnhof/ZOB", 20120, bahn)          //
+	halt("Neustadt Bahnhofstraße", 20100, bahn)        //
+	halt("Neustadt Altstadt Bahnhof", 20900, zug)      // eigener Bahnhof der Stadt, zu weit weg
+	halt("Neustadt Bahnhof/ZOB (Steig A)", 20490, zug) // zu weit vom Bahnhof, aber nahe an seinem Nebenhalt
+	p.FuegeFahrt(Fahrt{ID: "RE1", Linie: zug}, []int32{7, 8}, []uint32{1, 2}, []int32{0, 60}, []int32{0, 60})
+	p.FuegeFahrt(Fahrt{ID: "RE1 b", Linie: zug}, []int32{7, 7, 7}, []uint32{1, 2, 3}, []int32{0, 60, 90}, []int32{0, 60, 90})
+	p.FuegeFahrt(Fahrt{ID: "RE1 c", Linie: zug}, []int32{8, 8}, []uint32{1, 2}, []int32{0, 60}, []int32{0, 60})
+	gemeinde := func(lat, _ float64) string {
+		if lat > 51 {
+			return "Neustadt (Landkreis Coburg)"
+		}
+		return "Köln"
+	}
+	namen := func(x *stationsnamen) string {
+		var n []string
+		for s := range p.Halte {
+			n = append(n, x.von(p, int32(s)))
+		}
+		return strings.Join(n, "|")
+	}
+	x := baueStationsnamen(p, gemeinde, 400)
+	w := "Köln Hbf|Köln Hbf|Köln Hbf|Köln Hbf|Köln Hansaring|Köln Eifelwall Bahnhof|Köln Messe/Deutz Hbf|Neustadt Bahnhof|Neustadt Bahnhof|Neustadt Bahnhofstraße|Neustadt Altstadt Bahnhof|Neustadt Bahnhof"
+	if n := namen(x); n != w {
+		t.Fatalf("Namen\n%s, erwartet\n%s", n, w)
+	}
+	a := &Auskunft{}
+	a.stationen.Store(x)
+	if s := a.stationenMitNamen(p, "Köln Hbf"); fmt.Sprint(s) != "[0 1 2 3]" {
+		t.Fatalf("Tafel des Köln Hbf: Stationen %v", s)
+	}
+	if s := a.stationenMitNamen(p, "Köln Dom/Hbf"); fmt.Sprint(s) != "[1]" { // wer den Nebenhalt nennt, bekommt nur ihn
+		t.Fatalf("Tafel von Köln Dom/Hbf: Stationen %v", s)
+	}
+	if n := a.NamenZu("Köln Dom/Hbf"); !slices.Equal(n, []string{"Köln Dom/Hbf", "Köln Hbf"}) {
+		t.Fatalf("Köln Dom/Hbf steht in den Fakten unter %v", n)
+	}
+	if n, ids := a.StationenZu("Köln Hbf"); len(n) != 4 || len(ids) != 4 {
+		t.Fatalf("Köln Hbf im Fahrplan: %v %v", n, ids)
+	}
+	if n := namen(baueStationsnamen(p, gemeinde, 0)); strings.Count(n, "Köln Dom/Hbf") != 1 { // aus
+		t.Fatalf("ohne Umkreis: %s", n)
+	}
+	if n := namen(baueStationsnamen(p, gemeinde, 100)); !strings.HasPrefix(n, "Köln Hbf|Köln Dom/Hbf|HBF/Kirchenallee|Köln Hbf|") { // anderer Wert als die Vorgabe
+		t.Fatalf("Umkreis 100 m: %s", n)
 	}
 }

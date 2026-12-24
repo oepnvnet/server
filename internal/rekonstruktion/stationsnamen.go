@@ -11,6 +11,9 @@ import (
 // und Ingolstadt. In den Fakten steht dann „Marienplatz (München)“, sonst mischten sich die Zahlen verschiedener Städte.
 // Tafel, Karte und Fahrten zeigen weiter den Namen aus dem Fahrplan.
 
+// Große Bahnhöfe bestehen im Fahrplan aus mehreren Halten: Die S-Bahnen halten an „Frankfurt (Main) Hauptbahnhof tief“, die
+// Stadtbahnen an „Köln Dom/Hbf“. In den Fakten und auf der Tafel gehören sie zum Bahnhof (nebenhalte).
+
 // gleicherOrtMeter: Stationen gleichen Namens, die höchstens so weit auseinander liegen, sind derselbe Ort, auch wenn
 // eine Gemeindegrenze zwischen ihnen verläuft.
 const gleicherOrtMeter = 1000
@@ -22,7 +25,7 @@ const ausland = "Ausland"
 type stationsnamen struct {
 	p    *Fahrplan
 	name map[int32]string    // Station → Name in den Fakten, nur wo er vom Fahrplan abweicht
-	zu   map[string][]int32  // Name in den Fakten → Stationen, nur für mehrdeutige Namen
+	zu   map[string][]int32  // Name in den Fakten → Stationen, für mehrdeutige Namen und Bahnhöfe mit Nebenhalten
 	aus  map[string][]string // mehrdeutiger Name im Fahrplan → seine Namen in den Fakten
 }
 
@@ -36,7 +39,7 @@ func (a *Auskunft) benenneStationen(p *Fahrplan) *stationsnamen {
 	if g == nil {
 		return nil
 	}
-	x := baueStationsnamen(p, *g)
+	x := baueStationsnamen(p, *g, float64(a.e.BahnhofUmkreis))
 	a.stationen.Store(x)
 	a.log.Info("Gleichnamige Halte verschiedener Städte unterschieden", "namen", len(x.aus), "stationen", len(x.name))
 	return x
@@ -90,31 +93,34 @@ func (a *Auskunft) NamenZu(name string) []string {
 	return []string{name}
 }
 
-// StationenZu liefert zu einem Namen aus den Fakten den Namen im Fahrplan und die IDs der Stationen; ohne IDs steht der
+// StationenZu liefert zu einem Namen aus den Fakten die Namen im Fahrplan und die IDs der Stationen; ohne IDs steht der
 // Name so im Fahrplan und meint alle Stationen, die ihn tragen.
-func (a *Auskunft) StationenZu(name string) (string, []string) {
+func (a *Auskunft) StationenZu(name string) (namen, ids []string) {
 	x := a.stationen.Load()
 	if x == nil || len(x.zu[name]) == 0 {
-		return name, nil
+		return []string{name}, nil
 	}
-	ids := make([]string, len(x.zu[name]))
-	for i, s := range x.zu[name] {
-		ids[i] = x.p.Halte[s].ID
+	for _, s := range x.zu[name] {
+		if n := x.p.Halte[s].Name; !slices.Contains(namen, n) {
+			namen = append(namen, n)
+		}
+		ids = append(ids, x.p.Halte[s].ID)
 	}
-	return x.p.Halte[x.zu[name][0]].Name, ids
+	return namen, ids
 }
 
 // baueStationsnamen sucht Namen, die Stationen in mehreren Gemeinden tragen. gemeinde liefert die Gemeinde einer Stelle
-// (leer oder „unbekannt“ außerhalb Deutschlands).
-func baueStationsnamen(p *Fahrplan, gemeinde func(lat, lon float64) string) *stationsnamen {
+// (leer oder „unbekannt“ außerhalb Deutschlands), bahnhofMeter der Umkreis für Nebenhalte (0: keine).
+func baueStationsnamen(p *Fahrplan, gemeinde func(lat, lon float64) string, bahnhofMeter float64) *stationsnamen {
 	x := &stationsnamen{p: p, name: map[int32]string{}, zu: map[string][]int32{}, aus: map[string][]string{}}
 	bedient := make([]bool, len(p.Halte))
 	for _, h := range p.HaltIdx {
 		bedient[ort(p, h)] = true
 	}
+	neben := p.nebenhalte(bedient, gemeinde, bahnhofMeter)
 	gleich := map[string][]int32{}
 	for s, b := range bedient {
-		if b && p.Halte[s].Name != "" {
+		if _, n := neben[int32(s)]; b && !n && p.Halte[s].Name != "" {
 			gleich[p.Halte[s].Name] = append(gleich[p.Halte[s].Name], int32(s))
 		}
 	}
@@ -166,7 +172,112 @@ func baueStationsnamen(p *Fahrplan, gemeinde func(lat, lon float64) string) *sta
 		}
 		slices.Sort(x.aus[name])
 	}
+	for s, bahnhof := range neben {
+		for { // Nebenhalt eines Nebenhalts („Heilbronn Hbf/Willy-Brandt-Pl. (Steig A)“): bis zum Bahnhof selbst
+			b, ok := neben[bahnhof]
+			if !ok {
+				break
+			}
+			bahnhof = b
+		}
+		n := x.von(p, bahnhof)
+		x.name[s] = n
+		if x.zu[n] == nil { // sonst stehen die Stationen des Bahnhofs schon da
+			x.zu[n] = slices.Clone(gleich[n])
+		}
+		x.zu[n] = append(x.zu[n], s)
+		if alt := p.Halte[s].Name; !slices.Contains(x.aus[alt], n) {
+			if len(x.aus[alt]) == 0 && len(gleich[alt]) > 0 { // denselben Namen gibt es auch als eigenen Halt
+				x.aus[alt] = append(x.aus[alt], alt)
+			}
+			x.aus[alt] = append(x.aus[alt], n)
+			slices.Sort(x.aus[alt])
+		}
+	}
+	for n := range x.zu {
+		slices.Sort(x.zu[n])
+	}
 	return x
+}
+
+// nebenhalte findet zu Bahnhöfen mit Zügen die Halte, die zu ihnen gehören, und liefert je Halt die Station des Bahnhofs:
+// höchstens meter entfernt, seltener von Zügen bedient, „Bahnhof“ oder „Hauptbahnhof“ im Namen und sonst alle Wörter des
+// Bahnhofs, außer denen seiner Stadt („HBF/Kirchenallee“ gehört zu „Hamburg Hbf“, „Göttingen Groner Tor“ nicht zu
+// „Göttingen“).
+func (p *Fahrplan) nebenhalte(bedient []bool, gemeinde func(lat, lon float64) string, meter float64) map[int32]int32 {
+	aus := map[int32]int32{}
+	if meter <= 0 {
+		return aus
+	}
+	zuege := make([]int32, len(p.Halte))
+	for f := range p.Fahrten {
+		if f > 0 && p.Start[f] == p.Start[f-1] || Verkehrsklasse(p.Linien[p.Fahrten[f].Linie].Typ) != "zug" {
+			continue // gleicher Inhalt wie die Fahrt davor: einmal zählen genügt für den Vergleich
+		}
+		for _, h := range p.HaltIdx[p.Start[f]:p.Ende[f]] {
+			zuege[ort(p, h)]++
+		}
+	}
+	jeName := map[string]int32{} // Züge aller Stationen eines Namens nahe beieinander wären genauer, der Name genügt
+	var st []int32
+	for s, b := range bedient {
+		if b {
+			st = append(st, int32(s))
+			jeName[p.Halte[s].Name] += zuege[s]
+		}
+	}
+	slices.SortFunc(st, func(a, b int32) int { return cmp.Or(cmp.Compare(p.Halte[a].Lat, p.Halte[b].Lat), cmp.Compare(a, b)) })
+	for i, m := range st {
+		if zuege[m] == 0 {
+			continue
+		}
+		var kern []string // Wörter des Bahnhofs ohne die seiner Stadt
+		for j := i; j >= 0 && (p.Halte[m].Lat-p.Halte[st[j]].Lat)*meterJeGrad <= meter; j-- {
+			kern = p.pruefeNebenhalt(aus, m, st[j], kern, jeName, gemeinde, meter)
+		}
+		for j := i + 1; j < len(st) && (p.Halte[st[j]].Lat-p.Halte[m].Lat)*meterJeGrad <= meter; j++ {
+			kern = p.pruefeNebenhalt(aus, m, st[j], kern, jeName, gemeinde, meter)
+		}
+	}
+	return aus
+}
+
+// ohneBedeutung sind Wörter, die ein Halt weglassen darf: Kürzel der Berliner Haltestellennamen.
+var ohneBedeutung = map[string]bool{"s": true, "u": true}
+
+// pruefeNebenhalt trägt s in aus ein, wenn der Halt zum Bahnhof m gehört. kern merkt sich die Wörter von m (nil: noch nicht
+// bestimmt), damit die Gemeinde nur für Bahnhöfe mit Nachbarn gesucht wird.
+func (p *Fahrplan) pruefeNebenhalt(aus map[int32]int32, m, s int32, kern []string, jeName map[string]int32, gemeinde func(lat, lon float64) string, meter float64) []string {
+	nm, ns := p.Halte[m].Name, p.Halte[s].Name
+	if nm == ns || jeName[ns] >= jeName[nm] || p.abstand(m, s) > meter {
+		return kern
+	}
+	im := woerter(ns)
+	if !slices.ContainsFunc(im, func(w string) bool { return bahnhofsWoerter[w] }) {
+		return kern
+	}
+	if kern == nil {
+		kern = []string{}
+		stadt := woerter(gemeinde(p.Halte[m].Lat, p.Halte[m].Lon))
+		for _, w := range woerter(nm) {
+			if !bahnhofsWoerter[w] && !ohneBedeutung[w] && !slices.Contains(stadt, w) {
+				kern = append(kern, w)
+			}
+		}
+	}
+	for _, w := range kern {
+		if !slices.Contains(im, w) {
+			return kern
+		}
+	}
+	// nennt der Halt einen anderen Bahnhof derselben Stadt („Holzkirchner Bahnhof“ neben „München Hbf“), gehört er nicht dazu
+	if slices.Contains(woerter(nm), "hauptbahnhof") && !slices.Contains(im, "hauptbahnhof") {
+		return kern
+	}
+	if alt, ok := aus[s]; !ok || p.abstand(m, s) < p.abstand(alt, s) {
+		aus[s] = m
+	}
+	return kern
 }
 
 // nachbarn teilt Stationen in Gruppen, in denen jede höchstens meter von einer anderen entfernt ist.

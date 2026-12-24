@@ -99,8 +99,8 @@ func NeuerDienst(v *Verzeichnis, l Leser, e einstellungen.Editor) *Dienst {
 type Stationen interface {
 	// NamenZu liefert die Namen in den Fakten; „Marienplatz“ meint alle Städte.
 	NamenZu(name string) []string
-	// StationenZu liefert den Namen im Fahrplan und die IDs der Stationen (leer: alle mit diesem Namen).
-	StationenZu(name string) (string, []string)
+	// StationenZu liefert die Namen im Fahrplan und die IDs der Stationen (leer: alle mit diesem Namen).
+	StationenZu(name string) (namen, ids []string)
 }
 
 // MitStationen gibt dem Dienst die Namen der Halte. Aufruf vor der ersten Anfrage.

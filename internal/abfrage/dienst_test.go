@@ -457,11 +457,11 @@ func (stationenTest) NamenZu(n string) []string {
 	return []string{n}
 }
 
-func (stationenTest) StationenZu(n string) (string, []string) {
+func (stationenTest) StationenZu(n string) ([]string, []string) {
 	if n == "Marienplatz (München)" {
-		return "Marienplatz", []string{"de:09162:2"}
+		return []string{"Marienplatz"}, []string{"de:09162:2"}
 	}
-	return n, nil
+	return []string{n}, nil
 }
 
 // Ein Filter auf einen Halt nimmt die Namen aus den Fakten (#69): „Marienplatz“ aus einem alten Link meint alle Städte,

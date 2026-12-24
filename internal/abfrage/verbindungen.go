@@ -97,11 +97,11 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 	// Namen und Stationen im Fahrplan; IDs nur, wenn jeder gewählte Halt welche nennt
 	imPlan, ids := []string{}, []string{}
 	for i, n := range namen {
-		plan, je := n, []string(nil)
+		plan, je := []string{n}, []string(nil)
 		if d.v.stationen != nil {
 			plan, je = d.v.stationen.StationenZu(n)
 		}
-		imPlan = append(imPlan, plan)
+		imPlan = append(imPlan, plan...)
 		if len(je) == 0 || i > 0 && len(ids) == 0 {
 			ids = ids[:0]
 			continue
