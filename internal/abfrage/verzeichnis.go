@@ -247,6 +247,8 @@ func gebiete(e einstellungen.Editor) (betreiber, verbund string, verbuende []str
 		}
 		betreiber = "transform(toString(betreiber), [" + strings.Join(von, ", ") + "], [" + strings.Join(zu, ", ") + "], toString(betreiber))"
 	}
+	// Linien ohne genanntes Unternehmen tragen die Kennung aus dem Fahrplan („unbekannt (Bus8)“): hier ein Wert für alle
+	betreiber = "if(startsWith(toString(betreiber), '" + einstellungen.BetreiberUnbekanntVorsatz + "'), 'unbekannt', " + betreiber + ")"
 	gesehen := map[string]bool{}
 	var faelle []string
 	for _, s := range e.Verbuende {

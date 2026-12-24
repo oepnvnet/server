@@ -61,7 +61,7 @@ func TestListeNachBetreiber(t *testing.T) {
 	if err != nil || len(z) != 1 || z[0].Wert != "nahbus NWM" {
 		t.Fatalf("%v %+v", err, z)
 	}
-	if sql := l.sqls[len(l.sqls)-1]; !strings.Contains(sql, "SELECT toString(transform(toString(betreiber), ['NWM'], ['nahbus NWM'], toString(betreiber))) AS l") {
+	if sql := l.sqls[len(l.sqls)-1]; !strings.Contains(sql, "SELECT toString(if(startsWith(toString(betreiber), 'unbekannt ('), 'unbekannt', transform(toString(betreiber), ['NWM'], ['nahbus NWM'], toString(betreiber)))) AS l") {
 		t.Fatalf("SQL ohne Anzeigenamen der Betreiber: %s", sql)
 	}
 	e.ListenDimensionen = []string{"linie"}

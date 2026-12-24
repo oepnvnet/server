@@ -113,7 +113,7 @@ func schreibeFahrplanDatei(w io.Writer, p *Fahrplan, abdruck uint64, kompression
 		text(x.ID)
 		text(x.Name)
 		s.u16(x.Typ)
-		text(x.Betreiber)
+		text(x.agencyName()) // wie im Fahrplan: die Namen der Unternehmen entstehen nach dem Lesen (benenneBetreiber)
 	}
 	for _, x := range p.Kalender {
 		text(x.ID)

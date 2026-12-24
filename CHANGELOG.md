@@ -5,6 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Fahrten, die der Fahrplan unter zwei Unternehmen nennt, zählen nur noch einmal, etwa der RE1 der ODEG (rund 4.000 am Tag);
+  auf Tafel und Karte stehen sie auch nur einmal (`auskunft.doppelte_fahrten_meter`). (#78)
+- Verkehrsunternehmen heißen überall gleich: Zählnummern („vlexx1“) und Unterstriche fallen weg, bekannte Kennungen
+  werden zum Unternehmen („AKMasten“ → Autokraft Kiel GmbH), Platzhalter wie „Bus8“ stehen als „unbekannt“
+  (`editor.betreiber_namen`, neu `editor.betreiber_unbekannt`). Linien zeigen die neuen Namen ab dem Neuschreiben der
+  Tage. (#90)
+
 ## 0.14.18 (24.12.2026)
 
 - Zweiter Stapel: `deploy/zweit/neuaufbau.sh` baut die ganze Geschichte in einer zweiten Datenbank neben der laufenden auf,

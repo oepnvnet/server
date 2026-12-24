@@ -68,9 +68,10 @@ type Auskunft struct {
 	fahrzeuge   fahrzeugSpeicher         // Stände der Fahrzeugkarte (/karte/fahrzeuge)
 	// Antworten von Reise über abgeschlossene Tage (auskunft.reise_einzeln_speicher_mb)
 	reisen           *zwischenspeicher.Speicher[reiseSchluessel, *Antwort]
-	planAbdruck      uint64         // Abdruck des Echtzeitplans für die Tagesdateien
-	tagDateienMu     sync.Mutex     // je ein Schreiben einer Tagesdatei zugleich
-	tagDateienLaufen sync.WaitGroup // laufende Schreiben (Tests warten darauf)
+	betreiber        *betreiberRegeln // Namen der Unternehmen (MitBetreibern), nil: wie im Fahrplan
+	planAbdruck      uint64           // Abdruck des Echtzeitplans für die Tagesdateien
+	tagDateienMu     sync.Mutex       // je ein Schreiben einer Tagesdatei zugleich
+	tagDateienLaufen sync.WaitGroup   // laufende Schreiben (Tests warten darauf)
 
 	// gemeinden nennt die Gemeinde einer Stelle für die Namenssuche (MitGemeinden), nil bis die Grenzen geladen sind
 	gemeinden atomic.Pointer[func(lat, lon float64) string]
@@ -164,6 +165,11 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 				a.setzeFehler(err)
 				return err
 			}
+		}
+		p.benenneBetreiber(a.betreiber)
+		p.sucheDoppelte(a.e.DoppelteFahrtenMeter)
+		if n := len(p.weicht); n > 0 {
+			a.log.Info("Fahrten, die der Fahrplan unter zwei Unternehmen nennt; je Tag zählt eine davon", "fahrten", n)
 		}
 		// Musterindex für Tafel, Karte und Suche, bevor die erste Anfrage kommt; neben den Fußwegen gebaut (je rund 1,3 s)
 		indexFertig := make(chan struct{})
@@ -337,6 +343,11 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	if z != nil && gleich {
 		return z, nil
 	}
+	defer func() {
+		if z != nil {
+			z.setzeDoppelte(p.doppelteAm(d))
+		}
+	}()
 	abgeschlossen := d < DatumAus(a.jetzt().In(a.zone))-1 // wird nicht mehr nachgeladen
 	if abgeschlossen {
 		beginn := time.Now()

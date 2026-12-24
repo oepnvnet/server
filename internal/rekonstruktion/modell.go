@@ -43,7 +43,8 @@ type Linie struct {
 	ID        string
 	Name      string
 	Typ       uint16 // route_type
-	Betreiber string // Name aus gtfs_betreiber (agency)
+	Betreiber string // Name des Unternehmens (betreiberRegeln), aus gtfs_betreiber
+	agency    string // Name im Fahrplan, sobald Betreiber ein anderer sein kann (benenneBetreiber); lesen mit agencyName
 }
 
 type Fahrt struct {
@@ -131,9 +132,11 @@ type Fahrplan struct {
 
 	mu             sync.Mutex // schützt aktiv und zeitraum, die bei gleichzeitigen Anfragen entstehen
 	aktiv          map[Datum][]int32
-	bits           map[Datum]bitListe // aktiv als Bitliste (Musterindex)
-	aktivReihe     []Datum            // Tage in aktiv und bits, älteste zuerst (merkeTag)
-	ende           map[Datum]int32    // späteste Ankunft der an einem Tag aktiven Fahrten
+	bits           map[Datum]bitListe          // aktiv als Bitliste (Musterindex)
+	aktivReihe     []Datum                     // Tage in aktiv und bits, älteste zuerst (merkeTag)
+	weicht         map[int32][]int32           // doppelte Fahrten: je Fahrt die Fahrten, denen sie weicht (sucheDoppelte)
+	doppelt        map[Datum]map[int32][]int32 // je Tag zu jeder behaltenen Fahrt die weggelassenen
+	ende           map[Datum]int32             // späteste Ankunft der an einem Tag aktiven Fahrten
 	ohneSollzeiten int
 	// eigenePositionen: Fahrten, die beim Ersetzen der Sollzeiten eigene Positionen bekamen (geteilter Inhalt,
 	// verschiedener Ersatz)
@@ -222,7 +225,7 @@ func (p *Fahrplan) TagesEnde(d Datum) int32 {
 	return e
 }
 
-// Aktiv liefert die Fahrten, die am Betriebstag d verkehren (zwischengespeichert).
+// Aktiv liefert die Fahrten, die am Betriebstag d verkehren, doppelte nur einmal (zwischengespeichert).
 func (p *Fahrplan) Aktiv(d Datum) []int32 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -246,10 +249,14 @@ func (p *Fahrplan) Aktiv(d Datum) []int32 {
 			a = append(a, int32(f))
 		}
 	}
+	a, doppelt := p.ohneDoppelte(a)
 	if p.aktiv == nil {
 		p.aktiv = map[Datum][]int32{}
 	}
-	p.aktiv[d] = a
+	if p.doppelt == nil {
+		p.doppelt = map[Datum]map[int32][]int32{}
+	}
+	p.aktiv[d], p.doppelt[d] = a, doppelt
 	p.merkeTag(d)
 	return a
 }
@@ -269,6 +276,7 @@ func (p *Fahrplan) merkeTag(d Datum) {
 		p.aktivReihe = p.aktivReihe[1:]
 		delete(p.aktiv, alt)
 		delete(p.bits, alt)
+		delete(p.doppelt, alt)
 	}
 }
 
@@ -300,7 +308,7 @@ func (p *Fahrplan) indexeOhneSortieren() {
 		p.HaltNach[h.ID] = int32(i)
 	}
 	p.mu.Lock()
-	p.aktiv, p.bits, p.ende, p.zeitGesetzt, p.aktivReihe = nil, nil, nil, false, nil
+	p.aktiv, p.bits, p.doppelt, p.ende, p.zeitGesetzt, p.aktivReihe = nil, nil, nil, nil, false, nil
 	p.idxEinmal, p.idx = sync.Once{}, nil // Fahrten oder Halte geändert: der Musterindex entsteht neu
 	p.mu.Unlock()
 }

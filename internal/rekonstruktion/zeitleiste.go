@@ -144,6 +144,8 @@ type Zeitleiste struct {
 	irisPlan   *Fahrplan                   // Fahrplan, zu dem irisIdx gehört
 	irisJe     irisErgebnis                // zugeordnete Meldungen aus IRIS
 
+	doppelt map[int32][]int32 // je Fahrt ihre doppelten, die der Tag weglässt (Fahrplan.doppelteAm)
+
 	t0     uint32 // Abrufzeit des Schritts 0: ein Drittel des Fensters vor Mitternacht UTC des Tages
 	raster uint32 // Sekunden je Schritt; das Fenster umfasst 65535 Schritte
 
@@ -164,8 +166,43 @@ type flacherTag struct {
 
 func (fl *flacherTag) finde(f int32) (int, bool) { return slices.BinarySearch(fl.fahrten, f) }
 
+// setzeDoppelte nennt die Fahrten, die der Tag wegen einer gleichen Fahrt weglässt.
+func (z *Zeitleiste) setzeDoppelte(d map[int32][]int32) {
+	z.mu.Lock()
+	z.doppelt = d
+	z.mu.Unlock()
+}
+
+// traeger liefert die Fahrt, deren Echtzeit für f gilt: f selbst oder eine doppelte Fahrt, wenn nur sie Echtzeit hat oder
+// ihre Quelle höheren Rang hat (Aufruf mit gehaltenem z.mu). Die Positionen beider Fahrten entsprechen einander.
+func (z *Zeitleiste) traeger(f int32) int32 {
+	d := z.doppelt[f]
+	if len(d) == 0 {
+		return f
+	}
+	bester, rang := f, math.MaxInt
+	for _, g := range append([]int32{f}, d...) {
+		if q := z.quelleDirekt(g); q != "" && z.rangVon(q) < rang {
+			bester, rang = g, z.rangVon(q)
+		}
+	}
+	return bester
+}
+
+// quelleDirekt liefert die Quelle der Echtzeit unter genau dieser Fahrt (Aufruf mit gehaltenem z.mu).
+func (z *Zeitleiste) quelleDirekt(f int32) string {
+	if fl := z.flach; fl != nil {
+		if i, ok := fl.finde(f); ok {
+			return fl.quellen[fl.quelle[i]]
+		}
+		return ""
+	}
+	return z.quelleVon[f]
+}
+
 // aenderungen liefert die Änderungen einer Fahrt nach Abrufzeit (Aufruf mit gehaltenem z.mu).
 func (z *Zeitleiste) aenderungen(f int32) []aenderung {
+	f = z.traeger(f)
 	if fl := z.flach; fl != nil {
 		if i, ok := fl.finde(f); ok {
 			return fl.werte[fl.start[i]:fl.start[i+1]]
@@ -244,13 +281,7 @@ func (z *Zeitleiste) QuelleVon(f int32) string {
 	}
 	z.mu.RLock()
 	defer z.mu.RUnlock()
-	if fl := z.flach; fl != nil {
-		if i, ok := fl.finde(f); ok {
-			return fl.quellen[fl.quelle[i]]
-		}
-		return ""
-	}
-	return z.quelleVon[f]
+	return z.quelleDirekt(z.traeger(f))
 }
 
 // FahrtenJeQuelle zählt die Fahrten mit Echtzeit je Quelle.
