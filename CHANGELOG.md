@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.13 (24.12.2026)
+
 - Zweiter Stapel: `ausrollen.sh` und `zurueck.sh` starten die Go-Dienste über die ID des Abbilds
   (`/opt/oepnv-zweit/abbild.env`) statt über das Tag `oepnv-zweit:aktuell` (#61). Geänderte Einstellungen von ClickHouse
   erstellen deren Container beim Ausrollen neu; bisher galten sie erst nach einem Neustart von Hand.
