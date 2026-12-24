@@ -663,7 +663,10 @@ func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.
 	rueck := r.Suche(suche)
 	reisender := NeuerReisender(r, tage, abgang)
 	reisender.ctx = ctx
-	real := reisender.Reise(t0, starts, direkt)
+	real := reisender.Reise(t0, starts, direkt, soll)
+	if real.Erreicht && (!rueck.Gefunden || real.Ankunft < rueck.Ankunft) { // der erste Zug fuhr eine Minute zu früh, siehe erreicht
+		rueck = Weg{Gefunden: true, Ankunft: real.Ankunft, Abschnitte: real.Abschnitte}
+	}
 	if err := ctx.Err(); err != nil { // eine abgebrochene Suche findet nichts; das ist keine Antwort
 		return nil, err
 	}
