@@ -1314,13 +1314,35 @@ höchstens 5 Minuten nach Soll, vorher → nachher (ohne Regel): SWU Ulm 73,4 �
 ersten Gruppe wechselte der Feed zwischen zwei Ständen wie beim RE1; was die Regel jetzt durchlässt, sind vor allem
 SWU-Fahrten, deren alter Lauf nur einen Abruf nach dem letzten passierten Halt hatte.
 
-**IRIS als letzte Quelle (seit 09.10.2026).** Die Quelle `auskunft.iris_echtzeit` (Vorgabe `iris`) steht
-zuletzt in `echtzeit_vorrang` und füllt Fahrten ohne GTFS-RT, vor allem den Fernverkehr der DB: Ist-Zeiten und
-ausfallende Halte aus `iris_aenderung`, Zugnummer und Soll aus `iris_plan` (Gattungen
-`iris_echtzeit_kategorien`). Eine Meldung findet ihre Fahrt über Zugnummer (`trip_short_name`) und Soll-Minute am
-Halt, ohne Namen der Bahnhöfe; nur Fahrten der Verkehrsklassen `iris_echtzeit_klassen` (Vorgabe Zug). Schlüssel,
-die auf mehrere Fahrten passen, bleiben ungenutzt. Messung am 08.10.2026: von 6.545 Fernverkehrshalten ohne
-Echtzeit fanden 5.798 (89 %) ihre IRIS-Meldung, 41 waren mehrdeutig. In `ankunft.echtzeit_quelle` steht `iris`.
+**IRIS neben den anderen Quellen (seit Version @@VERSION@@).** Die Quelle `auskunft.iris_echtzeit` (Vorgabe `iris`) ergänzt
+die Echtzeit jeder anderen Quelle, statt nur Fahrten ohne Echtzeit zu füllen: Ist-Zeiten und ausfallende Halte aus
+`iris_aenderung`, Zugnummer und Soll aus `iris_plan`, alle Gattungen (`iris_echtzeit_kategorien` leer) und die
+Verkehrsklassen `iris_echtzeit_klassen` (Zug und S-Bahn). Eine Meldung findet ihre Fahrt über Zugnummer
+(`trip_short_name`) und Soll-Minute am Halt, ohne Namen der Bahnhöfe; Schlüssel, die auf mehrere Fahrten passen, bleiben
+ungenutzt. `Zeitleiste.Lage` führt beide je Halt zusammen:
+
+- Ausfall: Was IRIS zuletzt als ausgefallen meldete, fällt aus, bis IRIS es zurücknimmt. Halte ohne Angabe aus IRIS fallen
+  mit aus, wenn die nächsten Halte mit Angabe davor und dahinter ausfallen.
+- Zeit: Es gilt die jüngste Meldung. Eine Zeit aus IRIS zählt aber nur, wenn der Zug beim Abruf schon da war, wenn für den
+  Halt sonst nichts bekannt ist oder wenn sie später ist: Der Sammler fragt jeden Bahnhof nur alle paar Minuten ab, eine
+  kleinere Prognose aus IRIS ist meist die ältere.
+- Die Erkennung eines anderen Laufs betrifft nur die anderen Quellen. `ankunft.echtzeit_quelle` nennt die andere Quelle,
+  `iris` nur, wenn es keine gibt.
+
+Bis Dezember 2026 galt IRIS nur für den Fernverkehr und nur ohne andere Quelle, weil es Lücken im Fernverkehr füllen
+sollte. Der DELFI-Feed meldet Ausfälle aber fast nie. Gemessen am 15.12.2026, Züge und S-Bahnen mit Echtzeit von DELFI:
+
+| | DELFI allein | IRIS allein | zusammen |
+|---|---|---|---|
+| ganz ausgefallene Züge / S-Bahnen (IRIS: 282 / 449) | 0 / 0 | 282 / 449 | 282 / 449 |
+| 5 min vor Abfahrt erkannt: am Ende 10+ min zu spät, Züge | 1.809 von 2.734 | 1.572 | 1.905 |
+| dasselbe, S-Bahnen | 736 von 1.206 | 672 | 795 |
+| Prognose 5 min vorher auf 2 min genau, gegen den Endstand von IRIS, Züge / S-Bahnen | 74,0 / 73,1 % | 73,3 / 74,3 % | 75,5 / 75,3 % |
+| dasselbe gegen den Endstand von DELFI | 79,2 / 79,6 % | 74,4 / 76,3 % | 78,4 / 80,0 % |
+
+(Prognosen: jede zweite Fahrt.) Dazu bekommen rund 2.000 Fahrten am Tag Echtzeit, die vorher keine hatten. Kosten: 15 MB
+Arbeitsspeicher je Tag und 14 MB für das Verzeichnis der Fahrten je offenem Tag; die Abfrage beim Nachladen braucht 0,08 s
+Rechenzeit in ClickHouse je Minute (vorher 0,18 s), ein ganzer Tag 1,5 s und 250 MiB.
 
 ## Kennzahlen der Aufzeichnung
 

@@ -314,9 +314,9 @@ func TestAuskunftEinstellungen(t *testing.T) {
 	if err != nil || e.Auskunft.UmstiegHalt.D() != 3*time.Minute || e.Auskunft.FusswegRadius != 250 || len(e.Auskunft.EchtzeitVorrang) != 2 || e.Auskunft.ZuordnungUmkreis != 500 || e.Auskunft.ZuordnungToleranz.D() != 2*time.Minute || e.Auskunft.ZugangMax != 5 {
 		t.Fatalf("abweichende Werte: %v %+v", err, e.Auskunft)
 	}
-	// IRIS als Echtzeitquelle: nur eine Quelle mit format = "iris"; ohne Gattungen ein Fehler
+	// IRIS als Echtzeitquelle: nur eine Quelle mit format = "iris"; ohne Gattungen gelten alle
 	_, err = Lade(schreibeDatei(t, "[auskunft]\niris_echtzeit = \"vbb_rt\"\niris_echtzeit_kategorien = []\niris_echtzeit_klassen = [\"luftschiff\"]\n"), nil)
-	erwarteFehler(t, err, "auskunft.iris_echtzeit = \"vbb_rt\"", "auskunft.iris_echtzeit_kategorien", "auskunft.iris_echtzeit_klassen")
+	erwarteFehler(t, err, "auskunft.iris_echtzeit = \"vbb_rt\"", "auskunft.iris_echtzeit_klassen")
 }
 
 func TestTagDateienEinstellungen(t *testing.T) {

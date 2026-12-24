@@ -498,9 +498,9 @@ type Auskunft struct {
 	BahnhofUmkreis          int      `toml:"bahnhof_umkreis"`              // Halte wie „Köln Dom/Hbf“ gehören zum Bahnhof, wenn sie höchstens so viele Meter entfernt sind (0: eigene Halte)
 	SollzeitenAnteil        int      `toml:"sollzeiten_anteil"`            // Prozent der Halte, die in der Ersatzfahrt gefunden werden müssen
 	SollzeitenMindesthalte  int      `toml:"sollzeiten_mindesthalte"`      // Fahrten mit so vielen Halten und überall derselben Soll-Zeit gelten als ohne Sollzeiten (0: aus)
-	EchtzeitVorrang         []string `toml:"echtzeit_vorrang"`             // GTFS-RT-Quellen (und iris_echtzeit) in Rangfolge; je Fahrt gilt die erste Quelle mit Daten
+	EchtzeitVorrang         []string `toml:"echtzeit_vorrang"`             // GTFS-RT-Quellen in Rangfolge; je Fahrt gilt die erste Quelle mit Daten, iris_echtzeit ergänzt sie
 	IRISEchtzeit            string   `toml:"iris_echtzeit"`                // Quelle in echtzeit_vorrang, die als IRIS gilt (Ist-Zeiten der DB über Zugnummer und Soll-Minute); leer: aus
-	IRISEchtzeitKategorien  []string `toml:"iris_echtzeit_kategorien"`     // IRIS-Gattungen, deren Ist-Zeiten zählen
+	IRISEchtzeitKategorien  []string `toml:"iris_echtzeit_kategorien"`     // IRIS-Gattungen, deren Meldungen zählen (leer: alle)
 	IRISEchtzeitKlassen     []string `toml:"iris_echtzeit_klassen"`        // Verkehrsklassen der Fahrten, die Ist-Zeiten aus IRIS bekommen können
 	EchtzeitZuordnung       []string `toml:"echtzeit_zuordnung"`           // "Echtzeitquelle|Halte-Quelle|Fahrt-Quelle|Strom": fremde Echtzeit über Halte und Zeiten zuordnen
 	ZuordnungUmkreis        int      `toml:"zuordnung_umkreis"`            // Meter: fremder Halt und Halt im Fahrplan mit ähnlichem Namen

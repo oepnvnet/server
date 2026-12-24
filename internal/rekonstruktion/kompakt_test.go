@@ -58,7 +58,7 @@ func TestAbschliessen(t *testing.T) {
 	s := neuerFremdStand()
 	s.verworfen = 5
 	z.fremd["fremd"] = s
-	z.irisIdx = map[irisSchluessel]irisZiel{{}: {}}
+	z.irisIdx = irisVerzeichnis{{}}
 	z.Abschliessen()
 	if !z.Abgeschlossen() || len(z.fremd) != 0 || z.irisIdx != nil {
 		t.Fatalf("nicht freigegeben: abgeschlossen %v, fremd %d, iris %v", z.Abgeschlossen(), len(z.fremd), z.irisIdx)

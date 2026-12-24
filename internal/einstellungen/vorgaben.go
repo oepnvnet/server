@@ -404,11 +404,10 @@ func Vorgaben() Einstellungen {
 			BahnhofUmkreis:       400,
 			// Rangfolge nach Entscheidung D1 (07.10.2026)
 			EchtzeitVorrang: []string{"delfi_original_rt", "vbb_rt", "vbn_rt", "gtfsde_rt", "iris"},
-			// IRIS zuletzt: füllt Fahrten ohne GTFS-RT, vor allem den Fernverkehr der DB (09.10.2026: 89 % der
-			// Fernverkehrshalte ohne Echtzeit finden über Zugnummer und Soll-Minute ihre IRIS-Meldung)
-			IRISEchtzeit:           "iris",
-			IRISEchtzeitKategorien: []string{"ICE", "IC", "EC", "ECE", "ICD", "RJ", "RJX", "NJ", "EN", "FLX", "TGV", "EST", "THA", "IR", "WB"},
-			IRISEchtzeitKlassen:    []string{"zug"},
+			// IRIS ergänzt jede andere Quelle: Ausfälle, die DELFI fast nie meldet, und die jüngste Zeit je Halt
+			// (docs/betrieb.md „IRIS neben den anderen Quellen“). Ohne Gattungen gelten alle.
+			IRISEchtzeit:        "iris",
+			IRISEchtzeitKlassen: []string{"zug", "sbahn"},
 			// Quellen, deren Fahrt-Quelle der Fahrplan der Auskunft ist, passen direkt über die Trip-ID.
 			// Trip-IDs im eigenen Soll (07.10.2026): DELFI-Original 100 %, gtfs.de 100 %, VBB 43 %, VBN 48 %.
 			EchtzeitZuordnung: []string{

@@ -202,7 +202,7 @@ func (z *Zeitleiste) Groesse() int64 {
 		aenderungB = int64(unsafe.Sizeof(aenderung{}))
 		listeB     = int64(unsafe.Sizeof([]aenderung{}))
 		textB      = int64(unsafe.Sizeof(""))
-		irisB      = int64(unsafe.Sizeof(irisSchluessel{}) + unsafe.Sizeof(irisZiel{}))
+		irisB      = int64(unsafe.Sizeof(irisEintrag{}))
 	)
 	z.mu.RLock()
 	defer z.mu.RUnlock()
@@ -211,7 +211,7 @@ func (z *Zeitleiste) Groesse() int64 {
 		n += int64(cap(l))*aenderungB + 4 + listeB + 8
 	}
 	n += int64(len(z.quelleVon)) * (4 + textB + 8)
-	n += int64(len(z.irisIdx)) * (irisB + 8)
+	n += int64(len(z.irisIdx)) * irisB
 	if fl := z.flach; fl != nil {
 		n += int64(cap(fl.werte))*aenderungB + int64(cap(fl.fahrten))*4 + int64(cap(fl.start))*4 + int64(cap(fl.quelle))
 	}

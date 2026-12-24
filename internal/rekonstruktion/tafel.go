@@ -13,6 +13,12 @@ import (
 // vergangene Zeiten das, was geschah (Ist), oder auf Wunsch der Stand zur gewählten Zeit („wie die Tafel es
 // zeigte“). Gleise kommen aus IRIS, zugeordnet über Zugnummer und Soll-Minute.
 
+// irisSchluessel ist Zugnummer und Soll-Minute (Unix-Sekunden / 60).
+type irisSchluessel struct {
+	zug    string
+	minute int64
+}
+
 // TafelZeile ist ein Zug auf der Tafel.
 type TafelZeile struct {
 	Soll        time.Time  `json:"soll"`
