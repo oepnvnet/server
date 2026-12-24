@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -152,5 +153,97 @@ func TestCHQuelleEcht(t *testing.T) {
 	m, err := quelle.Meldungen(ctx, []string{q}, []string{"T1"}, []string{"L"}, abgerufen, abgerufen.Add(time.Hour))
 	if err != nil || len(m) != 1 || m[0].Kopf != "Bauarbeiten" {
 		t.Fatalf("Meldungen: %v %v", m, err)
+	}
+}
+
+// Echtzeit eines Tages, an dem ein älterer Fahrplan galt (#19): Die Fahrten heißen im neuen anders und finden ihre
+// Nachfolgerin über denselben Inhalt; verschiedene Fahrten gleichen Inhalts trennt die Nummer, andere Linien bleiben fremd.
+func TestNachfolgerEcht(t *testing.T) {
+	adresse := os.Getenv("FS_TEST_CLICKHOUSE")
+	if adresse == "" {
+		t.Skip("FS_TEST_CLICKHOUSE nicht gesetzt")
+	}
+	ctx := context.Background()
+	e := einstellungen.Vorgaben().ClickHouse
+	e.Adresse, e.Datenbank = adresse, "fahrtenschreiber_test_nachfolger" // eigene Datenbank
+	ch, err := datenbank.Verbinde(ctx, e, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ch.Schliesse()
+	const q, rt = "plan", "plan_rt"
+	for _, tab := range []string{"gtfs_haltestelle", "gtfs_linie", "gtfs_kalender", "gtfs_fahrt", "gtfs_fahrtinhalt", "gtfs_version", "echtzeit_aenderung"} {
+		if err := ch.Loesche(ctx, tab, "quelle IN (?)", []string{q, rt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tag := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+	an := []int32{8 * 3600, 8*3600 + 600, 9 * 3600, 9*3600 + 600}
+	z := datenbank.Zeilen{}
+	z.Fuege("gtfs_version", q, "url", "alt", tag.AddDate(0, 0, -5), "", uint64(1))
+	z.Fuege("gtfs_version", q, "url", "neu", tag.AddDate(0, 0, 2), "", uint64(1))
+	for _, v := range []string{"alt", "neu"} {
+		z.Fuege("gtfs_haltestelle", q, v, "A", "Anfang", 52.0, 13.0, uint8(0), "", "")
+		z.Fuege("gtfs_haltestelle", q, v, "B", "Ende", 52.1, 13.0, uint8(0), "", "")
+		z.Fuege("gtfs_linie", q, v, "L", "ag", "19", "", uint16(2))
+		z.Fuege("gtfs_linie", q, v, "M", "ag", "7", "", uint16(2))
+		z.Fuege("gtfs_kalender", q, v, "k", uint8(0x7f), tag.AddDate(0, 0, -7), tag.AddDate(0, 0, 30))
+		z.Fuege("gtfs_kalender", q, v, "spaeter", uint8(0x7f), tag.AddDate(0, 0, 5), tag.AddDate(0, 0, 30))
+	}
+	for i, inhalt := range []uint64{11, 22} {
+		z.Fuege("gtfs_fahrtinhalt", q, uint64(1), inhalt, uint32(1), "A", &an[2*i], &an[2*i])
+		z.Fuege("gtfs_fahrtinhalt", q, uint64(1), inhalt, uint32(2), "B", &an[2*i+1], &an[2*i+1])
+	}
+	fahrt := func(v, id, linie, kalender, nummer string, inhalt uint64) {
+		z.Fuege("gtfs_fahrt", q, v, id, linie, kalender, "Ende", nummer, uint8(0), inhalt)
+	}
+	fahrt("alt", "bleibt", "L", "k", "1", 22)
+	fahrt("alt", "a556", "L", "k", "556", 11)
+	fahrt("alt", "a558", "L", "k", "558", 11)
+	fahrt("alt", "a7", "M", "k", "7", 22)
+	fahrt("neu", "bleibt", "L", "k", "1", 22)
+	fahrt("neu", "n558", "L", "k", "558", 11)
+	fahrt("neu", "n556", "L", "k", "556", 11)
+	fahrt("neu", "n556 ab Weihnachten", "L", "spaeter", "556", 11)
+	abgerufen := time.Date(2026, 12, 18, 7, 0, 0, 0, time.UTC)
+	basis := DatumAus(tag).Basis(time.UTC)
+	for i, id := range []string{"bleibt", "a556", "a558", "a7"} {
+		ist := time.Unix(basis+int64(an[1])+int64(i+1)*60, 0).UTC()
+		if id == "bleibt" || id == "a7" {
+			ist = time.Unix(basis+int64(an[3])+int64(i+1)*60, 0).UTC()
+		}
+		z.Fuege("echtzeit_aenderung", rt, abgerufen, abgerufen, tag, id, "L", uint32(2), "B", &ist, (*int32)(nil), (*time.Time)(nil), (*int32)(nil), uint8(0), uint8(0))
+	}
+	for tab, zeilen := range z {
+		if err := ch.Schreibe(ctx, tab, zeilen); err != nil {
+			t.Fatalf("%s: %v", tab, err)
+		}
+	}
+	quelle := CHQuelle{CH: ch}
+	lade := func(version string, d time.Time) string {
+		p, err := quelle.LadeFahrplan(ctx, q, version, time.UTC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.BenenneNachGattung(map[string]string{"556": "ICE"}) // Linie 19 heißt im geladenen Fahrplan „ICE 19“
+		zl := NeueZeitleiste(DatumAus(d))
+		if err := quelle.LadeEchtzeit(ctx, p, zl, Echtzeitplan{Quellen: []Echtzeitquelle{{Name: rt, Direkt: true}}}); err != nil {
+			t.Fatal(err)
+		}
+		plus := map[string]int64{}
+		var l Lage
+		for f := range p.Fahrten {
+			if zl.Lage(p, int32(f), zl.Datum.Basis(p.Zone), Ist, &l); l.Echtzeit {
+				plus[p.Fahrten[f].ID] = (l.An[1] - zl.Datum.Basis(p.Zone) - int64(p.An[p.Start[f]+1])) / 60
+			}
+		}
+		_, unpassend := zl.Umfang()
+		return fmt.Sprint(plus, " unpassend ", unpassend)
+	}
+	if s := lade("neu", tag); s != "map[bleibt:1 n556:2 n558:3] unpassend 1" {
+		t.Errorf("alter Tag, neuer Fahrplan: %s", s)
+	}
+	if s := lade("alt", tag); s != "map[a556:2 a558:3 a7:4 bleibt:1] unpassend 0" {
+		t.Errorf("Fahrplan des Tages: %s", s)
 	}
 }

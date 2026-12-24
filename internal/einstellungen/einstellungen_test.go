@@ -321,11 +321,11 @@ func TestAuskunftEinstellungen(t *testing.T) {
 
 func TestTagDateienEinstellungen(t *testing.T) {
 	a := Vorgaben().Auskunft
-	if a.TagDateien != "" || a.TagDateienTage != 35 || a.TagDateienStand != 3 || a.TagDateienKompression != "standard" || a.TagDateienMaxAbweichend != 1000 {
+	if a.TagDateien != "" || a.TagDateienTage != 35 || a.TagDateienStand != 4 || a.TagDateienKompression != "standard" || a.TagDateienMaxAbweichend != 1000 {
 		t.Fatalf("Vorgaben: %q %d %d %q", a.TagDateien, a.TagDateienTage, a.TagDateienStand, a.TagDateienKompression)
 	}
-	e, err := Lade(schreibeDatei(t, "[auskunft]\ntag_dateien = \"/daten/tage\"\ntag_dateien_tage = 10\ntag_dateien_stand = 4\ntag_dateien_kompression = \"aus\"\ntag_dateien_max_abweichend = 0\n"), nil)
-	if err != nil || e.Auskunft.TagDateien != "/daten/tage" || e.Auskunft.TagDateienTage != 10 || e.Auskunft.TagDateienStand != 4 || e.Auskunft.TagDateienKompression != "aus" || e.Auskunft.TagDateienMaxAbweichend != 0 {
+	e, err := Lade(schreibeDatei(t, "[auskunft]\ntag_dateien = \"/daten/tage\"\ntag_dateien_tage = 10\ntag_dateien_stand = 7\ntag_dateien_kompression = \"aus\"\ntag_dateien_max_abweichend = 0\n"), nil)
+	if err != nil || e.Auskunft.TagDateien != "/daten/tage" || e.Auskunft.TagDateienTage != 10 || e.Auskunft.TagDateienStand != 7 || e.Auskunft.TagDateienKompression != "aus" || e.Auskunft.TagDateienMaxAbweichend != 0 {
 		t.Fatalf("eigene Werte: %v %+v", err, e.Auskunft.TagDateien)
 	}
 	_, err = Lade(schreibeDatei(t, "[auskunft]\ntag_dateien = \"tage\"\ntag_dateien_tage = 0\ntag_dateien_kompression = \"maximal\"\ntag_dateien_max_abweichend = -1\n"), nil)

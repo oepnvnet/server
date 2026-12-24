@@ -204,7 +204,7 @@ vorladen_tage = 7                           # danach so viele jüngste abgeschlo
 tag_dateien = ""                            # Verzeichnis für die Echtzeit abgeschlossener Tage (je Tag eine Datei, rund 100 MB ungepackt); nach einem Neustart
                                             # liest die Auskunft die Tage von dort statt aus ClickHouse. Leer: aus. compose.yml setzt "/tage"
 tag_dateien_tage = 35                       # Dateien von Tagen, die so viele Tage zurückliegen, werden gelöscht (1 bis 3650)
-tag_dateien_stand = 3                       # Stand des Inhalts; erhöhen, wenn sich das Laden der Echtzeit ändert: ältere Dateien gelten dann nicht mehr (1 bis 1000000)
+tag_dateien_stand = 4                       # Stand des Inhalts; erhöhen, wenn sich das Laden der Echtzeit ändert: ältere Dateien gelten dann nicht mehr (1 bis 1000000)
 tag_dateien_kompression = "standard"        # zstd-Stufe der Dateien: aus, schnell, standard, besser
 tag_dateien_max_abweichend = 1000           # so viele Fahrten mit geänderten Sollzeiten verliert ein Tag aus der Datei höchstens ihre Echtzeit;
                                             # darüber kommt er aus ClickHouse (0 bis 10000000)
