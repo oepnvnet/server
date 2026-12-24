@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.26 (24.12.2026)
+
 - Die vorläufigen Fakten des laufenden Tages brauchen beim Schreiben rund 200 MB weniger Arbeitsspeicher.
 - Aufzüge: Der Link eines Bahnhofs führt auf seine Seite, auch wenn die Bahn ihn anders schreibt als der Fahrplan („Mainz
   Hbf“, „Mainz, Hauptbahnhof“). Tafel, Filter und Umstiege verstehen beide Schreibweisen. (#87)
