@@ -1322,7 +1322,7 @@ höchstens 5 Minuten nach Soll, vorher → nachher (ohne Regel): SWU Ulm 73,4 �
 ersten Gruppe wechselte der Feed zwischen zwei Ständen wie beim RE1; was die Regel jetzt durchlässt, sind vor allem
 SWU-Fahrten, deren alter Lauf nur einen Abruf nach dem letzten passierten Halt hatte.
 
-**Echtzeit älterer Tage (seit Version @@VERSION@@).** DELFI veröffentlicht jede Woche einen neuen Fahrplan und vergibt dabei die
+**Echtzeit älterer Tage (seit Version 0.14.28).** DELFI veröffentlicht jede Woche einen neuen Fahrplan und vergibt dabei die
 meisten trip_ids neu; die Auskunft hält nur den neuesten. Die Echtzeit eines Tages davor nennt noch die alten IDs. Am
 24.12.2026 fand so nur ein gutes Drittel der Fahrten vom 18.12. ihre Sollfahrt, Tafel, Karte und Reise zeigten den Rest ohne
 Echtzeit. Halte und Zeiten einer Fahrt stehen über alle Fassungen unter demselben Schlüssel (`gtfs_fahrt.inhalt`):

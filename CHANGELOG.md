@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.14.28 (24.12.2026)
+
 - Tafel, Karte und Reise zeigen für Tage vor dem letzten Fahrplan wieder die gemeldeten Zeiten: DELFI vergibt jede Woche
   neue Kennungen, darum fehlte dort bei rund zwei Dritteln der Fahrten die Echtzeit. Tagesdateien entstehen einmal neu
   (`auskunft.tag_dateien_stand`). (#19)
