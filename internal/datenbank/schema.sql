@@ -722,3 +722,36 @@ CREATE TABLE IF NOT EXISTS umwelt_bezug (
     abstand_m UInt32,
     gebaut DateTime('UTC')
 ) ENGINE = ReplacingMergeTree(gebaut) ORDER BY (quelle, ags);
+
+-- Zusammenhänge (Paket zusammenhang): Halte je Frage (Regen, Spiel, Ferien …), Verkehrsmittel, Ort (Kreis oder Stadion und
+-- Entfernung), Tageszeit, Art des Tages und Tag. teil 0: ohne das Ereignis, ab 1: mit (Stärke, Stunde zum Anstoß).
+CREATE TABLE IF NOT EXISTS zusammenhang_tag (
+    frage LowCardinality(String),
+    art LowCardinality(String),
+    ort LowCardinality(String),
+    band UInt8,
+    tagart UInt8,
+    tag Date,
+    teil UInt8,
+    alle UInt32,
+    echt UInt32,
+    halte UInt32,
+    spaet UInt32,
+    stationen UInt16
+) ENGINE = MergeTree PARTITION BY frage ORDER BY (frage, art, ort, band, tagart, tag, teil);
+
+-- Welche Tage je Frage gerechnet sind, mit welcher Fassung der Abfrage und aus welchem Stand der Fakten
+CREATE TABLE IF NOT EXISTS zusammenhang_lauf (
+    frage LowCardinality(String),
+    tag Date,
+    fassung UInt32,
+    fakten DateTime('UTC'),
+    gerechnet DateTime('UTC')
+) ENGINE = ReplacingMergeTree(gerechnet) ORDER BY (frage, tag);
+
+-- Die fertigen Aussagen als JSON (GET /muster/zusammenhaenge); verworfen nennt je Frage den Grund und wird nicht ausgeliefert
+CREATE TABLE IF NOT EXISTS zusammenhang_aussage (
+    stand DateTime('UTC'),
+    inhalt String CODEC(ZSTD(3)),
+    verworfen String CODEC(ZSTD(3))
+) ENGINE = MergeTree ORDER BY stand;

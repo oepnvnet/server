@@ -27,6 +27,7 @@ import (
 	"github.com/oepnvnet/server/internal/umwelt"
 	"github.com/oepnvnet/server/internal/version"
 	"github.com/oepnvnet/server/internal/werkzeuge"
+	"github.com/oepnvnet/server/internal/zusammenhang"
 )
 
 const hilfe = `Befehle:
@@ -328,6 +329,7 @@ func fuehreAus(args []string, aus io.Writer, getenv func(string) string) error {
 				return err
 			}
 			go ul.Starte(ctx)
+			go zusammenhang.NeuerLauf(e, ch, log).Starte(ctx)
 		}
 		err = v.Lauf(ctx)
 		abschalt, stop2 := context.WithTimeout(context.Background(), e.Status.Abschaltfrist.D())
