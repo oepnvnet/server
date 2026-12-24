@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,12 +51,14 @@ func befehlGleise(e einstellungen.Einstellungen, getenv func(string) string, ein
 		return nil
 	}
 	for {
-		if err := gleiseRunde(ctx, e, g, netz, getenv, log, erzwingen, fahrplanDatei); err != nil {
+		err := gleiseRunde(ctx, e, g, netz, getenv, log, erzwingen, fahrplanDatei)
+		if err != nil {
 			if einmal {
 				return err
 			}
 			log.Error("Strecken nicht berechnet; neuer Versuch nach "+netz+".takt", "fehler", err)
 		}
+		debug.FreeOSMemory() // bis zur nächsten Runde vergehen Stunden; das Straßennetz belegt rund 6 GB
 		if einmal {
 			return nil
 		}
@@ -69,9 +72,47 @@ func befehlGleise(e einstellungen.Einstellungen, getenv func(string) string, ein
 
 func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellungen.Gleise, name string, getenv func(string) string, log *slog.Logger, erzwingen bool, fahrplanDatei string) error {
 	filter := gleise.Filter{Schluessel: g.Schluessel, Arten: g.Arten, OhneService: g.OhneService}
+	var ch *datenbank.ClickHouse
+	var plan *rekonstruktion.Fahrplan
+	quelle := e.Auskunft.FahrplanQuelle
+	var version string
+	if fahrplanDatei != "" {
+		zone, err := time.LoadLocation(e.Verarbeiter.Zeitzone)
+		if err != nil {
+			return err
+		}
+		if plan, err = rekonstruktion.LiesFahrplanDateiVon(fahrplanDatei, zone); err != nil {
+			return fmt.Errorf("-fahrplan %s: %w", fahrplanDatei, err)
+		}
+		quelle, version = plan.Quelle, plan.Version
+	} else {
+		var err error
+		if ch, err = datenbank.Verbinde(ctx, e.ClickHouse, getenv("CLICKHOUSE_PASSWORT")); err != nil {
+			return err
+		}
+		defer ch.Schliesse()
+		if version, err = (rekonstruktion.CHQuelle{CH: ch}).NeuesteVersion(ctx, quelle); err != nil {
+			return err
+		}
+	}
+	fahrplan := quelle + " " + version
+	ziel := filepath.Join(g.Pfad, g.Datei)
+	toleranzen := make([]float64, len(g.Toleranzen))
+	for i, t := range g.Toleranzen {
+		toleranzen[i] = float64(t)
+	}
 	// Gleisnetz aus dem Speicher, solange es zu den Auszügen passt und keiner älter als gleise.osm_alter ist;
 	// sonst Auszüge laden, Netz lesen, speichern und (ohne gleise.auszuege_behalten) die Auszüge löschen
 	netzPfad := filepath.Join(g.Pfad, g.NetzDatei)
+	// Nichts Neues: Das entscheiden die Köpfe beider Dateien, ohne das Netz zu laden.
+	if !erzwingen {
+		if quellen, err := gleise.LiesNetzQuellen(netzPfad, filter); err == nil && netzAktuell(quellen, g) {
+			if kopf, err := gleise.LiesDateiKopf(ziel); err == nil && streckenAktuell(kopf, fahrplan, quellen, toleranzen) {
+				log.Info("Strecken aktuell", "fahrplan", fahrplan)
+				return nil
+			}
+		}
+	}
 	netz, quellen, netzErr := gleise.LiesNetz(netzPfad, filter, float64(g.Fang))
 	if netzErr == nil && !netzAktuell(quellen, g) {
 		netz, netzErr = nil, fmt.Errorf("Auszüge veraltet oder andere Adressen")
@@ -108,46 +149,12 @@ func gleiseRunde(ctx context.Context, e einstellungen.Einstellungen, g einstellu
 			log.Info("OSM-Auszüge nach dem Lesen gelöscht; das Netz steht in "+netzPfad, "auszuege", len(osmPfade))
 		}
 	}
-	var osmNeuester time.Time
-	for _, q := range quellen {
-		if q.Geladen.After(osmNeuester) {
-			osmNeuester = q.Geladen
-		}
-	}
 	osmDateien := len(quellen)
-	var ch *datenbank.ClickHouse
-	var plan *rekonstruktion.Fahrplan
-	quelle := e.Auskunft.FahrplanQuelle
-	var version string
-	if fahrplanDatei != "" {
-		zone, err := time.LoadLocation(e.Verarbeiter.Zeitzone)
-		if err != nil {
-			return err
-		}
-		if plan, err = rekonstruktion.LiesFahrplanDateiVon(fahrplanDatei, zone); err != nil {
-			return fmt.Errorf("-fahrplan %s: %w", fahrplanDatei, err)
-		}
-		quelle, version = plan.Quelle, plan.Version
-	} else {
-		var err error
-		if ch, err = datenbank.Verbinde(ctx, e.ClickHouse, getenv("CLICKHOUSE_PASSWORT")); err != nil {
-			return err
-		}
-		defer ch.Schliesse()
-		if version, err = (rekonstruktion.CHQuelle{CH: ch}).NeuesteVersion(ctx, quelle); err != nil {
-			return err
-		}
-	}
-	fahrplan := quelle + " " + version
-	ziel := filepath.Join(g.Pfad, g.Datei)
-	toleranzen := make([]float64, len(g.Toleranzen))
-	for i, t := range g.Toleranzen {
-		toleranzen[i] = float64(t)
-	}
 	alt, _ := gleise.LiesDateiStrecken(ziel)
-	if !erzwingen && alt != nil && alt.Fassung == gleise.Fassung && alt.Fahrplan == fahrplan && alt.Erstellt.After(osmNeuester) && alt.OSMDateien == osmDateien && slices.Equal(alt.Toleranzen, toleranzen) {
-		log.Info("Strecken aktuell", "fahrplan", fahrplan, "strecken", len(alt.Strecken))
-		return nil
+	if !erzwingen && alt != nil && streckenAktuell(alt, fahrplan, quellen, toleranzen) { // Netz ohne eigenen Kopf (vor @@VERSION@@)
+		log.Info("Strecken aktuell", "fahrplan", fahrplan)
+		// mit eigenem Kopf speichern: die nächste Runde lädt es dann nicht mehr
+		return gleise.SchreibeNetz(netzPfad, netz, filter, quellen)
 	}
 	var ohneGleis []gleise.LinieOhneGleis
 	var ab []gleise.Abschnitt
@@ -470,6 +477,16 @@ func netzAktuell(quellen []gleise.NetzQuelle, g einstellungen.Gleise) bool {
 		}
 	}
 	return true
+}
+
+// streckenAktuell sagt, ob die Streckendatei zum Fahrplan, zu den Auszügen des Netzes und zu den Toleranzen passt.
+func streckenAktuell(d *gleise.Datei, fahrplan string, quellen []gleise.NetzQuelle, toleranzen []float64) bool {
+	for _, q := range quellen {
+		if !d.Erstellt.After(q.Geladen) {
+			return false
+		}
+	}
+	return d.Fassung == gleise.Fassung && d.Fahrplan == fahrplan && d.OSMDateien == len(quellen) && slices.Equal(d.Toleranzen, toleranzen)
 }
 
 // jeRichtung: Straßen legen jede Richtung eines Paars für sich (Einbahnstraßen, getrennte Fahrbahnen); Gleise eine.
