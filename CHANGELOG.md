@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.23 (25.12.2026)
+
 - Fahrten werden in den Fakten nur zwischen zwei ganzen Abrufen endgültig. Scheitert ein Nachladen mitten im Schreiben, schreibt die
   nächste Runde sie noch einmal, und der Rest eines Tages wartet, bis der Tag schließt.
 - Ein Nachladen, das hängt, hält einen Tag nicht mehr länger als `auskunft.echtzeit_abschluss_frist` offen.
