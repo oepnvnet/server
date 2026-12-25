@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.6 (25.12.2026)
+
 - Umweltdaten: Feinstaub, Stickstoffdioxid und Ozon je Station und Stunde vom Umweltbundesamt, neue Quelle `uba_luft`.
   `umwelt-nachtrag.sh` holt die Geschichte seit dem 06.10.2026. (#71)
 
