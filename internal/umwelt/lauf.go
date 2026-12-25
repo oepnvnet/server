@@ -110,8 +110,19 @@ func (l *Lauf) Runde(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	zahlen, err := Kreiszahlen(l.e.Umwelt.Tabellen)
+	if err != nil {
+		return err
+	}
+	var zp [][]any
+	for _, k := range zahlen {
+		zp = append(zp, []any{"inkar", k.Merkmal, "kreis", k.Kreis, k.Wert, k.Stand, geschrieben})
+	}
+	if err := l.db.Schreibe(ctx, "umwelt_profil", zp); err != nil {
+		return err
+	}
 	l.fertig = heute.Format(time.DateOnly)
-	l.log.Info("Umweltlauf fertig", "kalender", len(zk), "gemeinden", len(mitten), "sonne", nSonne, "bezug", nBezug, "hand", nHand,
+	l.log.Info("Umweltlauf fertig", "kalender", len(zk), "gemeinden", len(mitten), "sonne", nSonne, "bezug", nBezug, "hand", nHand, "kreiszahlen", len(zp),
 		"sekunden", int(time.Since(beginn).Seconds()))
 	return nil
 }
@@ -130,7 +141,8 @@ func (l *Lauf) quellen(geschrieben time.Time) [][]any {
 		z = append(z, []any{n, n, q.Lizenz, q.Namensnennung, q.Bedingungen, uint8(map[bool]uint8{true: 0, false: 1}[nichtOeffentlich[n]]), geschrieben})
 	}
 	z = append(z,
-		[]any{"kalender", "kalender", "gerechnet; Feiertage und Schulferien: OpenHolidays API", "OpenHolidays API", "https://www.openholidaysapi.org/", uint8(1), geschrieben})
+		[]any{"kalender", "kalender", "gerechnet; Feiertage und Schulferien: OpenHolidays API", "OpenHolidays API", "https://www.openholidaysapi.org/", uint8(1), geschrieben},
+		[]any{"inkar", "inkar", "dl-de/by-2.0", "BBSR Bonn 2025 (INKAR, Ausgabe 07/2025), Auswahl, gerundet", "https://www.inkar.de/", uint8(1), geschrieben})
 	for _, t := range []string{"streiks", "messen", "konzerte", "semester"} {
 		z = append(z, []any{"hand_" + t, t, "eigene Zusammenstellung", "oepnv.net nach öffentlichen Angaben (Quelle je Zeile)", "", uint8(1), geschrieben})
 	}
