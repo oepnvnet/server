@@ -141,3 +141,65 @@ func TestVergleichstagOhneSpielNebenan(t *testing.T) {
 		t.Fatalf("%s späte Busse an Vergleichstagen, erwartet 1", n)
 	}
 }
+
+// Eine Gemeinde bekommt eine andere Station, deren Werte schon lange da sind: Der Tag rechnet mit ihr neu.
+func TestAndereStationRechnetNeu(t *testing.T) {
+	w := neueWelt(t, "regen")
+	w.stationen()
+	w.halt(erster, 16, "06611000", "Hbf", kassel, 10, 2)
+	w.schliesse(erster)
+	for _, tag := range []time.Time{erster, erster.AddDate(0, 0, 1)} {
+		w.wetter(tag, 0, w.uhr)
+		var nass [][]any
+		for i := range 144 {
+			nass = append(nass, []any{"dwd_zehn_rr", "niederschlag_mm", "4", tag.Add(time.Duration(i) * 10 * time.Minute), uint32(600), float32(0.25), w.uhr})
+		}
+		w.schreibe("umwelt_punkt", nass...)
+	}
+	w.runde()
+	const teile = "SELECT arrayStringConcat(arraySort(groupArray(toString(teil))), ' ') FROM zusammenhang_tag WHERE frage = 'regen'"
+	if s := w.wert(teile); s != "0" {
+		t.Fatalf("trockene Station: Teile %q", s)
+	}
+	w.schreibe("umwelt_bezug", []any{"dwd_zehn_rr", "06611000", "4", uint32(1), w.uhr.Add(time.Second)})
+	w.runde()
+	if s := w.wert(teile); s != "3" {
+		t.Fatalf("Station mit 1,5 mm je Stunde: Teile %q, erwartet 3", s)
+	}
+	// derselbe Bezug, wie jeden Tag neu geschrieben, rechnet nichts
+	if err := w.ch.Loesche(t.Context(), "zusammenhang_tag", "frage = 'regen'"); err != nil {
+		t.Fatal(err)
+	}
+	w.schreibe("umwelt_bezug", []any{"dwd_zehn_rr", "06611000", "4", uint32(2), w.uhr.Add(time.Hour)})
+	w.runde()
+	if n := w.wert("SELECT count() FROM zusammenhang_tag WHERE frage = 'regen'"); n != "0" {
+		t.Fatal("dieselbe Zuordnung hat den Tag neu gerechnet")
+	}
+}
+
+// Zeilen einer älteren Rechnung zählen nie, auch wenn ihr Tag noch auf den ganzen Spielplan wartet.
+func TestZeilenAeltererFassungZaehlenNicht(t *testing.T) {
+	w := neueWelt(t, "spiel")
+	f := w.l.fragen[0]
+	w.halt(erster, 16, "05124000", "Zoo", stadion, 10, 2)
+	w.schliesse(erster)
+	w.spiele(w.uhr, 0, partie{nr: 1, tag: erster, stunde: 17, beendet: true})
+	// vor #171 hatte die Frage dieselbe Nummer 1
+	w.schreibe("zusammenhang_tag", []any{"spiel", "bus", "0/Stadion am Zoo", uint8(16), uint8(1), erster, uint8(9), uint32(10), uint32(10), uint32(10), uint32(10), uint16(1)})
+	w.schreibe("zusammenhang_lauf", []any{"spiel", erster, uint32(100_000 + w.l.tol), w.uhr, w.uhr, uint64(0), time.Unix(0, 0).UTC(), uint64(0)})
+	w.runde()
+	var p pruefung
+	tage, _, err := w.l.pruefe(t.Context(), f, "bus", &p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tage) != 0 {
+		t.Fatalf("Zeilen der alten Fassung zählen: Tage %v", tage)
+	}
+	// mit vollem Spielplan rechnet der Tag neu und zählt
+	w.spielplan(w.uhr, partie{nr: 1, tag: erster, stunde: 17, beendet: true})
+	w.runde()
+	if tage, _, err = w.l.pruefe(t.Context(), f, "bus", &p); err != nil || len(tage) != 1 {
+		t.Fatalf("nach der Rechnung: Tage %v, %v, erwartet einen", tage, err)
+	}
+}

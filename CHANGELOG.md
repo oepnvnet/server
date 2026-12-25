@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zusammenhänge: Bekommt eine Gemeinde eine andere Wetterstation, rechnen ihre Tage neu, und Zeilen einer älteren Rechnung
+  zählen nie mehr mit. Gemeinden wechseln die Station nur noch, wenn eine andere mehr als 2 km näher liegt.
+
 ## 0.18.6 (25.12.2026)
 
 - Umweltdaten: Feinstaub, Stickstoffdioxid und Ozon je Station und Stunde vom Umweltbundesamt, neue Quelle `uba_luft`.
