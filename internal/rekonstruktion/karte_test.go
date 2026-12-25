@@ -202,3 +202,39 @@ func TestKartenlageSummeUndRahmen(t *testing.T) {
 		t.Fatalf("Rahmen um Anfang und Bahnhof: ein Objekt (Grenze 1), die Summe zählt beide: %v", mit["summe"])
 	}
 }
+
+// Stürzt eine der Goroutinen der Karte oder der Fahrzeuge ab, bekommt nur diese Anfrage einen Fehler, und die Echtzeit des Tages
+// bleibt lesbar und änderbar.
+func TestAbsturzBeimRechnenDerKarte(t *testing.T) {
+	a := testAuskunft(t)
+	mitEchtzeitF1(t, a)
+	ctx, jetzt := context.Background(), a.jetzt()
+	alle := map[string]bool{}
+	for _, k := range einstellungen.FahrzeugKlassen {
+		alle[k] = true
+	}
+	err := a.kartenFahrten(ctx, a.p, jetzt, true, alle, 2, nil, func(int, int64, int32, *Lage, int64, int64) { panic("kaputt") })
+	if err == nil {
+		t.Error("Karte: kein Fehler")
+	}
+	z, _ := a.tag(ctx, a.p, testTag)
+	raster := z.raster
+	z.raster = 0 // teilt durch null, während die Zeitleiste gesperrt ist
+	if err := a.kartenFahrten(ctx, a.p, jetzt, false, alle, 2, nil, func(int, int64, int32, *Lage, int64, int64) {}); err == nil {
+		t.Error("Lage: kein Fehler")
+	}
+	z.raster = raster
+	if !z.mu.TryLock() {
+		t.Fatal("die Zeitleiste bleibt gesperrt")
+	}
+	z.mu.Unlock()
+	linien := a.p.Linien
+	a.p.Linien = linien[:1] // die übrigen Fahrten haben keine
+	if _, err := a.fahrzeugStand(ctx, jetzt); err == nil {
+		t.Error("Fahrzeuge: kein Fehler")
+	}
+	a.p.Linien = linien
+	if x, err := a.fahrzeugStand(ctx, jetzt); err != nil || len(x.fz) == 0 {
+		t.Errorf("danach: %v", err)
+	}
+}

@@ -782,6 +782,7 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 	l.p, l.f, l.basis = p, f, basis
 	if z != nil && bis > Soll {
 		z.mu.RLock()
+		defer z.mu.RUnlock() // auch nach einem Absturz: Karte und Fahrzeuge fangen ihn ab
 		grenze := z.bisSchritt(bis)
 		alle := z.aenderungen(f)
 		l.vorbei = vorbei{vorbeiHalt: vorbeiHalt{pos: -1}, offen: l.vorbei.offen[:0], gesehen: vorbeiHalt{pos: -1}, gesehenOffen: vorbeiHalt{pos: -1}}
@@ -856,7 +857,6 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 			}
 			l.st[k] = x.haltStatus()
 		}
-		z.mu.RUnlock()
 		for i, st := range l.st {
 			l.AnAus[i], l.AbAus[i] = st == 1, st == 1
 		}
@@ -1271,9 +1271,19 @@ func (z *Zeitleiste) BekanntAb(p *Fahrplan, f int32, basis int64, pos int, nach,
 	if z == nil {
 		return 0, false
 	}
+	for _, t := range z.streichungen(f, nach, bis) {
+		if z.Lage(p, f, basis, z.zeit(t), l); l.Ausgefallen || l.AbAus[pos] {
+			return z.zeit(t), true
+		}
+	}
+	return 0, false
+}
+
+// streichungen liefert die Schritte in (nach, bis], zu denen etwas an der Fahrt ausfiel.
+func (z *Zeitleiste) streichungen(f int32, nach, bis uint32) (schritte []uint16) {
 	z.mu.RLock()
+	defer z.mu.RUnlock()
 	von, grenze := z.bisSchritt(nach), z.bisSchritt(bis)
-	var schritte []uint16
 	for _, x := range z.aenderungen(f) {
 		if x.t > grenze {
 			break
@@ -1282,13 +1292,7 @@ func (z *Zeitleiste) BekanntAb(p *Fahrplan, f int32, basis int64, pos int, nach,
 			schritte = append(schritte, x.t)
 		}
 	}
-	z.mu.RUnlock()
-	for _, t := range schritte {
-		if z.Lage(p, f, basis, z.zeit(t), l); l.Ausgefallen || l.AbAus[pos] {
-			return z.zeit(t), true
-		}
-	}
-	return 0, false
+	return schritte
 }
 
 // Straffe kürzt die Änderungen je Fahrt auf ihre Länge (beim Anhängen entsteht Reserve); nach dem Laden
