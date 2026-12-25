@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // speicherQuelle ist die Testquelle mit einem Reisespeicher im Speicher.
@@ -137,7 +139,7 @@ func TestReisespeicher(t *testing.T) {
 	p := testPlan(t)
 	q := &speicherQuelle{testQuelle: &testQuelle{p: p}, zeiten: map[string][]ReiseFahrt{}}
 	e := testEinstellungen()
-	e.ReiseZeitenRasterMin, e.ReiseZeitenMaxTage = 30, 2
+	e.ReiseZeitenRasterMin, e.ReiseZeitenMaxTage = 30, 3 // gestern ist noch offen, sein Ergebnis bleibt nicht
 	neu := func() *Auskunft {
 		a, _ := NeueAuskunft(e, q, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.NewTextHandler(io.Discard, nil)))
 		a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
@@ -156,7 +158,7 @@ func TestReisespeicher(t *testing.T) {
 	if s := schritte(neu()); !strings.Contains(s, "Verbindungen laut Plan") || len(q.zeiten) != 2 || len(q.anfragen) != 1 || q.anfragen[0].Von != "halt:A" {
 		t.Fatalf("erste Rechnung: %d gespeichert, %d Anfragen\n%s", len(q.zeiten), len(q.anfragen), s)
 	}
-	if s := schritte(neu()); strings.Contains(s, "Verbindungen laut Plan") || strings.Count(s, "aus der Datenbank") != 2 {
+	if s := schritte(neu()); strings.Count(s, "aus der Datenbank") != 2 {
 		t.Fatalf("nach Neustart aus der Datenbank erwartet:\n%s", s)
 	}
 	e.ReiseZeitenStand++ // neue Rechenweise
@@ -169,4 +171,67 @@ func TestReisespeicher(t *testing.T) {
 	if len(q.geraeumt) != 1 || q.stand != e.ReiseZeitenStand || !q.geraeumt[0].Equal(a.jetzt().Add(-e.ReiseZeitenAufbewahrung.D())) || len(q.anfragen) != vorher {
 		t.Fatalf("nächtlicher Lauf: geräumt %v Stand %d, Anfragen %d → %d", q.geraeumt, q.stand, vorher, len(q.anfragen))
 	}
+}
+
+// Gestern kann sich noch ändern: Sein Ergebnis gilt nur kurz und kommt nicht in die Datenbank, und nachts rechnet ihn niemand. Erst
+// wenn er geschlossen ist, bleibt es (bis 0.18.27 stand gestern für immer so da, wie er am nächsten Morgen aussah).
+func TestReiseOffenerTagBleibtNicht(t *testing.T) {
+	p, bq := einfacheQuelle(t)
+	bq.meldungen = []betriebsMeldung{melde(p, testTag, 0, 2, uhr(8, 0), uhr(8, 0), 0), melde(p, testTag, 4, 1, uhr(8, 0), uhr(8, 0), 0)}
+	b := neuerBetrieb(t, bq, testTag, 32, testTag, func(e *einstellungen.Auskunft) { e.ReiseZeitenRasterMin, e.ReiseZeitenMaxTage = 60, 1 })
+	q := &speicherQuelle{zeiten: map[string][]ReiseFahrt{}}
+	b.a.q = struct {
+		*betriebsQuelle
+		*reiseTabelle
+	}{bq, (*reiseTabelle)(q)}
+	b.schritt(0)
+	ankunft := func() int {
+		x, err := b.a.Reisezeiten(context.Background(), "halt:A", "halt:C", 8, 9, "alle", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *x.Abfahrten[0].Fahrten[0].IstMin
+	}
+	vorher := ankunft()
+	// um 8:20 am Tag darauf kommt eine Berichtigung: Beide Züge nach C waren 30 Minuten später da
+	bq.meldungen = append(bq.meldungen, melde(p, testTag, 0, 2, uhr(32, 20), uhr(8, 20), 30), melde(p, testTag, 4, 1, uhr(32, 20), uhr(8, 15), 30))
+	for range 4 {
+		b.schritt(10 * time.Minute)
+	}
+	if n := ankunft(); n != vorher+30 || len(q.zeiten) != 0 {
+		t.Fatalf("nach der Berichtigung %d Minuten statt %d, %d Ergebnisse gespeichert", n, vorher+30, len(q.zeiten))
+	}
+	b.vor(time.Hour)
+	b.a.reise = reiseSpeicher{}
+	b.a.reiseNachrechnen(context.Background())
+	if len(b.a.reise.m) != 0 || len(q.zeiten) != 0 {
+		t.Errorf("nachts gerechnet, obwohl es nicht bleiben kann: %d", len(b.a.reise.m))
+	}
+	for !b.a.tage[testTag].Abgeschlossen() {
+		b.schritt(30 * time.Minute)
+	}
+	b.a.e.ReiseZeitenMaxTage = 3
+	b.a.reiseNachrechnen(context.Background())
+	if f := q.zeiten[q.schluessel(Reiseschluessel{Stand: b.a.e.ReiseZeitenStand, Von: "Anfang", Nach: "Christusplatz"}, testTag)]; len(f) != 1 || *f[0].IstMin != vorher+30 {
+		t.Errorf("abgeschlossen und nicht gespeichert: %+v", q.zeiten)
+	}
+}
+
+// reiseTabelle ist speicherQuelle ohne Fahrplan und Echtzeit.
+type reiseTabelle speicherQuelle
+
+func (q *reiseTabelle) LiesReisezeiten(ctx context.Context, k Reiseschluessel, tage []Datum) (map[Datum][]ReiseFahrt, error) {
+	return (*speicherQuelle)(q).LiesReisezeiten(ctx, k, tage)
+}
+func (q *reiseTabelle) SchreibeReisezeiten(ctx context.Context, k Reiseschluessel, d Datum, f []ReiseFahrt) error {
+	return (*speicherQuelle)(q).SchreibeReisezeiten(ctx, k, d, f)
+}
+func (q *reiseTabelle) MerkeReiseanfrage(ctx context.Context, r Reiseanfrage) error {
+	return (*speicherQuelle)(q).MerkeReiseanfrage(ctx, r)
+}
+func (q *reiseTabelle) GefragteReisen(ctx context.Context, seit time.Time) ([]Reiseanfrage, error) {
+	return (*speicherQuelle)(q).GefragteReisen(ctx, seit)
+}
+func (q *reiseTabelle) RaeumeReisenAuf(ctx context.Context, stand int, vor time.Time) error {
+	return (*speicherQuelle)(q).RaeumeReisenAuf(ctx, stand, vor)
 }

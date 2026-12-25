@@ -1242,9 +1242,14 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
 - **Nach jeder Änderung an Suche, Reisender oder `Zeitleiste.Lage` `auskunft.reise_zeiten_stand` erhöhen**
   (Vorgabe im Code und in `fahrtenschreiber.toml`): gespeicherte Ergebnisse älterer Stände gelten dann nicht
   mehr und werden nachts abgeräumt.
+- In die Datenbank kommen nur Ergebnisse, die sich nicht mehr ändern: Der Tag und die Nachbartage, deren Echtzeit die Reise braucht,
+  sind abgeschlossen, vollständig geladen und stehen im Fahrplan. Das ist meist nach drei Tagen so. Bis dahin gilt ein Ergebnis
+  `auskunft.reise_zeiten_nachlauf` (15 min) im Arbeitsspeicher, danach rechnet die nächste Frage den Tag neu (auf dem Server 4 bis 8 s je
+  Strecke und Tag). Bis Stand 15 stand gestern für immer so da, wie er am nächsten Morgen aussah.
 - Nachts zur Stunde `auskunft.reise_zeiten_nacht_stunde` (Vorgabe 5 Uhr Ortszeit) räumt die Auskunft ab
   (anderer Stand, älter als `auskunft.reise_zeiten_aufbewahrung`, Vorgabe 90 Tage) und ergänzt jede in dieser
-  Zeit gefragte Strecke um die neuen Tage; Log „Reisezeiten nachts ergänzt“.
+  Zeit gefragte Strecke um die Tage, die sich seither nicht mehr ändern; Log „Reisezeiten nachts ergänzt“. Nach einem höheren Stand
+  rechnet sie alle Tage neu.
 
 ### Bahntafel (seit 10.10.2026)
 

@@ -241,7 +241,7 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 		ctx = nutzung.MitBesucher(ctx, besucher) // zählt die Verbindung unter dem Besucher, der sie fragte
 		ant, err := func() (ant *Reisezeiten, err error) {
 			defer a.fange("Reisezeiten", &err)
-			return a.reisezeiten(ctx, von, nach, vonH, bisH, art, func(s ReiseSchritt) { x.schritt(s) }, api == nil)
+			return a.reisezeiten(ctx, von, nach, vonH, bisH, art, func(s ReiseSchritt) { x.schritt(s) }, api == nil, false)
 		}()
 		if grund := context.Cause(ctx); grund != nil { // auch ohne Fehler: die letzten Suchen können fehlen
 			ant, err = nil, grund

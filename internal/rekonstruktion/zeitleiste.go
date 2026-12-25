@@ -254,6 +254,8 @@ type Zeitleiste struct {
 	// getauscht wurde; so lange wird keine Fahrt endgültig, und der Tag schließt nicht.
 	bestaetigt  atomic.Bool
 	gescheitert atomic.Int64 // so oft brach das Nachladen ab; ein Teil kam dabei vielleicht an
+	// endgueltig: abgeschlossen, und nichts fehlt. Nur was aus solchen Tagen entsteht, bleibt für immer (reisezeiten, Prognosen).
+	endgueltig atomic.Bool
 
 	mu         sync.RWMutex
 	jeFahrt    map[int32][]aenderung

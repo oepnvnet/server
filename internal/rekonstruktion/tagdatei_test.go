@@ -253,6 +253,45 @@ func TestAuskunftTagDateien(t *testing.T) {
 	}
 }
 
+// Endgültig ist ein Tag aus seiner Datei nur, wenn keine Fahrt wegen geänderter Sollzeiten ihre Echtzeit verlor, und nie ein Tag, zu
+// dem der Fahrplan nichts kennt.
+func TestEndgueltig(t *testing.T) {
+	e := testEinstellungen()
+	e.TagDateien, e.TagDateienKompression = t.TempDir(), "schnell"
+	tag := func(p *Fahrplan, d Datum) *Zeitleiste {
+		a, err := NeueAuskunft(e, &testQuelle{p: p}, nil, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0), 0).Add(72 * time.Hour) }
+		if err := a.Aktualisiere(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		z, err := a.tag(context.Background(), p, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.tagDateienLaufen.Wait()
+		return z
+	}
+	p, anders := testPlan(t), testPlan(t)
+	_, ende := anders.Positionen(3)
+	anders.An[ende-1] += 60
+	if !tag(p, testTag).endgueltig.Load() || !tag(p, testTag).endgueltig.Load() {
+		t.Error("vollständig geladen und wieder aus der Datei: soll endgültig sein")
+	}
+	if z := tag(anders, testTag); z.endgueltig.Load() || !z.Abgeschlossen() || z.HatEchtzeit(3) {
+		t.Error("aus der Datei ohne die Echtzeit von F4: nicht endgültig")
+	}
+	if z := tag(p, testTag+2); z.endgueltig.Load() {
+		t.Error("gestern ist offen")
+	}
+	p.Kalender[0].Von = testTag
+	if z := tag(p, testTag-1); z.endgueltig.Load() || !z.Abgeschlossen() {
+		t.Error("ein Tag vor dem Fahrplan ist nicht endgültig: Ein anderer Fahrplan kennt ihn vielleicht")
+	}
+}
+
 // Ohne auskunft.tag_dateien schreibt und liest die Auskunft keine Dateien.
 func TestAuskunftOhneTagDateien(t *testing.T) {
 	p := testPlan(t)

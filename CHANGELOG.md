@@ -23,6 +23,9 @@ in Konfiguration, Datenformat oder API.
   Vorher konnte dort einen Tag lang der falsche Tag stehen.
 - `oepnv` und die Antworten des MCP-Servers geben keine Steuerzeichen aus Namen weiter, und `oepnv` folgt keiner Weiterleitung von
   https auf http.
+- Reisen: In die Datenbank kommen nur noch Ergebnisse von Tagen, die sich nicht mehr ändern. Bisher blieb gestern für immer so stehen,
+  wie er am nächsten Morgen aussah, ohne spätere Berichtigungen. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 16).
+  Dasselbe gilt für die Güte der Prognosen im Arbeitsspeicher.
 
 ## 0.18.27 (25.12.2026)
 
