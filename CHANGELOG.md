@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Kommen die Verspätung und der Ausfall einer Fahrt mit demselben Nachladen, steht sie in den Fakten nicht mehr als gefahren, wenn der
+  Faktenschreiber genau dazwischen las.
+- Mit `editor.verdichten = false` zählt eine Runde, die abbrach und noch einmal schreibt, keine Fahrt doppelt.
+- Der Vergleich beim Start erkennt auch andere Verspätungen mit gleicher Summe und eine andere Zahl ausgefallener Fahrten.
+
 ## 0.18.30 (26.12.2026)
 
 ## 0.18.29 (26.12.2026)
@@ -38,7 +43,6 @@ in Konfiguration, Datenformat oder API.
   meist spätestens alle 20 Minuten, solange dort Züge fahren.
   Neue Einstellungen unter `quellen.iris`: `gross_ab`, `gross_abstand`, `voll_abstand`, `vor_halt`, `hoechst_abstand`, `ruhe_abstand`;
   `pro_takt` zählt jetzt Abrufe statt Bahnhöfe.
-
 ## 0.18.24 (25.12.2026)
 
 - Neuaufbau: `tauschen` wartet, bis jeder der letzten Tage endgültige Zeilen hat, und hält den Schreiber erst nach einer ganzen Runde
