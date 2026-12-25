@@ -197,16 +197,20 @@ CREATE TABLE IF NOT EXISTS iris_aenderung (
 ) ENGINE = MergeTree PARTITION BY toYYYYMM(betriebstag) ORDER BY (betriebstag, eva, iris_id, art, abgerufen);
 
 -- Gleiswechsel je Betriebstag, Station und Stunde (Ortszeit, 255 ohne Zeit), aus iris_plan und iris_aenderung
--- (datenbank.VerdichteGleise). plan_zeilen und aenderung_zeilen sagen, aus wie vielen Zeilen der Tag entstand.
+-- (datenbank.FuelleNach). plan_abdruck und aenderung_abdruck fassen den Inhalt zusammen, aus dem der Tag entstand; die Zeile
+-- mit eva 0 steht für den Tag selbst.
 CREATE TABLE IF NOT EXISTS gleis_tag (
     tag Date,
     eva UInt32,
     stunde UInt8,
     halte UInt64,
     wechsel UInt64,
-    plan_zeilen UInt64,
-    aenderung_zeilen UInt64
+    plan_abdruck UInt64,
+    aenderung_abdruck UInt64
 ) ENGINE = MergeTree PARTITION BY tag ORDER BY (tag, eva, stunde);
+-- bis 0.18.5 standen dort die Zahlen der Zeilen
+ALTER TABLE gleis_tag RENAME COLUMN IF EXISTS plan_zeilen TO plan_abdruck;
+ALTER TABLE gleis_tag RENAME COLUMN IF EXISTS aenderung_zeilen TO aenderung_abdruck;
 
 CREATE TABLE IF NOT EXISTS iris_meldung (
     meldung_id String,

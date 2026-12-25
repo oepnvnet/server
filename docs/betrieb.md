@@ -259,7 +259,7 @@ feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
 - datenbank: `ankunft_lauf_stand`, `ankunft_partition`, `ankunft_tag_loeschen`, `ankunft_umbau`, `datenbank_anlegen`,
   `datenstand`, `gtfs_inhalte`, `gtfs_versionen`, `leser_einrichten`, `loeschen`, `schema`, `verarbeitung_stand`,
   `verdichten`, `verdichten_runde`, `verdichten_zusammenfassen`, `verdichtung_abweichend`, `verdichtung_bautabellen`,
-  `verdichtung_doppelte`, `verdichtung_stand`
+  `verdichtung_doppelte`, `verdichtung_stand`, `nachfuellen_bauen`, `nachfuellen_offen`, `nachfuellen_stand`, `gleistage_bauen`, `gleistage_leeren`, `gleistage_stand`
 - Auskunft (rekonstruktion): `aufzeichnungsbeginn`, `baustellen`, `fahrplan_fahrten`, `fahrplan_fahrtinhalte`,
   `fahrplan_haltestellen`, `fahrplan_kalender`, `fahrplan_kalender_ausnahmen`, `fahrplan_linien`, `fakten_stand`,
   `fremde_fahrten`, `fremde_halte`, `fremde_linien`, `fremde_zeilen`, `gefragte_reisen`, `iris_gattungen`,
@@ -271,7 +271,7 @@ feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
   `anlagen_verlauf`, `bahnhoefe_im_netz`, `bahnhof_lage`, `bahnsteige_am`, `editor_datenstand`, `editor_frage`,
   `editor_werte`, `editor_zusatz`, `entstehung`, `erkunden_karte`, `erkunden_kennzahlen`, `erkunden_pivot`,
   `erkunden_rangliste`, `erkunden_verlauf`, `evas_fuer`, `gleiswechsel`, `gleiswechsel_luecke`, `gleiswechsel_namen`,
-  `karte_leih_erste`, `karte_leih_neue`, `karte_leih_stationen`, `karte_leih_systeme`, `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
+  `karte_leih_erste`, `karte_leih_neue`, `karte_leih_stationen`, `karte_leih_stunden`, `karte_leih_systeme`, `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
   `nutzung_rangliste`, `nutzung_suchen`, `nutzung_verteilt`, `orte_gemeinden`, `orte_standort`, `plan_netz`,
   `plan_version`, `puffer_am`, `suche_orte`, `ursachen`, `verbindungen_plan`, `verbindungen_werte`, `wetter_zu`,
   `zahlen_drittel`, `zahlen_fahrten`, `zahlen_gattungen`, `zahlen_spitze`, `zahlen_stufen`, `zahlen_tag`, `zahlen_verlauf`, `zusaetze`, `zusammenhang_land`,
@@ -1757,9 +1757,10 @@ damit viele Ausschnitte keine Abfragen kosten:
 - **Baustellen** liest die Auskunft höchstens alle 5 Minuten, wenn jemand die Ebene zeigt.
 - **Leihfahrzeuge** ebenso: Stationen aus `gbfs_station_status`, dazu freie Fahrzeuge, die sich in `editor.leih_rueckblick`
   (14 Tage) gemeldet haben; `gbfs_fahrzeug` bekommt nur bei Änderungen eine Zeile. Den Rückblick liest die Auskunft einmal
-  nach dem Start, je System und in Scheiben von 2 Mio. Zeilen, danach alle 5 Minuten nur neue Zeilen je Quelle. Meldet ein
-  Feed 24 Stunden nichts, zählen seine Fahrzeuge nicht. Am 24.12.2026 standen 23.879 von 75.706 freien Fahrzeugen länger
-  als 24 Stunden still und fehlten bis dahin. Nach einem Neuaufbau von `gbfs_fahrzeug` die Auskunft neu starten.
+  nach dem Start, je System und in Scheiben von 2 Mio. Zeilen, danach alle 5 Minuten ab der ersten
+  Stunde, deren Zeilenzahl sich geändert hat, auch wenn verspätete Zeilen dazukommen. Liegt sie über einen Tag zurück oder
+  sind Zeilen verschwunden, liest sie alles neu. Meldet ein Feed 24 Stunden nichts, zählen seine Fahrzeuge nicht. Am 24.12.2026 standen 23.879 von 75.706 freien Fahrzeugen länger
+  als 24 Stunden still und fehlten bis dahin.
 
 Namensnennung auf der Karte: Warnungen BBK (NINA) und Deutscher Wetterdienst, Baustellen Die Autobahn GmbH des Bundes, Aufzüge DB
 InfraGO, Leihfahrzeuge MobiData BW und die Anbieter.
@@ -3152,7 +3153,14 @@ nach 14 s, in `system.query_log` am 17. und 19.11.2026 mehrfach. „Zusammenhän
   die Fahrten mit ihrer Länge, die größte Verspätung und die Ausreißer je Quelle. Die Abfragen eines Tages brauchen am Server
   nacheinander 1,0 statt 7 bis 8 s und laufen nebeneinander. Verspätungen über 9 Stunden speichert die Auskunft als
   32.767 Sekunden; dieser Wert zählt nicht mehr als größte Verspätung.
-- **Gleiswechsel** liest `gleis_tag`: je Tag, Station und Stunde die Halte mit Gleisangabe und die mit anderem Gleis. Die
-  Auskunft, die Fakten schreibt, baut alle 10 Minuten die Tage neu, zu denen `iris_plan` oder `iris_aenderung` Zeilen bekam, und
-  holt nach dem ersten Start alle nach (Log „Gleiswechsel je Tag gezählt“). Fehlt ein Tag noch, rechnet die Antwort mit den
-  Angaben je Halt. Die letzten Stunden (`stunden`) rechnet sie immer so.
+- **Gleiswechsel** liest `gleis_tag`: je Tag, Station und Stunde die Halte mit Gleisangabe und die mit anderem Gleis. Fehlt ein
+  Tag noch, rechnet die Antwort mit den Angaben je Halt. Die letzten Stunden (`stunden`) rechnet sie immer so.
+- **Nachfüllen** (`datenbank.FuelleNach`): Die Auskunft, die Fakten schreibt, hält `ankunft_drittel` und `gleis_tag` alle
+  10 Minuten auf dem Stand. Ein Tag entsteht neu, wenn `ankunft_drittel` andere Summen hat als `ankunft_tag` (auch nach einem
+  Rückweg auf eine Version, die die Tabelle nicht kennt) oder wenn sich der Inhalt von `iris_plan` oder `iris_aenderung` geändert
+  hat: die letzten drei Tage bei jedem Lauf, alle übrigen einmal am Tag. Bis dahin rechnet „Zahlen“ den Tag über `ankunft`.
+- Nach dem ersten Ausrollen fehlen alle Tage. Das Nachfüllen beginnt, wenn die erste Runde der laufenden Fakten steht (spätestens
+  nach 15 Minuten), baut einen Tag nach dem anderen auf einem Kern und pausiert nach jedem so lang, wie er brauchte. Am
+  25.12.2026 dauerte ein Tag mit 15 Mio. Halten am Server 4,7 s für die Drittel (308 MB) und 1,8 s für die Gleise (580 MB). Bei
+  80 Tagen sind das 9 Minuten Rechenzeit, mit den Pausen rund 18. Log am Ende: „Drittel der Fahrt und Gleiswechsel
+  nachgefüllt“. Die Zusammenhänge im Verarbeiter warten darauf, höchstens 45 Minuten.

@@ -53,6 +53,8 @@ func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error
 	if schluessel != "tag" {
 		return fmt.Errorf("ankunft ist noch nach %q partitioniert. Die Auskunft neu starten, sie stellt die Tabelle auf Tage um.", schluessel)
 	}
+	c.bauMu.Lock()
+	defer c.bauMu.Unlock()
 	d := tag.UTC().Format(time.DateOnly)
 	if err := c.conn.Exec(ctx, abfrageAnkunftTagLoeschen, "ALTER TABLE ankunft DROP PARTITION '"+d+"'"); err != nil {
 		return fmt.Errorf("Der %s lässt sich nicht aus ankunft löschen: %w", d, err)
@@ -63,7 +65,7 @@ func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error
 			return fmt.Errorf("Der %s lässt sich nicht aus %s löschen: %w", d, v.Tabelle, err)
 		}
 	}
-	if err := c.LeereOffene(ctx, tag); err != nil {
+	if err := c.leereOffene(ctx, tag); err != nil {
 		return err
 	}
 	c.vergissBasis(tag)

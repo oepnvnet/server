@@ -56,12 +56,16 @@ func MitDrittel(von string) string { return fmt.Sprintf(mitDrittel, von) }
 
 // Verdichtung baut eine verdichtete Tabelle. Schluessel ist der SELECT-Teil vor den Zählwerten; Vorwerte sind Zählwerte
 // zwischen Schlüssel und den gemeinsamen Zählwerten (nur ankunft_tag); Quelle ergänzt die Zeilen aus ankunft (leer: wie sie sind).
-type Verdichtung struct{ Tabelle, Schluessel, Vorwerte, Gruppen, Quelle string }
+// Nachfuellen: Fehlende und abweichende Tage baut FuelleNach nach den ersten Fakten, nicht der Abgleich beim Start.
+type Verdichtung struct {
+	Tabelle, Schluessel, Vorwerte, Gruppen, Quelle string
+	Nachfuellen                                    bool
+}
 
 // Verdichtungen sind alle verdichteten Tabellen.
 var Verdichtungen = []Verdichtung{
 	{Tabelle: "ankunft_tag", Schluessel: "tag", Vorwerte: fahrtenwerte, Gruppen: "tag"},
-	{Tabelle: "ankunft_drittel", Schluessel: "tag, drittel", Gruppen: "tag, drittel", Quelle: mitDrittel},
+	{Tabelle: "ankunft_drittel", Schluessel: "tag, drittel", Gruppen: "tag, drittel", Quelle: mitDrittel, Nachfuellen: true},
 	{Tabelle: "ankunft_linie", Schluessel: "tag, stunde, wochentag, linie, betreiber, route_type, verkehrsmittel, bundesland, landkreis, tagesart, feiertag, ferien, wetter, wetter_ereignis, echtzeit_quelle, echtzeit",
 		Gruppen: "tag, stunde, wochentag, linie, betreiber, route_type, verkehrsmittel, bundesland, landkreis, tagesart, feiertag, ferien, wetter, wetter_ereignis, echtzeit_quelle, echtzeit"},
 	{Tabelle: "ankunft_bahnhof", Schluessel: "tag, wochentag, station, any(station_name), any(bundesland), any(landkreis), any(gemeinde), any(tagesart), any(feiertag), any(ferien), wetter, wetter_ereignis, linie, betreiber, route_type, verkehrsmittel, echtzeit_quelle, echtzeit, any(lat), any(lon)",
@@ -142,12 +146,17 @@ func (c *ClickHouse) verdichteTabelle(ctx context.Context, tag time.Time, v Verd
 // ausdrücklich im INSERT. Ein leeres Ergebnis leert den Tag. Je Tag eine eigene Bautabelle (<tabelle>_bau_JJJJMMTT):
 // zwei Schreiber verschiedener Tage, etwa Tests nebeneinander, kommen sich nicht in die Quere.
 func (c *ClickHouse) tauschePartition(ctx context.Context, a *Abfrage, tag time.Time, tabelle, auswahl string) error {
-	bau := tabelle + "_bau_" + tag.Format("20060102")
+	return c.tauscheIn(ctx, a, tag, tabelle, tabelle, auswahl)
+}
+
+// tauscheIn ist tauschePartition für ziel, eine Tabelle mit den Spalten von tabelle (sie selbst oder die vorläufige).
+func (c *ClickHouse) tauscheIn(ctx context.Context, a *Abfrage, tag time.Time, tabelle, ziel, auswahl string) error {
+	bau := ziel + "_bau_" + tag.Format("20060102")
 	schritte := []string{
 		"DROP TABLE IF EXISTS " + bau + " SYNC",
-		"CREATE TABLE " + bau + " AS " + tabelle,
+		"CREATE TABLE " + bau + " AS " + ziel,
 		"INSERT INTO " + bau + " (" + strings.Join(Spalten[tabelle], ", ") + ") " + auswahl,
-		"ALTER TABLE " + tabelle + " REPLACE PARTITION ID '" + tag.Format("20060102") + "' FROM " + bau,
+		"ALTER TABLE " + ziel + " REPLACE PARTITION ID '" + tag.Format("20060102") + "' FROM " + bau,
 		"DROP TABLE " + bau + " SYNC",
 	}
 	for _, s := range schritte {
@@ -162,6 +171,8 @@ func (c *ClickHouse) tauschePartition(ctx context.Context, a *Abfrage, tag time.
 // in die verdichteten Tabellen ein: je Tabelle ein INSERT … SELECT über nur diese Zeilen. Danach prüft sie den Tag
 // wie PruefeVerdichtung. Ohne runde (Nullzeit) prüft sie nur.
 func (c *ClickHouse) VerdichteRunde(ctx context.Context, tag, runde time.Time, abgeschlossen, genau bool, faktor float64) (Verdichtungsbericht, error) {
+	c.bauMu.Lock()
+	defer c.bauMu.Unlock()
 	if !runde.IsZero() {
 		von := "ankunft WHERE tag = '" + tagText(tag) + "' AND geschrieben = '" + runde.UTC().Format(time.DateTime) + "'"
 		for _, v := range Verdichtungen {
@@ -171,7 +182,7 @@ func (c *ClickHouse) VerdichteRunde(ctx context.Context, tag, runde time.Time, a
 			}
 		}
 	}
-	return c.PruefeVerdichtung(ctx, tag, abgeschlossen, genau, faktor)
+	return c.pruefeVerdichtung(ctx, tag, abgeschlossen, genau, faktor)
 }
 
 // verdichtungsstand: Zeilen des Tages in ankunft, je verdichteter Tabelle die Summe von halte (muss gleich sein)
@@ -217,6 +228,12 @@ func (c *ClickHouse) verdichtungsstand(ctx context.Context, tag time.Time) (verd
 //
 // Leser summieren die Zählwerte; zwischen zwei Zusammenfassungen stehen je Schlüssel mehrere Zeilen mit Teilsummen.
 func (c *ClickHouse) PruefeVerdichtung(ctx context.Context, tag time.Time, abgeschlossen, genau bool, faktor float64) (Verdichtungsbericht, error) {
+	c.bauMu.Lock()
+	defer c.bauMu.Unlock()
+	return c.pruefeVerdichtung(ctx, tag, abgeschlossen, genau, faktor)
+}
+
+func (c *ClickHouse) pruefeVerdichtung(ctx context.Context, tag time.Time, abgeschlossen, genau bool, faktor float64) (Verdichtungsbericht, error) {
 	var b Verdichtungsbericht
 	s, err := c.verdichtungsstand(ctx, tag)
 	if err != nil {
@@ -299,20 +316,22 @@ func (c *ClickHouse) bereinigeAnkunft(ctx context.Context, tag time.Time, zeilen
 
 // AbweichendeTage liefert die Tage, an denen eine verdichtete Tabelle nicht zu ankunft passt: die Summe von halte
 // weicht von den Zeilen in ankunft ab, auch wenn eine Seite den Tag gar nicht hat. Der Faktenschreiber prüft damit
-// beim Start alle Tage (Abbruch, Neustart, neue verdichtete Tabelle) und baut nur diese neu.
+// beim Start alle Tage (Abbruch, Neustart) und baut nur diese neu, bevor er die laufenden Fakten schreibt. Tabellen mit
+// Nachfuellen zählen nicht: Ein Tag, der nur dort fehlt, ließe ihn sonst auch alle übrigen noch einmal zusammenfassen.
 func (c *ClickHouse) AbweichendeTage(ctx context.Context) ([]time.Time, error) {
 	if err := c.raeumeBautabellenAuf(ctx); err != nil {
 		return nil, err
 	}
-	nullen := make([]string, len(Verdichtungen))
+	pruefen := slices.DeleteFunc(slices.Clone(Verdichtungen), func(v Verdichtung) bool { return v.Nachfuellen })
+	nullen := make([]string, len(pruefen))
 	var bed []string
-	for i := range Verdichtungen {
+	for i := range pruefen {
 		nullen[i] = fmt.Sprintf("toUInt64(0) AS h%d", i)
 		bed = append(bed, fmt.Sprintf("sum(a) != sum(h%d)", i))
 	}
 	teile := []string{"SELECT tag, count() AS a, " + strings.Join(nullen, ", ") + " FROM ankunft GROUP BY tag"}
-	for i, v := range Verdichtungen {
-		w := make([]string, len(Verdichtungen))
+	for i, v := range pruefen {
+		w := make([]string, len(pruefen))
 		for j := range w {
 			w[j] = "toUInt64(0)"
 		}
