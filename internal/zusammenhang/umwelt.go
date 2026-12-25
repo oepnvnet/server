@@ -16,8 +16,10 @@ import (
 // Fingerabdruck noch der ist, mit dem der Tag gerechnet wurde.
 
 // umweltstand sagt für eine Frage je Tag, wann sich zuletzt etwas geändert hat (billig, für alle Tage auf einmal), und auf
-// Nachfrage den Fingerabdruck der Werte und ob sie reichen.
+// Nachfrage den Fingerabdruck der Werte und ob sie reichen. bezug ist der Fingerabdruck der Zuordnung von Gemeinden zu
+// Stationen, für alle Tage derselbe: Bekommt eine Gemeinde eine andere Station, rechnen sie neu.
 type umweltstand struct {
+	bezug     uint64
 	geaendert func(tag time.Time) time.Time
 	stand     func(ctx context.Context, tag time.Time) (fingerabdruck uint64, vollstaendig bool, err error)
 }
@@ -42,7 +44,7 @@ const mindestensJeStation = 155
 func (l *Lauf) wetterstand(ctx context.Context, f frage, von time.Time) (umweltstand, error) {
 	leer := umweltstand{}
 	neueste := map[string]time.Time{} // je Tag der neueste Abruf einer der Quellen
-	bezug := true
+	bezug, zuordnung := true, fnv.New64a()
 	for _, q := range f.quellen {
 		rows, err := l.db.Zeilen(ctx, abfrageMessnetz, "SELECT toString(toDate(zeit)), max(abgerufen) FROM umwelt_punkt WHERE quelle = ? AND groesse = ? AND zeit >= toDateTime(toDate(?), 'UTC') GROUP BY 1"+sparsam,
 			q, messnetze[q].groesse, von.Format(time.DateOnly))
@@ -65,13 +67,15 @@ func (l *Lauf) wetterstand(ctx context.Context, f frage, von time.Time) (umwelts
 			return leer, err
 		}
 		// Die Zuordnung der Gemeinden muss aus der ganzen Liste der Stationen entstanden sein
-		n, _, err := l.zaehle(ctx, "SELECT uniqExact(ort), toUInt64(0) FROM umwelt_bezug WHERE quelle = ?", q)
+		n, h, err := l.zaehle(ctx, "SELECT uniqExact(ort), groupBitXor(cityHash64(ags, ort)) FROM umwelt_bezug FINAL WHERE quelle = ?", q)
 		if err != nil {
 			return leer, err
 		}
 		bezug = bezug && n >= uint64(l.netze[q])
+		binary.Write(zuordnung, binary.LittleEndian, h)
 	}
 	return umweltstand{
+		bezug: zuordnung.Sum64(),
 		geaendert: func(tag time.Time) time.Time {
 			var n time.Time
 			for i := -1; i <= 1; i++ {

@@ -23,6 +23,7 @@ type DB interface {
 var (
 	abfrageMitten     = datenbank.Benenne("umwelt_gemeindemitten")
 	abfrageOrte       = datenbank.Benenne("umwelt_orte")
+	abfrageBezug      = datenbank.Benenne("umwelt_bezug")
 	abfrageSonneStand = datenbank.Benenne("umwelt_sonne_stand")
 )
 
@@ -232,6 +233,24 @@ func (l *Lauf) sonne(ctx context.Context, mitten []gemeindemitte, ab, bis, gesch
 var bezugGroesse = map[string]string{"dwd_zehn_tu": "temperatur_c", "dwd_zehn_rr": "niederschlag_mm", "dwd_zehn_ff": "wind_ms", "dwd_zehn_fx": "boe_ms",
 	"dwd_schnee": "schneehoehe_cm", "pegelonline": "wasserstand_cm", "uba_luft": "no2_ug_m3"}
 
+// bisherigerBezug liefert je Gemeinde den Messort der letzten Runde.
+func (l *Lauf) bisherigerBezug(ctx context.Context, quelle string) (map[string]string, error) {
+	rows, err := l.db.Zeilen(ctx, abfrageBezug, "SELECT toString(ags), ort FROM umwelt_bezug FINAL WHERE quelle = ?", quelle)
+	if err != nil {
+		return nil, fmt.Errorf("Zuordnung der Gemeinden zu %s lässt sich nicht lesen: %w", quelle, err)
+	}
+	defer rows.Close()
+	m := map[string]string{}
+	for rows.Next() {
+		var ags, ort string
+		if err := rows.Scan(&ags, &ort); err != nil {
+			return nil, err
+		}
+		m[ags] = ort
+	}
+	return m, rows.Err()
+}
+
 // bezug schreibt je Punktquelle aus umwelt.bezug_umkreis und Gemeinde den nächsten Messort (umwelt_bezug).
 func (l *Lauf) bezug(ctx context.Context, mitten []gemeindemitte, geschrieben time.Time) (int, error) {
 	var m []Punkt
@@ -283,8 +302,12 @@ func (l *Lauf) bezug(ctx context.Context, mitten []gemeindemitte, geschrieben ti
 		if len(orte) == 0 {
 			continue
 		}
+		bisher, err := l.bisherigerBezug(ctx, q)
+		if err != nil {
+			return n, err
+		}
 		var z [][]any
-		for ags, b := range Naechster(m, orte, float64(l.e.Umwelt.BezugUmkreis[q])) {
+		for ags, b := range Zuordnung(m, orte, float64(l.e.Umwelt.BezugUmkreis[q]), bisher) {
 			z = append(z, []any{q, ags, b.Ort, uint32(math.Round(b.Abstand)), geschrieben})
 		}
 		if err := l.db.Schreibe(ctx, "umwelt_bezug", z); err != nil {

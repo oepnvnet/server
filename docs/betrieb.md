@@ -2786,7 +2786,9 @@ Stunden, keine Abweichung). Die Stationen einer Punktreihe trägt `umwelt_ort.da
 `ankunft`, dazu je Quelle aus `umwelt.bezug_umkreis` der nächste Ort (Meter; Vorgabe Temperatur 30 km, Niederschlag
 20 km, Wind 40 km, Schnee 20 km, Pegel 10 km, Phänologie 25 km, UV-Index 80 km ohne Stationen ab 1.000 m Höhe, Luftdaten
 20 km und nur Stationen der Art „Hintergrund“ mit NO2, weil Stationen an Hauptstraßen und Fabriken nur ihre Umgebung messen); weiter
-entfernte Gemeinden bekommen keine Zeile. Beim Pollenflug zählt statt des nächsten Orts das Gebiet, in dem die Gemeinde liegt
+entfernte Gemeinden bekommen keine Zeile. Eine Gemeinde behält ihren Ort, bis ein anderer mehr als 2 km näher liegt oder er 30
+Tage nichts gemeldet hat: Jeder Wechsel rechnet die Zusammenhänge aller Tage neu. Beim Pollenflug zählt statt des nächsten Orts
+das Gebiet, in dem die Gemeinde liegt
 (Umrisse des DWD in `internal/umwelt/tabellen/pollengebiete.csv`, auf rund 1 km vereinfacht).
 
 ### Tabellen von Hand
@@ -3015,8 +3017,9 @@ Ergebnis.
 1. **Tageswerte** (`zusammenhang_tag`): je Frage, Verkehrsmittel, Ort (Kreis, bei Spielen Entfernung, Stadion und
    Haltestelle), Tageszeit, Art des Tages und Tag die Halte mit und ohne das Ereignis. Eine Abfrage je Frage und Tag mit zwei
    Threads und höchstens 1,5 GB, zusammen rund 0,9 MB am Tag. `zusammenhang_lauf` merkt sich je Tag, woraus er gerechnet ist: Fassung der Frage, Stand der
-   Fakten und Fingerabdruck der Umweltdaten. Ändert sich eines davon (`fakten-neu`, ein Nachtrag, ein berichtigter Messwert,
-   ein verlegtes Spiel), rechnet der Tag neu. Ein neuer Abruf mit denselben Werten ändert nichts.
+   Fakten, Fingerabdruck der Umweltdaten und der Zuordnung von Gemeinden zu Stationen. Ändert sich eines davon (`fakten-neu`, ein Nachtrag, ein berichtigter Messwert,
+   ein verlegtes Spiel, eine andere Station), rechnet der Tag neu. Ein neuer Abruf mit denselben Werten ändert nichts. Zeilen
+   einer älteren Fassung zählen nie, auch solange ihr Tag noch auf Umweltdaten wartet.
 2. **Aussagen** (`zusammenhang_aussage`): eine je Frage und Verkehrsmittel, als JSON mit Zahl der Tage, Vergleich,
    Unsicherheit und Quellen. Mit 79 Tagen (11,6 Mio. Zeilen) dauert das auf dem Server rund 35 s.
 

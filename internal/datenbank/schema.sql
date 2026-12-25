@@ -776,7 +776,8 @@ CREATE TABLE IF NOT EXISTS zusammenhang_tag (
 ) ENGINE = MergeTree PARTITION BY frage ORDER BY (frage, art, ort, band, tagart, tag, teil);
 
 -- Welche Tage je Frage gerechnet sind: mit welcher Fassung der Abfrage, aus welchem Stand der Fakten und der Umweltdaten
--- (umwelt: Fingerabdruck ihrer Werte, geprueft: neuester Abruf, der darin steckt)
+-- (umwelt: Fingerabdruck ihrer Werte, geprueft: neuester Abruf, der darin steckt, bezug: Fingerabdruck der Zuordnung von
+-- Gemeinden zu Stationen)
 CREATE TABLE IF NOT EXISTS zusammenhang_lauf (
     frage LowCardinality(String),
     tag Date,
@@ -784,9 +785,10 @@ CREATE TABLE IF NOT EXISTS zusammenhang_lauf (
     fakten DateTime('UTC'),
     gerechnet DateTime('UTC'),
     umwelt UInt64,
-    geprueft DateTime('UTC')
+    geprueft DateTime('UTC'),
+    bezug UInt64
 ) ENGINE = ReplacingMergeTree(gerechnet) ORDER BY (frage, tag);
-ALTER TABLE zusammenhang_lauf ADD COLUMN IF NOT EXISTS umwelt UInt64, ADD COLUMN IF NOT EXISTS geprueft DateTime('UTC');
+ALTER TABLE zusammenhang_lauf ADD COLUMN IF NOT EXISTS umwelt UInt64, ADD COLUMN IF NOT EXISTS geprueft DateTime('UTC'), ADD COLUMN IF NOT EXISTS bezug UInt64;
 
 -- Die fertigen Aussagen als JSON (GET /muster/zusammenhaenge); verworfen nennt je Frage den Grund und wird nicht ausgeliefert
 CREATE TABLE IF NOT EXISTS zusammenhang_aussage (
