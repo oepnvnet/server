@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.26 (25.12.2026)
+
 - Der Eingang trennt Besucher, die den Inhalt ihrer Anfrage nicht binnen zehn Sekunden schicken. Vorher hielten langsame Anfragen
   ihre Verbindungen beliebig lange offen, und einige tausend davon hätten alle Seiten unter oepnv.net lahmgelegt. Er darf jetzt
   1 GB Speicher belegen statt 256 MB.
