@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.17 (25.12.2026)
+
 - Sammler: Jede Quelle hat ihre eigene größte Antwort (`quellen.<name>.max_antwort_groesse`), bisher galten für alle 2 GiB, mehr
   als der Sammler Speicher hat. `abruf.max_antwort_groesse` gilt für Quellen ohne eigene Grenze und ist jetzt 64 MiB: Wer eigene
   Quellen mit großen Antworten eingetragen hat, setzt dort eine Grenze. Liefert eine Quelle zu viel, pausiert nur sie.
