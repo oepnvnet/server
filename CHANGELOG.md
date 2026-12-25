@@ -23,6 +23,14 @@ in Konfiguration, Datenformat oder API.
   Vorher konnte dort einen Tag lang der falsche Tag stehen.
 - `oepnv` und die Antworten des MCP-Servers geben keine Steuerzeichen aus Namen weiter, und `oepnv` folgt keiner Weiterleitung von
   https auf http.
+- Reisen: In die Datenbank kommen nur noch Ergebnisse von Tagen, die sich nicht mehr ändern. Bisher blieb gestern für immer so stehen,
+  wie er am nächsten Morgen aussah, ohne spätere Berichtigungen. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 16).
+  Dasselbe gilt für die Güte der Prognosen im Arbeitsspeicher.
+- Lädt die Auskunft einen Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, holt sie vor dem Abschließen nach, was
+  währenddessen ankam. Bisher fehlte es für immer, auch in den Fakten.
+- Fakten entstehen nicht mehr aus einer Tagesdatei, der wegen geänderter Sollzeiten die Echtzeit einzelner Fahrten fehlt.
+- Ein Absturz beim Rechnen der Karte, der Fahrzeuge oder einer von mehreren Abfragen einer Seite ist nur noch ein Fehler dieser Anfrage
+  und beendet nicht mehr den Dienst (#205).
 
 ## 0.18.27 (25.12.2026)
 

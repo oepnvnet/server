@@ -584,7 +584,7 @@ func (fs *Faktenschreiber) merkePruefen(tag Datum) {
 func (fs *Faktenschreiber) kontext(ctx context.Context, p *Fahrplan, z *Zeitleiste, tag Datum, jetzt time.Time) (*faktenKontext, error) {
 	if z == nil {
 		var err error
-		if z, err = fs.a.tag(ctx, p, tag); err != nil {
+		if z, err = fs.a.tagFuerFakten(ctx, p, tag); err != nil {
 			return nil, err
 		}
 	}

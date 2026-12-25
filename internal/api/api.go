@@ -42,7 +42,7 @@ type Fahrplan interface {
 	LoeseHalt(name string) (*vertrag.Halt, []string, error)
 	APIAbfahrten(ctx context.Context, halt string, t time.Time, dauer time.Duration, ankunft bool, verkehrsmittel string) ([]vertrag.Abfahrt, []string, error)
 	APIFahrt(ctx context.Context, kennung, zug, tag string) (*vertrag.Fahrt, error)
-	APIReise(ctx context.Context, von, nach string, abStunde, bisStunde int, tage string, g rekonstruktion.APIReisegrenzen) (*vertrag.Reise, error)
+	APIReise(ctx context.Context, von, nach string, abStunde, bisStunde int, tage string, g rekonstruktion.APIReisegrenzen) (r *vertrag.Reise, bis time.Time, err error)
 }
 
 // Zahlen ist, was die API aus der Datenbank braucht (abfrage.Dienst).
@@ -78,8 +78,9 @@ type API struct {
 	zeitBis  time.Time
 }
 
-// gilt sagt, wie lange eine Antwort gilt; fest: ihre Zahlen ändern sich nicht mehr. ende: Die Frage meint heute, gestern oder jetzt;
-// ab Mitternacht des Tages, an dem sie begann, steht unter ihrer Adresse ein anderer Tag.
+// gilt sagt, wie lange eine Antwort gilt; fest: ihre Zahlen ändern sich nicht mehr. ende: Danach darf sie niemand mehr bekommen. Meint
+// die Frage heute, gestern oder jetzt, ist das die Mitternacht des Tages, an dem sie begann: Dann steht unter ihrer Adresse ein
+// anderer Tag. Enthält eine Reise Tage, die sich noch ändern, ist es das Ende von deren Ergebnis.
 type gilt struct {
 	dauer time.Duration
 	fest  bool
@@ -243,6 +244,8 @@ func (a *API) beantworte(ctx context.Context, b besucher, e *vertrag.Endpunkt, q
 	}
 	if angaben.Relativ() { // unter derselben Adresse steht nach Mitternacht ein anderer Tag
 		g.fest, g.ende = false, mitternachtNach(beginn)
+	}
+	if !g.ende.IsZero() {
 		g.dauer = min(g.dauer, g.ende.Sub(a.f.Jetzt()))
 	}
 	if h, ok := wert.(interface{ Nenne(string) }); ok {

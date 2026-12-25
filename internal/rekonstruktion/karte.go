@@ -1,7 +1,9 @@
 package rekonstruktion
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -182,21 +184,21 @@ func (a *Auskunft) kartenFahrten(ctx context.Context, p *Fahrplan, t time.Time, 
 		}
 	}
 	arbeiter = max(1, min(arbeiter, len(liste)))
+	fehler := make([]error, arbeiter)
 	var wg sync.WaitGroup
-	for w := 0; w < arbeiter; w++ {
-		wg.Add(1)
-		go func(w int) {
-			defer wg.Done()
+	for w := range arbeiter {
+		wg.Go(func() {
+			defer a.fange("Rechnen der Karte", &fehler[w])
 			var l Lage
 			for i := w; i < len(liste); i += arbeiter { // verschränkt: Tage und Linien verteilen sich gleichmäßig
 				k := liste[i]
 				k.z.Lage(p, k.fahrt, k.basis, wissen, &l)
 				f(w, k.basis, k.fahrt, &l, von, bis)
 			}
-		}(w)
+		})
 	}
 	wg.Wait()
-	return ctx.Err()
+	return cmp.Or(errors.Join(fehler...), ctx.Err())
 }
 
 // Kartenlage berechnet die Lage für einen Zeitpunkt in ganz Deutschland (zwischengespeichert je Minute).

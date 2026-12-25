@@ -450,10 +450,10 @@ type APIReisegrenzen struct {
 // APIReise rechnet die Reise wie die Seite „Verbindung“ und fasst sie je Verbindung zusammen. Dauert die Rechnung länger als
 // g.Warten, kommt der Stand mit Fertig false; dieselbe Frage holt später das Ergebnis. Adressen löst sie nicht auf: Die
 // Adresssuche gehört einem Dritten, und der soll keine Last von Programmen bekommen.
-func (a *Auskunft) APIReise(ctx context.Context, von, nach string, abStunde, bisStunde int, tage string, g APIReisegrenzen) (*vertrag.Reise, error) {
+func (a *Auskunft) APIReise(ctx context.Context, von, nach string, abStunde, bisStunde int, tage string, g APIReisegrenzen) (_ *vertrag.Reise, bis time.Time, _ error) {
 	p, n, err := a.netz()
 	if err != nil {
-		return nil, err
+		return nil, bis, err
 	}
 	aus := &vertrag.Reise{Tage: []string{}, Verbindungen: []vertrag.Verbindung{}, Hinweise: []string{}}
 	loese := func(rolle, text string, name *string) (string, error) {
@@ -473,15 +473,15 @@ func (a *Auskunft) APIReise(ctx context.Context, von, nach string, abStunde, bis
 	}
 	start, err := loese("Start", von, &aus.Von)
 	if err != nil {
-		return nil, err
+		return nil, bis, err
 	}
 	ziel, err := loese("Ziel", nach, &aus.Nach)
 	if err != nil {
-		return nil, err
+		return nil, bis, err
 	}
 	x, geh, err := a.reiseAuftragMit(start, ziel, abStunde, bisStunde, tage, true, "", &apiReise{g.Hoechstens, g.Darf, g.Frist, g.Fertig})
 	if err != nil {
-		return nil, err
+		return nil, bis, err
 	}
 	defer geh()
 	g.Wartet()
@@ -493,9 +493,9 @@ func (a *Auskunft) APIReise(ctx context.Context, von, nach string, abStunde, bis
 			x.mu.Lock()
 			aus.Anteil = math.Round(x.anteil*100) / 100
 			x.mu.Unlock()
-			return aus, nil
+			return aus, bis, nil
 		}
-		return nil, err
+		return nil, bis, err
 	}
 	aus.Fertig, aus.Anteil, aus.Tage = true, 1, r.Tage
 	aus.Hinweise = append(aus.Hinweise, r.Hinweise...)
@@ -509,7 +509,7 @@ func (a *Auskunft) APIReise(ctx context.Context, von, nach string, abStunde, bis
 	} else if r.Stichprobe {
 		aus.Hinweise = append(aus.Hinweise, "Zwischen diesen Abfahrten fahren weitere; wir rechnen eine je Viertelstunde.")
 	}
-	return aus, nil
+	return aus, r.bis, nil
 }
 
 // UnbekannterHalt: Start oder Ziel einer Reise ist kein Halt, den es gibt.

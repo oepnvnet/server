@@ -108,3 +108,16 @@ func TestEntstehungEinerLinie(t *testing.T) {
 		t.Fatalf("ohne Linie bleibt editor.muster_verkehrsmittel: %v", err)
 	}
 }
+
+// Stürzt eine von mehreren Abfragen nebeneinander ab, bekommt die Anfrage einen Fehler, der Dienst läuft weiter, und alle Plätze sind frei.
+func TestAbsturzNebeneinander(t *testing.T) {
+	e := einstellungen.Vorgaben().Editor
+	d := &Dienst{e: e, platz: make(chan struct{}, e.Gleichzeitig)}
+	gut := func(context.Context) error { return nil }
+	if err := d.nebeneinander(context.Background(), []func(context.Context) error{gut, func(context.Context) error { panic("kaputt") }, gut}); err == nil {
+		t.Error("kein Fehler")
+	}
+	if len(d.platz) != 0 {
+		t.Errorf("%d Plätze bleiben belegt", len(d.platz))
+	}
+}

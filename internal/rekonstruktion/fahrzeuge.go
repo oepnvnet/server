@@ -1,7 +1,9 @@
 package rekonstruktion
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -309,9 +311,11 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 	stehtAb := int64(a.e.KarteStehtAb.D().Seconds())
 	arbeiter := max(1, min(a.e.KarteRechenkerne, len(liste)))
 	teile, ausfaelle := make([][]fahrzeug, arbeiter), make([]ausfallZaehler, arbeiter)
+	fehler := make([]error, arbeiter)
 	var wg sync.WaitGroup
 	for w := range arbeiter {
 		wg.Go(func() {
+			defer a.fange("Rechnen der Fahrzeuge", &fehler[w])
 			var l Lage
 			var bedient []int32
 			ausfaelle[w] = ausfallZaehler{}
@@ -330,7 +334,7 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 		})
 	}
 	wg.Wait()
-	if err := ctx.Err(); err != nil {
+	if err := cmp.Or(errors.Join(fehler...), ctx.Err()); err != nil {
 		return nil, err
 	}
 	x := &fahrzeugStand{p: p, wege: wege, stand: stand, takt: takt, ausfaelle: ausfallZaehler{}}

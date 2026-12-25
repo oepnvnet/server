@@ -331,6 +331,9 @@ func (a *Auskunft) reisezeitenHTTP(w http.ResponseWriter, r *http.Request) {
 			schreibeJSON(w, status, f)
 			return
 		}
+		if !ant.bis.IsZero() {
+			frische.BisStreng(w, ant.bis, a.jetzt())
+		}
 		schreibeKompakt(w, r, http.StatusOK, ant)
 		return
 	}

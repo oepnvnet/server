@@ -36,6 +36,7 @@ type testFahrplan struct {
 	dauer      time.Duration // so lange rechnet sie
 	fehler     error
 	uhr        func() time.Time // nil: immer 16.12.2026, 12 Uhr
+	bis        time.Time        // so lange gilt eine Reise
 }
 
 func (f *testFahrplan) Jetzt() time.Time {
@@ -90,13 +91,13 @@ func (f *testFahrplan) APIFahrt(_ context.Context, kennung, zug, tag string) (*v
 	return &vertrag.Fahrt{Fahrt: "20261216-x", Tag: tag, Zug: zug, Linie: "ICE 42 · DB", Verkehrsmittel: "zug", Von: "A", Nach: "B", Echtzeit: true, Weitere: []string{},
 		Halte: []vertrag.Fahrhalt{{Name: "A", Abfahrt: &vertrag.Zeiten{Geplant: t, Tatsaechlich: &t, VerspaetungMin: z(0)}}, {Name: "B", Ankunft: &vertrag.Zeiten{Geplant: t}, HaeltNicht: true}}}, nil
 }
-func (f *testFahrplan) APIReise(ctx context.Context, von, nach string, _, _ int, _ string, g rekonstruktion.APIReisegrenzen) (*vertrag.Reise, error) {
+func (f *testFahrplan) APIReise(ctx context.Context, von, nach string, _, _ int, _ string, g rekonstruktion.APIReisegrenzen) (*vertrag.Reise, time.Time, error) {
 	if nach == "Nirgendwo" {
-		return nil, rekonstruktion.UnbekannterHalt{Rolle: "Ziel", Name: nach}
+		return nil, f.bis, rekonstruktion.UnbekannterHalt{Rolle: "Ziel", Name: nach}
 	}
 	if _, da := f.begonnen.Load(von + nach); !da {
 		if err := g.Darf(); err != nil {
-			return nil, err
+			return nil, f.bis, err
 		}
 		f.begonnen.Store(von+nach, true)
 		defer g.Fertig(f.dauer)
@@ -106,14 +107,14 @@ func (f *testFahrplan) APIReise(ctx context.Context, von, nach string, _, _ int,
 		f.wartet <- struct{}{} // meldet: wartet jetzt
 		<-f.wartet
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, f.bis, err
 		}
 	}
 	r := &vertrag.Reise{Von: von, Nach: nach, Fertig: !f.laeuft, Anteil: 0.4, Tage: []string{}, Verbindungen: []vertrag.Verbindung{}, Hinweise: []string{}}
 	if r.Fertig {
 		r.Verbindungen = append(r.Verbindungen, vertrag.Verbindung{Ab: "07:01", Zuege: []string{"RE5"}, UmstiegIn: []string{}, DauerGeplantMin: 20, DauerMeistMin: z(22), Tage: 5, PuenktlichTage: 5, Rang: 1})
 	}
-	return r, nil
+	return r, f.bis, nil
 }
 
 type testZahlen struct {
@@ -471,6 +472,18 @@ func TestUeberMitternacht(t *testing.T) {
 			if cc := w.Header().Get("Cache-Control"); w.Code != 200 || !strings.HasPrefix(cc, soll) || strings.HasSuffix(soll, "must-revalidate") && w.Header().Get("X-Accel-Expires") != "0" {
 				t.Errorf("%s, %s: %d %q, erwartet %q", name, pfad, w.Code, cc, soll)
 			}
+		}
+	}
+}
+
+// Eine Reise mit Tagen, die sich noch ändern, gilt nur, bis deren Ergebnis veraltet, nicht wieder eine halbe Stunde.
+func TestReiseGiltSolangeIhreTage(t *testing.T) {
+	mittag := (&testFahrplan{}).Jetzt()
+	for soll, bis := range map[string]time.Time{"public, max-age=1800, stale": {}, "public, max-age=300, must-revalidate": mittag.Add(5 * time.Minute), "no-store": mittag.Add(-time.Second)} {
+		f, _, h := testAPI(testGrenzen())
+		f.bis = bis
+		if w := frage(h, "/api/v1/reise?von=A&nach=B"); w.Code != 200 || !strings.HasPrefix(w.Header().Get("Cache-Control"), soll) {
+			t.Errorf("gilt bis %v: %d %q, erwartet %q", bis, w.Code, w.Header().Get("Cache-Control"), soll)
 		}
 	}
 }
