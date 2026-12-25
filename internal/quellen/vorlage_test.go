@@ -99,13 +99,13 @@ func TestIRISBahnhofslisteAusIRIS(t *testing.T) {
 	h := &testHoler{antworten: map[string]abruf.Ergebnis{"https://iris.test/v1/station/*": {Status: 200, Inhalt: []byte(irisStationen)}}}
 	e := irisEinst()
 	e.Bahnhofsliste = []string{"iris"}
-	e.ProTakt = 3
+	e.ProTakt = 10
 	e.PlanVorlaufStunden = 0
 	a, err := NeuIRIS(e, h).Anfragen(ctx, time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(nurFchg(a), ","); got != "fchg/8000105,fchg/8098160,fchg/8000105" {
+	if got := strings.Join(nurFchg(a), ","); got != "fchg/8000105,fchg/8098160" {
 		t.Fatalf("Filter db: %s", got)
 	}
 	e.Bahnhofsfilter = "alle"

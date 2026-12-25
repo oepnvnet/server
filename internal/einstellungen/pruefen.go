@@ -887,7 +887,13 @@ func (e Einstellungen) Pruefe() error {
 		if q.Art == "iris" {
 			p.eins(pr+".bahnhofsfilter", q.Bahnhofsfilter, "db", "alle")
 			p.zahl(pr+".pro_takt", int64(q.ProTakt), 1, 1000)
-			p.zahl(pr+".plan_vorlauf_stunden", int64(q.PlanVorlaufStunden), 0, 24)
+			p.zahl(pr+".plan_vorlauf_stunden", int64(q.PlanVorlaufStunden), 0, 16) // IRIS kennt den Plan 18 Stunden im Voraus
+			p.zahl(pr+".gross_ab", int64(q.GrossAb), 1, 1000)
+			p.dauer(pr+".gross_abstand", q.GrossAbstand, 30*time.Second, time.Hour)
+			p.dauer(pr+".voll_abstand", q.VollAbstand, time.Minute, time.Hour)
+			p.dauer(pr+".vor_halt", q.VorHalt, 0, time.Hour)
+			p.dauer(pr+".hoechst_abstand", q.HoechstAbstand, time.Minute, 6*time.Hour)
+			p.dauer(pr+".ruhe_abstand", q.RuheAbstand, time.Minute, 6*time.Hour)
 			p.dauer(pr+".bahnhofsliste_abstand", q.BahnhofslisteAbstand, time.Minute, 7*24*time.Hour)
 			if q.Aktiv {
 				p.url(pr+".basis_url", q.BasisURL)

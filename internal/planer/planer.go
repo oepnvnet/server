@@ -180,6 +180,7 @@ func (p *Planer) Takt(ctx context.Context, l Lauf, z *LaufZustand) {
 		return
 	}
 	defer z.m.setze(offenG, 0)
+	zurueck, _ := l.Quelle.(quellen.Rueckmeldung)
 	for i, a := range anfragen {
 		if ctx.Err() != nil {
 			return
@@ -195,6 +196,9 @@ func (p *Planer) Takt(ctx context.Context, l Lauf, z *LaufZustand) {
 		}
 		jetzt = p.uhr.Jetzt()
 		if f != nil {
+			if zurueck != nil {
+				zurueck.Fehlschlag(a, f, jetzt)
+			}
 			p.speichere(l, rohspeicher.Datensatz{Zeit: jetzt, Strom: a.Strom, Art: rohspeicher.ArtFehler, Status: f.Status,
 				Meta: map[string]string{"url": a.URL, "fehler": f.Meldung}, Inhalt: f.Inhalt}, false, f.Meldung)
 			switch f.Art {
@@ -218,6 +222,9 @@ func (p *Planer) Takt(ctx context.Context, l Lauf, z *LaufZustand) {
 				}
 			}
 			continue
+		}
+		if zurueck != nil {
+			zurueck.Antwort(a, erg, jetzt)
 		}
 		art := rohspeicher.ArtAntwort
 		if erg.Unveraendert {

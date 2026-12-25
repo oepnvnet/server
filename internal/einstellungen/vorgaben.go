@@ -286,6 +286,12 @@ func Vorgaben() Einstellungen {
 	iris.Intervall = Dauer(time.Second)
 	iris.ProTakt = 10
 	iris.MaxProMinute = 600
+	iris.GrossAb = 25
+	iris.GrossAbstand = Dauer(100 * time.Second)
+	iris.VollAbstand = Dauer(10 * time.Minute)
+	iris.VorHalt = Dauer(4 * time.Minute)
+	iris.HoechstAbstand = Dauer(20 * time.Minute)
+	iris.RuheAbstand = Dauer(2 * time.Hour)
 	iris.BasisURL = irisOhneSchluessel
 	iris.Bahnhofsliste = []string{"iris"}
 	iris.StadaURL = dbMarketplace + "/station-data/v2/stations"

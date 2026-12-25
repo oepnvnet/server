@@ -71,36 +71,6 @@ func TestLeseStadaNimmtHauptnummern(t *testing.T) {
 	}
 }
 
-func TestIRISRotiertUeberStadaBahnhoefe(t *testing.T) {
-	h := &testHoler{antworten: map[string]abruf.Ergebnis{"https://stada.test/stations": {Status: 200, Inhalt: []byte(stadaJSON)}}}
-	q := NeuIRIS(irisEinst(), h)
-	jetzt := time.Date(2026, 10, 5, 10, 30, 0, 0, time.UTC) // 12:30 in Berlin
-
-	a1, err := q.Anfragen(ctx, jetzt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "fchg/8000001,plan/8000001/261005/12,plan/8000001/261005/13,fchg/8000002,plan/8000002/261005/12,plan/8000002/261005/13"
-	if got := strings.Join(stroeme(a1), ","); got != want {
-		t.Fatalf("erster Takt:\n%s\nerwartet:\n%s", got, want)
-	}
-	if a1[0].URL != "https://iris.test/v1/fchg/8000001" || a1[1].URL != "https://iris.test/v1/plan/8000001/261005/12" || a1[0].Zugang != "db" {
-		t.Fatalf("URLs falsch: %+v", a1[:2])
-	}
-
-	a2, err := q.Anfragen(ctx, jetzt.Add(time.Second))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want = "fchg/8000003,plan/8000003/261005/12,plan/8000003/261005/13,fchg/8000001"
-	if got := strings.Join(stroeme(a2), ","); got != want {
-		t.Fatalf("zweiter Takt:\n%s\nerwartet:\n%s", got, want)
-	}
-	if len(h.aufrufe) != 1 {
-		t.Fatalf("StaDa soll nur einmal abgerufen werden, %d Aufrufe", len(h.aufrufe))
-	}
-}
-
 func TestIRISLaedtBahnhofslisteNachAbstandNeu(t *testing.T) {
 	h := &testHoler{antworten: map[string]abruf.Ergebnis{"https://stada.test/stations": {Status: 200, Inhalt: []byte(stadaJSON)}}}
 	e := irisEinst()
@@ -119,10 +89,10 @@ func TestIRISFesteListeOhneStada(t *testing.T) {
 	h := &testHoler{}
 	e := irisEinst()
 	e.Bahnhofsliste = []string{"8000105"}
-	e.ProTakt = 1
 	e.PlanVorlaufStunden = 0
-	a, err := NeuIRIS(e, h).Anfragen(ctx, time.Date(2026, 10, 5, 22, 30, 0, 0, time.UTC))
-	if err != nil || strings.Join(stroeme(a), ",") != "fchg/8000105,plan/8000105/261006/00" || len(h.aufrufe) != 0 {
+	a, err := NeuIRIS(e, h).Anfragen(ctx, time.Date(2026, 10, 5, 22, 30, 0, 0, time.UTC)) // 0:30 in Berlin
+	if err != nil || strings.Join(stroeme(a), ",") != "fchg/8000105,plan/8000105/261006/00" || len(h.aufrufe) != 0 ||
+		a[0].URL != "https://iris.test/v1/fchg/8000105" || a[0].Zugang != "db" {
 		t.Fatalf("%v, %v, Aufrufe %v", stroeme(a), err, h.aufrufe)
 	}
 }
