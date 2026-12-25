@@ -39,6 +39,7 @@ var umweltTabellen = map[string][]string{
 	"smard":       {"umwelt_gebiet"},
 	"pollen":      {"umwelt_ort", "umwelt_punkt"},
 	"uvindex":     {"umwelt_ort", "umwelt_punkt"},
+	"uba-luft":    {"umwelt_ort", "umwelt_punkt"},
 }
 
 // Neuaufbau löscht die Zeilen einer Quelle im Zeitraum von bis bis (Tage, einschließlich) und

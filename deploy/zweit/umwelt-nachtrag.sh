@@ -16,6 +16,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 # ohne die Quellen, deren eigener Abruf die Lücke füllt: pegelonline holt beim ersten Mal 31 Tage, die übrigen immer alles
 # (dwd_pollen und dwd_uv haben kein Archiv)
 : "${UMWELT_QUELLEN:=dwd_zehn_tu dwd_zehn_rr dwd_zehn_fx dwd_zehn_ff dwd_radolan dwd_schnee dwd_sicht dwd_warnwetter smard}"
+: "${UMWELT_GANZ:=uba_luft}" # ohne gesicherten Nachtrag: ab umwelt.ab holen
 
 [ "$(id -u)" = 0 ] || fehler "Mit sudo aufrufen."
 roh="$ZWEIT_DATEN/daten/roh"
@@ -33,9 +34,11 @@ for o in "$UMWELT_NACHTRAG"/*.nachtrag; do
 done
 
 f=0
-for q in $UMWELT_QUELLEN; do
-  echo "$(date -u '+%F %T') $q ab $UMWELT_VON"
-  dc run --rm --no-deps -T sammler nachtrag -konfig /konfig/fahrtenschreiber.toml -quelle "$q" -von "$UMWELT_VON" </dev/null || { echo "FEHLER: $q" >&2; f=1; }
-done
+nachtrag() { # Quelle, weitere Argumente
+  echo "$(date -u '+%F %T') $*"
+  dc run --rm --no-deps -T sammler nachtrag -konfig /konfig/fahrtenschreiber.toml -quelle "$@" </dev/null || { echo "FEHLER: $1" >&2; f=1; }
+}
+for q in $UMWELT_QUELLEN; do nachtrag "$q" -von "$UMWELT_VON"; done
+for q in $UMWELT_GANZ; do nachtrag "$q"; done
 [ "$f" = 0 ] || fehler "Nicht alle Quellen nachgeholt. Erneut aufrufen; was da ist, bleibt."
 echo "$(date -u '+%F %T') Umweltdaten bis gestern im Rohspeicher"
