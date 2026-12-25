@@ -35,9 +35,15 @@ type testFahrplan struct {
 	begonnen   sync.Map      // Reisen, für die schon eine Rechnung lief
 	dauer      time.Duration // so lange rechnet sie
 	fehler     error
+	uhr        func() time.Time // nil: immer 16.12.2026, 12 Uhr
 }
 
-func (f *testFahrplan) Jetzt() time.Time { return time.Date(2026, 12, 16, 12, 0, 0, 0, berlin) }
+func (f *testFahrplan) Jetzt() time.Time {
+	if f.uhr != nil {
+		return f.uhr()
+	}
+	return time.Date(2026, 12, 16, 12, 0, 0, 0, berlin)
+}
 func (f *testFahrplan) Datenstand(context.Context) (map[string]time.Time, error) {
 	return map[string]time.Time{"iris": f.Jetzt()}, nil
 }
@@ -433,6 +439,57 @@ func TestKoepfe(t *testing.T) {
 	if w := frage(h, "/api/v1/reise?von=A&nach=B"); w.Header().Get("Retry-After") != "2" {
 		t.Errorf("laufende Reise ohne Retry-After: %v", w.Header())
 	}
+}
+
+// Über Mitternacht liefert kein Zwischenspeicher eine Antwort zu heute, gestern oder jetzt aus: Sie gilt längstens bis dahin, ohne
+// Nachfrist, und wird sie erst danach fertig, speichert sie niemand. Fragen mit festem Tag betrifft das nicht.
+func TestUeberMitternacht(t *testing.T) {
+	mitternacht := time.Date(2026, 12, 17, 0, 0, 0, 0, berlin)
+	for name, x := range map[string]struct {
+		beginn, danach time.Duration // erste Zeit, die jemand abliest, und alle weiteren, bis Mitternacht
+		soll           string
+	}{
+		"fertig nach Mitternacht": {time.Second, -time.Second, "no-store"},
+		"kurz davor":              {4500 * time.Millisecond, 3500 * time.Millisecond, "public, max-age=3, must-revalidate"},
+		"im letzten Augenblick":   {time.Second, 500 * time.Millisecond, "no-store"},
+	} {
+		for _, pfad := range []string{"puenktlichkeit?ort=K%C3%B6ln", "puenktlichkeit?bis=gestern", "fahrt?zug=ICE%20618&tag=heute", "abfahrten?halt=x", "puenktlichkeit?bis=2026-12-14"} {
+			e := testGrenzen()
+			f, _, h := testAPI(e)
+			abgelesen := 0
+			f.uhr = func() time.Time {
+				if abgelesen++; abgelesen == 1 {
+					return mitternacht.Add(-x.beginn)
+				}
+				return mitternacht.Add(-x.danach)
+			}
+			w := frage(h, "/api/v1/"+pfad)
+			soll := x.soll
+			if strings.HasSuffix(pfad, "-14") {
+				soll = "public, max-age=86400"
+			}
+			if cc := w.Header().Get("Cache-Control"); w.Code != 200 || !strings.HasPrefix(cc, soll) || strings.HasSuffix(soll, "must-revalidate") && w.Header().Get("X-Accel-Expires") != "0" {
+				t.Errorf("%s, %s: %d %q, erwartet %q", name, pfad, w.Code, cc, soll)
+			}
+		}
+	}
+}
+
+// Dieselbe Antwort aus dem Zwischenspeicher geht an viele zugleich, ohne dass einer in den Speicher des anderen schreibt (mit -race).
+func TestGleicheAntwortZugleich(t *testing.T) {
+	e := testGrenzen()
+	e.JeMinute = 100
+	_, _, h := testAPI(e)
+	erste := frage(h, "/api/v1/puenktlichkeit?bis=2026-12-14").Body.String()
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			if s := frage(h, "/api/v1/puenktlichkeit?bis=2026-12-14").Body.String(); s != erste || !strings.HasSuffix(s, "}\n") {
+				t.Errorf("andere Antwort: %q", s)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // /mcp stellt dieselben Fragen im Namen desselben Besuchers: Es zahlt aus demselben Topf wie /api/v1.

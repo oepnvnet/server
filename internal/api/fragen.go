@@ -236,7 +236,7 @@ func (a *API) abfahrten(ctx context.Context, b besucher, g vertrag.Angaben) (any
 	aus := &vertrag.Abfahrten{Halt: *h, Richtung: g.Text("richtung"), Ab: ab, Bis: ab.Add(dauer), Hinweise: append(hinweise, mehr...)}
 	aus.Abfahrten, aus.Weiter = blaettere(alle, g, "zeit", ab.Format(time.RFC3339))
 	if a.f.TagAbgeschlossen(aus.Bis.Format(time.DateOnly)) {
-		return aus, gilt{time.Hour, true}, nil
+		return aus, gilt{dauer: time.Hour, fest: true}, nil
 	}
 	return aus, gilt{dauer: 15 * time.Second}, nil
 }
@@ -271,7 +271,7 @@ func (a *API) fahrt(ctx context.Context, b besucher, g vertrag.Angaben) (any, gi
 		return nil, gilt{}, nichtGefunden("zug", fmt.Sprintf("Einen Zug „%s“ gibt es am %s nicht.", zug, t.Format("02.01.2006")), "Schreib ihn wie auf der Anzeige, mit Nummer: ICE 618. "+a.hilfeSuche(nil, zug, "zug"))
 	}
 	if a.f.TagAbgeschlossen(tag) {
-		return f, gilt{time.Hour, true}, nil
+		return f, gilt{dauer: time.Hour, fest: true}, nil
 	}
 	return f, gilt{dauer: 15 * time.Second}, nil
 }
@@ -360,7 +360,7 @@ func (a *API) puenktlichkeit(ctx context.Context, b besucher, g vertrag.Angaben)
 		aus.Hinweise = append(aus.Hinweise, fmt.Sprintf("Nur für %d %% der Halte gab es Echtzeit. Die Anteile gelten für diesen Teil.", p))
 	}
 	if a.z.TagFest(aus.Bis) {
-		return aus, gilt{time.Hour, true}, nil
+		return aus, gilt{dauer: time.Hour, fest: true}, nil
 	}
 	return aus, gilt{dauer: 2 * time.Minute}, nil
 }

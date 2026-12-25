@@ -960,7 +960,9 @@ Die Seite `/api` der Oberfläche erklärt sie Besuchern.
 | `/api/v1/daten` | Zeitraum, Quellen, Lizenzen, Namensnennung | teuer |
 
 - **Zwischenspeicher:** Antworten über abgeschlossene Tage gelten draußen lange, aber nur unter einer Adresse mit festem Tag. Meint
-  die Frage heute, gestern oder jetzt, auch ohne Angabe, gilt die Antwort höchstens bis Mitternacht.
+  die Frage heute, gestern oder jetzt, auch ohne Angabe, gilt die Antwort höchstens bis zur Mitternacht des Tages, an dem die Frage
+  begann, danach darf sie niemand mehr ausliefern (`must-revalidate`). Der Eingang speichert sie gar nicht (`X-Accel-Expires: 0`), denn
+  nginx gäbe sie beim Erneuern und bei Fehlern auch abgelaufen weiter; die API hat dafür ihren eigenen Zwischenspeicher.
 - **Stabil:** Felder kommen dazu, keines fällt weg oder ändert seinen Sinn. Alles andere wäre `/api/v2`. Die übrigen Adressen
   (`/karte/…`, `/erkunden/…`) gehören der Oberfläche und ändern sich ohne Ankündigung.
 - **Fehler** haben immer dieselbe Form: `fehler` (was nicht stimmt), `hilfe` (was hilft, oft mit Vorschlägen), `art`, `parameter`.
