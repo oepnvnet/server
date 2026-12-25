@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.15 (25.12.2026)
+
 - Meldungen per Mail für den zweiten Stapel: Der neue Dienst `waechter` meldet Beginn und Ende jeder Störung je einmal, mit dem, was
   los ist und was zu tun ist: stille Quellen, Rückstand, ausgefallene oder neu gestartete Dienste, ClickHouse, volle Platte,
   oepnv.net, nächtliche Läufe. Beim Ausrollen und in einer Wartung (`meldungen.sh pause`) schweigt er. Einschalten mit
