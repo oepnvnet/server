@@ -57,8 +57,11 @@ func (d *Dienst) zahlenQuellen(ctx context.Context, z *Zahlen) error {
 	if err := rows.Err(); err != nil {
 		return uebersetze(err)
 	}
+	// Die Tabelle ist nach dem Betriebstag der Fahrt geordnet, nicht nach dem Abruf: Ohne start_datum liest die Abfrage alles
+	// (25.12.2026: 115 Mio. Zeilen für acht Tage). Fast jede Meldung gilt einer Fahrt vom Tag davor, vom selben oder vom nächsten
+	// (am 23.12.2026 alle bis auf 30 von 14,5 Mio.).
 	rows, err = d.l.Zeilen(d.grenzen(ctx), abfrageAbdeckungEchtzeit, "SELECT quelle, toHour(abgerufen, @zone) AS h, count() FROM echtzeit_aenderung"+
-		" WHERE abgerufen >= toDateTime(@tag, @zone) AND abgerufen < toDateTime(@tag, @zone) + INTERVAL 1 DAY GROUP BY quelle, h"+
+		" WHERE start_datum BETWEEN toDate(@tag) - 1 AND toDate(@tag) + 1 AND abgerufen >= toDateTime(@tag, @zone) AND abgerufen < toDateTime(@tag, @zone) + INTERVAL 1 DAY GROUP BY quelle, h"+
 		" UNION ALL SELECT 'iris', toHour(abgerufen, @zone) AS h, count() FROM iris_aenderung WHERE betriebstag = @tag GROUP BY h", par...)
 	if err != nil {
 		return uebersetze(err)
