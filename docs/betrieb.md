@@ -2084,7 +2084,9 @@ Faktenschreiber sie seit Version 0.14.16 vorläufig bereit, damit „heute“ nu
   Platz auf der Platte). Sie löscht auch nichts: Getauscht wird erst, wenn jeder Tag alle Zeilen hat.
 - Zurück geht es ohne Handgriff. Version 0.18.18 legt die Sichten beim Start wieder an und sieht dieselben Zeilen. Einen Tag,
   der gerade neu entstand, sieht sie vielleicht bis zu ihrer nächsten Runde doppelt; dann ersetzt sie ihn. Kennt ihr
-  Fahrplan einen Tag mit „(neu)“ nicht mehr, bleibt er so stehen, bis wieder eine neuere Version läuft.
+  Fahrplan einen Tag mit „(neu)“ nicht mehr, bleibt er so stehen, bis wieder eine neuere Version läuft. Wer mehrmals
+  zwischen den Versionen wechselt und jedes Mal mitten im Ersetzen abbricht, sammelt vorläufige Zeilen an und sieht Fahrten
+  mehrfach; die nächste Runde, die durchläuft, räumt sie weg.
 - Beim Start vergleicht die Auskunft an offenen Tagen die verdichteten Tabellen mit `ankunft_aktuell`, auch welche Fahrten und
   Verspätungen darin stehen, und baut abweichende neu (Abfrage `aktuelle_abgleichen`). Ein Tag mit 16 Mio. Zeilen braucht mit zwei
   Kernen rund 5 s und höchstens 290 MiB.
