@@ -593,9 +593,9 @@ Weiteres auf der VM:
 | Punkt | Stand |
 |---|---|
 | Lauschende Ports | auf allen Adressen nur SSH (22), docker-proxy 8083 und 8090 (Firewall oben), LLMNR 5355 (Firewall oben); NetBird auf seiner Adresse im VPN; alles andere auf 127.0.0.1 oder dem Gateway eines Docker-Netzes |
-| SSH | von außen Port 2240 (Weiterleitung auf 22 der VM), nur Schlüssel; seit 17.12. ohne X11-Weiterleitung, höchstens 3 Versuche, 30 s bis zur Anmeldung (`deploy/vm/sshd-oepnv.conf` als `/etc/ssh/sshd_config.d/oepnv.conf`). root darf sich mit Schlüssel anmelden (#58) |
-| Updates | `unattended-upgrades` spielt die Sicherheitsupdates von Debian täglich ein, ohne Neustart; Docker kommt aus dem Repo von Docker und wird nicht automatisch erneuert (ein Update startete alle Container neu, #60) |
-| Neustart | ein neuer Kern wartet (`/var/run/reboot-required`); ein Neustart hält alle Stapel an und braucht ein Fenster (#59) |
+| SSH | von außen Port 2240 (Weiterleitung auf 22 der VM), nur Schlüssel; seit 17.12. ohne X11-Weiterleitung, höchstens 3 Versuche, 30 s bis zur Anmeldung (`deploy/vm/sshd-oepnv.conf` als `/etc/ssh/sshd_config.d/oepnv.conf`). root darf sich seit 25.12.2026 nicht anmelden (`deploy/vm/ssh-anwenden.sh`) |
+| Updates | `unattended-upgrades` spielt die Sicherheitsupdates von Debian täglich ein, ohne Neustart; Docker kommt aus dem Repo von Docker und wird nicht automatisch erneuert (`live-restore` ist seit 25.12.2026 an, ein Update startet die Container nicht neu) |
+| Neustart | zuletzt am 25.12.2026 (Kern 6.12.122), die Seite war rund 30 Sekunden weg; danach `docker ps` mit vorher vergleichen, Prometheus blieb dabei aus und brauchte `docker start` |
 | Protokolle | Docker `json-file`, Vorgabe 5 × 50 MB je Container, die eigenen Projekte 3 × 10 oder 20 MB; Container-Protokolle zusammen 9 MB; Journal höchstens 500 MB (`deploy/vm/journald-oepnv.conf`) |
 | Platte | `/` 48 % von 32 GB, `/daten` 34 % von 500 GB |
 | Aufgeräumt | Build-Cache älter als 7 Tage (435 MB), ein verwaistes Volume mit dem Fingerabdruck eines früheren Beszel-Agents (gesichert in `/root/archiv`). Behalten: die Rückweg-Abbilder des laufenden Stapels (`fahrtenschreiber:vor-*`), die drei jüngsten `oepnv-zweit:*`, die Abbilder für den Eingang mit Zwischenspeicher, die angehaltenen BuildKit-Container `oepnv-zweit-bau` und `oepnv-status-bau` (die Ausrollen-Skripte starten sie zum Bauen) |
@@ -1045,9 +1045,9 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   (`statistik.dnt`) zählen nicht. Die Adresse kommt aus der Kopfzeile `statistik.ip_kopf` (der Proxy setzt `X-Real-Ip`).
   Nach einem Neustart des Dienstes beginnt der Tag mit neuem Zufallswert; wer vorher und nachher kommt, zählt zweimal.
 - Gezählt wird: Besucher und Aufrufe der Seiten (`/`, `/ort/…`, `/verbindung`, `/zahlen`), Gerät (Mobil, Computer), Herkunft der Verweisung (nur der
-  Rechnername), gewählte Sichten, Modus (normal, Experte), ausgewählte Suchtreffer (nur der Treffer, nie der getippte Text),
+  Rechnername), gewählte Sichten, ausgewählte Suchtreffer (nur der Treffer, nie der getippte Text),
   gefragte Verbindungen (nur Haltestellen mit Namen; Adressen und Koordinaten zählen ohne Namen), geöffnete Abfahrtstafeln,
-  geteilte und geöffnete Teilen-Links und die Vorschau-Abrufe der Messenger, Einschalten von 3D.
+  geteilte und geöffnete Teilen-Links und die Vorschau-Abrufe der Messenger.
 - Weitere Zahlen: Stunde des Tages (Ortszeit), Wochentag und Sprache des Browsers je Aufruf; gewählter Zeitraum (heute,
   gestern, anderer Tag, Zeitraum) und Verkehrsmittel der Auswahl; nachgefahrene Abfahrten; Antwortzeiten je Abfrage des
   öffentlichen Ports in Klassen nach `statistik.dauer_stufen` (Fehler ab Status 500; Dateien, Vorschaubilder, die Reise-
@@ -1081,17 +1081,6 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 - `POST /muster/anlagen` mit Bahnhof nennt für jede Anlage, die am Ende des Zeitraums steht, `seit`: die erste Meldung
   des laufenden Ausfalls (RFC 3339, auch vor dem Zeitraum), wie `/muster/anlagen/lage`. Stand die Anlage schon in der
   ersten Meldung der Aufzeichnung, trägt sie `seit_beginn: true`; `seit` ist dann nur die Grenze der Aufzeichnung.
-
-## Puls und Gelände im Überblick (Expertenmodus)
-
-- Ab `editor.ansicht_puls_ab_zoom` (10) zeigt die Karte je Bahnhof einen Ring im Takt seiner Ankünfte
-  (`ansicht_puls_zeitraffer`, `ansicht_puls_kuerzester_takt`) und auf den Abschnitten laufende Striche nach der Zahl der
-  Fahrten (`ansicht_puls_takt`). Farbe: mittlere Verspätung bzw. Verspätung bei Ankunft (`ansicht_puls_stufen`).
-  Daten: `GET /karte/lage` für den Ausschnitt, heute live (`ansicht_puls_auffrischen`), sonst derselbe Zeitpunkt am
-  gewählten Tag. Das Laden läuft im Hintergrund ohne Ladefenster.
-- 3D lädt Höhenkacheln (`ansicht_gelaende_kacheln`, Vorgabe Mapzen Terrain Tiles auf AWS Open Data, Terrarium,
-  bis Zoom 12, Überhöhung 1,5). Leere Adresse schaltet das Gelände ab. Die Seite lädt die Kacheln direkt vom
-  Anbieter (CSP `img-src https:` erlaubt das).
 
 ## Verkehrsverbünde, Unternehmen und Kreise
 
@@ -1565,7 +1554,7 @@ aus dem Ordner `auskunft.oberflaeche_ordner` (Vorgabe `/oberflaeche/aktuell`), a
   `${FS_DATEN}/oberflaeche` schreibgeschützt unter `/oberflaeche` ein.
 - Das Archiv `frontend.tar.gz` enthält den Inhalt von `dist/` mit `index.html` auf oberster Ebene
   (`tar -czf frontend.tar.gz -C dist .`).
-- Einige Abschnitte unten nennen noch Sichten, Knöpfe und Fenster der früher eingebetteten Seite (Expertenmodus, Sicht
+- Einige Abschnitte unten nennen noch Sichten, Knöpfe und Fenster der früher eingebetteten Seite (Sicht
   „Zahlen“, Erkunden, Abfrage-Editor). Ihre Schnittstellen und Einstellungen gelten weiter.
 
 ## Verspätungskarte

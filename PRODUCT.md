@@ -29,12 +29,12 @@ Erfolg: Ein Mensch ohne Vorwissen versteht in wenigen Sätzen, was heute los war
 
 ## Positioning
 
-Eigene, vollständige Aufzeichnung aller Verkehrsmittel bundesweit (DELFI, IRIS, regionale Echtzeit), nicht nur Fernverkehr. Live-Lage und rückblickende Auswertung stehen in einem Arbeitsraum mit der Zeit als gemeinsamer Achse: dieselbe Auswahl (Zeitraum, Filter) gilt auf der Karte, in Kennzahlen, Listen, Pivot und Abfrage.
+Eigene, vollständige Aufzeichnung aller Verkehrsmittel bundesweit (DELFI, IRIS, regionale Echtzeit), nicht nur Fernverkehr. Live-Lage und rückblickende Auswertung stehen in einem Arbeitsraum mit der Zeit als gemeinsamer Achse: dieselbe Auswahl (Zeitraum, Bedingungen) gilt in Erkunden und Eigene Frage und steht in der Adresse.
 
 ## Operating Context
 
 - Öffentlich unter https://oepnv.net. Die Oberfläche ist ein eigenes Projekt (https://github.com/oepnvnet/frontend); die Auskunft liefert ihre gebauten Dateien aus und beantwortet die Schnittstellen.
-- Seiten: Überblick (`/`), Ort (`/ort/<Name>`), Reise (`/verbindung`), Zahlen (`/zahlen`).
+- Seiten: Überblick (`/`), Ort (`/ort/<Name>`), Zug (`/zug/<Name>`), Linie (`/linie/<Name>`), Karte (`/karte`), Reise (`/verbindung`), Zahlen (`/zahlen`), Zusammenhänge (`/zusammenhaenge`), Erkunden (`/erkunden`), Eigene Frage (`/abfrage`), Lage (`/lage`), Aufzüge (`/aufzuege`).
 - Was gewählt ist, steht hinter dem Fragezeichen der Adresse; Links lassen sich teilen.
 
 ## Capabilities and Constraints
@@ -43,7 +43,7 @@ Eigene, vollständige Aufzeichnung aller Verkehrsmittel bundesweit (DELFI, IRIS,
 - Rund 30 Dimensionen: Gattung, Linie, Zug- oder Fahrtnummer, Bahnhof, Bundesland, Landkreis, Gemeinde, Tageszeit, Wochentag, Tagesart, Feiertag, Ferien, Wetterwarnung, Echtzeitquelle und weitere; Suche nach Linien auch über Halt und Ort.
 - Karte: Verspätung je Bahnhof und Abschnitt auf OSM-Gleisen, Prognose für die Zukunft, Durchfahrten, Autobahn-Baustellen, NINA-Warnungen; ODbL- und DELFI-Namensnennung ist Pflicht.
 - **Stack:** Svelte 5 mit Vite in https://github.com/oepnvnet/frontend, Bausteine aus https://github.com/oepnvnet/style; `npm run build` erzeugt statische Dateien, die die Auskunft ausliefert.
-- **Zwei Modi (Vorgabe des Maintainers):** Normalansicht hell, einfach, wenige Zahlen, Sätze statt Tabellen. Ein Schalter öffnet den Expertenmodus: dunkel, alle Zahlen, Filter, Pivot und Satz-Editor. Der Wechsel wirkt wie ein Head-up-Display, das einfährt: weich und filmisch, ausdrücklich ohne Kitsch („lieber etwas weniger, dafür smooth“, 08.10.2026). Am 11.10.2026: „mach das umschalten auf den experten modus dramatischer“.
+- **Eine Ansicht für alle (Entscheidung des Maintainers, 24.12.2026):** Es gibt keinen getrennten Expertenmodus. Jede Seite beginnt mit einem Satz und wenigen Zahlen. Die Tiefe steht in zwei Seiten: **Erkunden** (Kennzahl, Zeitraum und Bedingungen wählen, nach einer Dimension aufteilen) und **Eigene Frage** (nach mehreren Dimensionen aufteilen, die Zahlen als Tabelle laden, die Datenbankabfrage ansehen). Beide teilen ihre Auswahl. Hell oder dunkel wählt jeder selbst, auf jeder Seite.
 - **Mobil voll nutzbar.**
 - Bestehende Adressen `/karte`, `/erkunden`, `/editor` sind keine Pflicht (der Maintainer hat sie nicht als Vorgabe gewählt); Weiterleitungen sind erlaubt.
 - Fehlermeldungen in der Sprache der Nutzer mit nächstem Schritt; alle Werte und Grenzen kommen aus Einstellungen.
@@ -62,9 +62,9 @@ Eigene, vollständige Aufzeichnung aller Verkehrsmittel bundesweit (DELFI, IRIS,
 ## Product Principles
 
 1. Verstehen vor Bewerten: Ursachen und Muster zeigen, keine Ranglisten zum Anprangern.
-2. Wenige Zahlen in der Normalansicht; jede Aussage in einem Satz, den man ohne Vorwissen versteht.
+2. Wenige Zahlen auf einmal; jede Aussage in einem Satz, den man ohne Vorwissen versteht.
 3. Aus Mustern werden Hinweise für die eigene Reise.
-4. Eine Auswahl, alle Sichten; Tiefe im Expertenmodus, jede Zahl nachvollziehbar bis zur Fahrt und zum Halt.
+4. Eine Auswahl, alle Sichten; Tiefe in Erkunden und Eigene Frage, jede Zahl nachvollziehbar bis zur Fahrt und zum Halt.
 5. Ehrlich über Datenlage: Echtzeitanteil, Prognose und Lücken sichtbar machen.
 
 ## Accessibility & Inclusion
