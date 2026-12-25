@@ -26,7 +26,11 @@ func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle,
 	}
 	z.mu.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer func() {
+		st := s.zaehle()
+		s.zuletzt.Store(&st)
+		s.mu.Unlock()
+	}()
 	basis := z.Datum.Basis(p.Zone)
 	stichtag := time.Unix(basis, 0).Add(r.Fassung) // Fahrplanfassung der fremden Quelle für diesen Tag
 	stand := z.Stand(q.Name)                       // Zeilen dieser Abrufzeit können schon vom letzten Laden da sein

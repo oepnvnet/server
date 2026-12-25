@@ -46,6 +46,43 @@ func (c *ClickHouse) TeileAnkunftNachTagen(ctx context.Context, log *slog.Logger
 // LoescheAnkunftTag entfernt die Zeilen eines Tages aus ankunft und den verdichteten Tabellen (DROP PARTITION, sofort von der Platte) und
 // setzt seinen Stand in ankunft_lauf zurück, damit der Faktenschreiber den Tag neu schreibt.
 func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error {
+	if err := c.pruefeAnkunftTage(ctx); err != nil {
+		return err
+	}
+	c.bauMu.Lock()
+	defer c.bauMu.Unlock()
+	if err := c.loescheEndgueltige(ctx, tag); err != nil {
+		return err
+	}
+	if err := c.leereOffene(ctx, tag); err != nil {
+		return err
+	}
+	return c.SetzeAnkunftStand(ctx, tag, "", time.Unix(0, 0), false, 0)
+}
+
+// ErsetzeAnkunftTag setzt die vorbereiteten vorläufigen Zeilen (BeginneOffene, SchreibeOffene) an die Stelle aller Zeilen des Tages:
+// Erst entstehen die verdichteten daraus, dann tauschen die vorläufigen, dann gehen die endgültigen, und der Stand beginnt von
+// vorn. Scheitert es vor dem Tausch, bleibt der Tag, wie er war; scheitert es danach, zählt er doppelt, bis es noch einmal läuft.
+func (c *ClickHouse) ErsetzeAnkunftTag(ctx context.Context, tag time.Time, verdichten bool) error {
+	if err := c.pruefeAnkunftTage(ctx); err != nil {
+		return err
+	}
+	c.bauMu.Lock()
+	defer c.bauMu.Unlock()
+	bauen, tauschen, raeumen := offeneSchritte(tag, verdichten, ganzerTagScheiben)
+	if err := c.fuehreAus(ctx, tag, bauen, tauschen); err != nil {
+		return err
+	}
+	if err := c.loescheEndgueltige(ctx, tag); err != nil {
+		return err
+	}
+	if err := c.SetzeAnkunftStand(ctx, tag, "", time.Unix(0, 0), false, 0); err != nil {
+		return err
+	}
+	return c.fuehreAus(ctx, tag, raeumen)
+}
+
+func (c *ClickHouse) pruefeAnkunftTage(ctx context.Context) error {
 	var schluessel string
 	if err := c.conn.QueryRow(ctx, abfrageAnkunftPartition, "SELECT partition_key FROM system.tables WHERE database = currentDatabase() AND name = 'ankunft'").Scan(&schluessel); err != nil {
 		return fmt.Errorf("Partitionierung von ankunft lässt sich nicht lesen: %w", err)
@@ -53,8 +90,11 @@ func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error
 	if schluessel != "tag" {
 		return fmt.Errorf("ankunft ist noch nach %q partitioniert. Die Auskunft neu starten, sie stellt die Tabelle auf Tage um.", schluessel)
 	}
-	c.bauMu.Lock()
-	defer c.bauMu.Unlock()
+	return nil
+}
+
+// loescheEndgueltige entfernt einen Tag aus ankunft und den verdichteten Tabellen (Aufruf mit gehaltenem c.bauMu).
+func (c *ClickHouse) loescheEndgueltige(ctx context.Context, tag time.Time) error {
 	d := tag.UTC().Format(time.DateOnly)
 	if err := c.conn.Exec(ctx, abfrageAnkunftTagLoeschen, "ALTER TABLE ankunft DROP PARTITION '"+d+"'"); err != nil {
 		return fmt.Errorf("Der %s lässt sich nicht aus ankunft löschen: %w", d, err)
@@ -65,11 +105,8 @@ func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error
 			return fmt.Errorf("Der %s lässt sich nicht aus %s löschen: %w", d, v.Tabelle, err)
 		}
 	}
-	if err := c.leereOffene(ctx, tag); err != nil {
-		return err
-	}
 	c.vergissBasis(tag)
-	return c.SetzeAnkunftStand(ctx, tag, "", time.Unix(0, 0), false, 0)
+	return nil
 }
 
 // SetzeAnkunftStand schreibt den Stand eines Tages in ankunft_lauf; geschrieben liegt mindestens eine Sekunde nach dem

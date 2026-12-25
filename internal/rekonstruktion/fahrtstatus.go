@@ -71,6 +71,9 @@ func (q CHQuelle) ladeFahrtStatus(ctx context.Context, p *Fahrplan, z *Zeitleist
 	schluessel := quelle + "/fahrt"
 	z.mu.Lock()
 	ab, halteAb := z.fahrtStand[schluessel], z.fahrtStand[schluessel+"/halte"]
+	if z.zurueck != nil {
+		ab, halteAb = min(ab, z.zurueck[schluessel]), min(halteAb, z.zurueck[schluessel+"/halte"])
+	}
 	z.mu.Unlock()
 	rows, err := q.CH.Zeilen(ctx, abfrageFahrtStatus, `SELECT trip_id, cityHash64(trip_id), toUInt32(toUnixTimestamp(abgerufen)), fahrt_status
 		FROM echtzeit_fahrt_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? ORDER BY trip_id, abgerufen`, quelle, z.Datum.Zeit(), time.Unix(int64(ab), 0).UTC())

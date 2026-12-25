@@ -390,9 +390,10 @@ func TestFaktenVerdichtungNachAbbruch(t *testing.T) {
 // beiden stand.
 type offenerSpeicher struct {
 	*faktenSpeicher
-	offen, bau map[Datum][][]any
-	doppelt    []string
-	tauschFehl bool
+	offen, bau  map[Datum][][]any
+	doppelt     []string
+	tauschFehl  bool
+	schreibFehl bool
 }
 
 func (o *offenerSpeicher) BeginneOffene(_ context.Context, d Datum) error {
@@ -418,7 +419,18 @@ func (o *offenerSpeicher) LeereOffene(_ context.Context, d Datum) error {
 	return nil
 }
 
+func (o *offenerSpeicher) ErsetzeFakten(ctx context.Context, d Datum, _ bool) error {
+	if o.tauschFehl {
+		return errors.New("ClickHouse voll")
+	}
+	o.offen[d] = o.bau[d]
+	return o.LoescheFakten(ctx, d)
+}
+
 func (o *offenerSpeicher) SchreibeFakten(ctx context.Context, z [][]any) error {
+	if o.schreibFehl {
+		return errors.New("ClickHouse voll")
+	}
 	for _, neu := range z {
 		for _, alt := range o.offen[DatumAus(neu[0].(time.Time))] {
 			if neu[1] == alt[1] {
@@ -478,8 +490,8 @@ func TestFaktenLaufenderTag(t *testing.T) {
 	}
 }
 
-// Lassen sich die vorläufigen Zeilen nicht ersetzen, fallen die alten weg (sonst zählten Fahrten doppelt, die jetzt
-// endgültig werden) und die endgültigen Zeilen entstehen trotzdem.
+// Lassen sich die vorläufigen Zeilen nicht ersetzen, bleiben die alten, und die Fahrten werden erst danach endgültig: Sonst zählten
+// sie doppelt oder gar nicht. Scheitern die endgültigen, stehen ihre Fahrten wieder vorläufig da.
 func TestFaktenVorlaeufigScheitert(t *testing.T) {
 	a := testAuskunft(t)
 	p := a.p
@@ -493,11 +505,20 @@ func TestFaktenVorlaeufigScheitert(t *testing.T) {
 	}
 	ziel.tauschFehl = true
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 40), 0) }
+	vorher := halteJe(ziel.offen[testTag], testTag)
+	if err := rundeGanz(fs); err == nil || len(ziel.zeilen) > 0 || halteJe(ziel.offen[testTag], testTag) != vorher {
+		t.Fatalf("Tausch scheitert: %v, endgültig %d Zeilen, vorläufig %v", err, len(ziel.zeilen), ziel.offen)
+	}
+	ziel.tauschFehl, ziel.schreibFehl = false, true
+	if err := rundeGanz(fs); err == nil || len(ziel.zeilen) > 0 || halteJe(ziel.offen[testTag], testTag) != "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]" {
+		t.Fatalf("Schreiben scheitert: %v, endgültig %d Zeilen, vorläufig %s", err, len(ziel.zeilen), halteJe(ziel.offen[testTag], testTag))
+	}
+	ziel.schreibFehl = false
 	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
-	if g := halteJe(ziel.zeilen, testTag); g != "map[F1:3 F2:2 F4:2 F5:2]" || len(ziel.offen[testTag]) != 0 || len(ziel.doppelt) != 0 {
-		t.Fatalf("endgültig %s, vorläufig %v, doppelt %v", g, ziel.offen, ziel.doppelt)
+	if g, o := halteJe(ziel.zeilen, testTag), halteJe(ziel.offen[testTag], testTag); g != "map[F1:3 F2:2 F4:2 F5:2]" || o != "map[F3:2 F6:2 F7:2]" || len(ziel.doppelt) != 0 {
+		t.Fatalf("endgültig %s, vorläufig %s, doppelt %v", g, o, ziel.doppelt)
 	}
 }
 

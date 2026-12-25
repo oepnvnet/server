@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -675,7 +676,17 @@ func TestEigenschaftenLadenEcht(t *testing.T) {
 // zufallsQuelle ist CHQuelle mit einem Fahrplan aus dem Speicher.
 type zufallsQuelle struct {
 	CHQuelle
-	p *Fahrplan
+	p        *Fahrplan
+	waehrend *func() // läuft, nachdem ein Tag am Stück gelesen ist und bevor er fertig ist
+}
+
+func (q zufallsQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, plan Echtzeitplan) error {
+	ganz := len(z.staende()) == 0
+	err := q.CHQuelle.LadeEchtzeit(ctx, p, z, plan)
+	if ganz && *q.waehrend != nil {
+		(*q.waehrend)()
+	}
+	return err
 }
 
 func (q zufallsQuelle) NeuesteVersion(context.Context, string) (string, error) {
@@ -737,10 +748,12 @@ func TestEigenschaftenBetriebEcht(t *testing.T) {
 	}
 	slices.SortStableFunc(alle, func(a, b zufallsSendung) int { return cmp.Compare(a.um, b.um) })
 
+	var waehrend func()
+	var jetzt time.Time
 	auskunft := func(jetzt *time.Time) (*Auskunft, *Faktenschreiber, *faktenSpeicher) {
 		es := testEinstellungen()
 		es.FahrplanQuelle, es.VerspaetungPuffer = "q", einstellungen.Dauer(3*time.Hour)
-		a, err := NeueAuskunft(es, zufallsQuelle{CHQuelle{CH: z.ch}, p}, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.DiscardHandler))
+		a, err := NeueAuskunft(es, zufallsQuelle{CHQuelle{CH: z.ch}, p, &waehrend}, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.DiscardHandler))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -755,14 +768,18 @@ func TestEigenschaftenBetriebEcht(t *testing.T) {
 		if err := a.Aktualisiere(ctx); err != nil {
 			t.Fatal(err)
 		}
+		vorher := maps.Clone(a.tage)
 		if err := rundeGanz(fs); err != nil {
 			t.Fatal(err)
 		}
+		if x := verloren(a, vorher); x != "" {
+			t.Fatal(jetzt.Format(time.DateTime), x)
+		}
 	}
-	jetzt := um(6, 50)
+	jetzt = um(6, 50)
 	a, fs, betrieb := auskunft(&jetzt)
 	rest := alle
-	for ; betrieb.stand[testTag][1] != 1 && jetzt.Before(um(40, 0)); jetzt = jetzt.Add(10 * time.Minute) {
+	sende := func() {
 		n := 0
 		for n < len(rest) && int64(rest[n].um) <= jetzt.Unix() {
 			z.sende(rest[n].x, rest[n].m)
@@ -770,8 +787,19 @@ func TestEigenschaftenBetriebEcht(t *testing.T) {
 		}
 		rest = rest[n:]
 		z.trageEin()
+	}
+	waehrend = func() { // Während ein Tag am Stück lädt, kommt mehr dazu, und das Nachladen läuft weiter
+		jetzt = jetzt.Add(5 * time.Minute)
+		sende()
+		if err := a.ladeNach(ctx); err != nil {
+			t.Error(err)
+		}
+	}
+	for ; betrieb.stand[testTag][1] != 1 && jetzt.Before(um(40, 0)); jetzt = jetzt.Add(10 * time.Minute) {
+		sende()
 		schritt(a, fs)
 	}
+	waehrend = nil
 	b, fs2, neuaufbau := auskunft(&jetzt)
 	schritt(b, fs2)
 	if len(rest) > 0 || neuaufbau.stand[testTag][1] != 1 || len(neuaufbau.zeilen) < 1000 {

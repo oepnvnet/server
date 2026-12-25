@@ -117,6 +117,31 @@ func TestOffeneFakten(t *testing.T) {
 		t.Fatalf("neue Spalte: %v", err)
 	}
 	pruefe("nach neuer Spalte", 9, 2, 5)
+
+	// Neuer Fahrplan: Der ganze Tag entsteht daneben neu. Bis er fertig ist, und wenn das Ersetzen scheitert, bleibt der alte
+	bereite := func() {
+		t.Helper()
+		if err := c.BeginneOffene(ctx, tag); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.SchreibeOffene(ctx, tag, zeilen("neu", 6)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bereite()
+	pruefe("vorbereitet", 9, 2, 5)
+	if err := c.conn.Exec(ctx, abfrageTestOffen, "DROP TABLE "+offenBau("ankunft", tag)+" SYNC"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ErsetzeAnkunftTag(ctx, tag, true); err == nil {
+		t.Fatal("Fehler ohne vorbereitete Zeilen erwartet")
+	}
+	pruefe("Ersetzen gescheitert", 9, 2, 5)
+	bereite()
+	if err := c.ErsetzeAnkunftTag(ctx, tag, true); err != nil {
+		t.Fatal(err)
+	}
+	pruefe("ersetzt", 6, 1, 0)
 	if err := c.LoescheAnkunftTag(ctx, tag); err != nil {
 		t.Fatal(err)
 	}

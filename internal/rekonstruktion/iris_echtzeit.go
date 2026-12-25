@@ -170,7 +170,7 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 	}
 	idx := z.irisIdx
 	z.mu.Unlock()
-	ab := time.Unix(int64(z.Stand(eq.Name)), 0).UTC()
+	ab := time.Unix(int64(z.ladeAb(eq.Name)), 0).UTC()
 	// Der Fahrplan eines Halts kommt oft erst nach den ersten Meldungen zu ihm. Diese zählen, sobald er da ist; er kann etwas
 	// später sichtbar werden als die Meldungen desselben Abrufs.
 	planAb := ab.Add(-irisPlanSpielraum)

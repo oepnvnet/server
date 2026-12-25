@@ -5,6 +5,12 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Lädt ein Tag am Stück neu, geht nichts mehr verloren, was in dieser Zeit gemeldet wird. Beim letzten Laden fehlte eine solche
+  Verspätung sonst für immer in den Fakten.
+- Nach einem Fahrplanwechsel bleiben die Zahlen eines offenen Tages stehen, bis die neuen fertig sind, auch wenn die Echtzeit
+  gerade nicht lädt. Dasselbe gilt, wenn das Schreiben der Fakten scheitert.
+- `/health` wartet nicht mehr auf langsame Abfragen und hält so keine anderen Anfragen auf.
+
 ## 0.18.17 (25.12.2026)
 
 - Sammler: Jede Quelle hat ihre eigene größte Antwort (`quellen.<name>.max_antwort_groesse`), bisher galten für alle 2 GiB, mehr

@@ -79,6 +79,9 @@ func (c *ClickHouse) legeOffeneAn(ctx context.Context) error {
 // am Dienstag, 15.12.2026, um 17:30 Uhr 1,2 GiB, und das alle paar Minuten neben den Abfragen der Seite.
 const offeneScheiben = 4
 
+// ganzerTagScheiben: Nach einem Fahrplanwechsel steht der ganze Tag vorläufig, bis zu fünfmal so viele Zeilen (ErsetzeAnkunftTag).
+const ganzerTagScheiben = 20
+
 func offenBau(tabelle string, tag time.Time) string {
 	return Offen(tabelle) + "_bau_" + tag.Format("20060102")
 }
@@ -104,8 +107,24 @@ func (c *ClickHouse) SchreibeOffene(ctx context.Context, tag time.Time, zeilen [
 func (c *ClickHouse) TauscheOffene(ctx context.Context, tag time.Time, verdichten bool) error {
 	c.bauMu.Lock()
 	defer c.bauMu.Unlock()
+	bauen, tauschen, raeumen := offeneSchritte(tag, verdichten, offeneScheiben)
+	return c.fuehreAus(ctx, tag, bauen, tauschen, raeumen)
+}
+
+// fuehreAus führt Anweisungen an den vorläufigen Zeilen eines Tages der Reihe nach aus.
+func (c *ClickHouse) fuehreAus(ctx context.Context, tag time.Time, schritte ...[]string) error {
+	for _, s := range slices.Concat(schritte...) {
+		if err := c.conn.Exec(ctx, abfrageOffenBau, s); err != nil {
+			return fmt.Errorf("Vorläufige Fakten des %s lassen sich nicht ersetzen (%s): %w", tagText(tag), strings.Join(strings.Fields(s)[:3], " "), err)
+		}
+	}
+	return nil
+}
+
+// offeneSchritte nennt die Anweisungen, die aus der Bautabelle eines Tages seine vorläufigen Zeilen machen: verdichten, tauschen
+// (nur Verweise auf fertige Teile, dauert Millisekunden) und aufräumen.
+func offeneSchritte(tag time.Time, verdichten bool, scheiben int) (bauen, tauschen, raeumen []string) {
 	quelle := offenBau("ankunft", tag)
-	var bauen, tauschen, raeumen []string
 	nimm := func(tabelle string) {
 		bau := offenBau(tabelle, tag)
 		tauschen = append(tauschen, "ALTER TABLE "+Offen(tabelle)+" REPLACE PARTITION ID '"+tag.Format("20060102")+"' FROM "+bau)
@@ -125,18 +144,13 @@ func (c *ClickHouse) TauscheOffene(ctx context.Context, tag time.Time, verdichte
 				continue
 			}
 			// nach Linien in Scheiben: die Schlüssel jeder Scheibe sind andere, das Ergebnis ist dasselbe
-			for i := range offeneScheiben {
-				bauen = append(bauen, einfuegen+v.auswahl(fmt.Sprintf("%s AND cityHash64(linie) %% %d = %d", von, offeneScheiben, i))+ende)
+			for i := range scheiben {
+				bauen = append(bauen, einfuegen+v.auswahl(fmt.Sprintf("%s AND cityHash64(linie) %% %d = %d", von, scheiben, i))+ende)
 			}
 			nimm(v.Tabelle)
 		}
 	}
-	for _, s := range append(append(bauen, tauschen...), raeumen...) {
-		if err := c.conn.Exec(ctx, abfrageOffenBau, s); err != nil {
-			return fmt.Errorf("Vorläufige Fakten des %s lassen sich nicht ersetzen (%s): %w", tagText(tag), strings.Join(strings.Fields(s)[:3], " "), err)
-		}
-	}
-	return nil
+	return bauen, tauschen, raeumen
 }
 
 // LeereOffene entfernt die vorläufigen Zeilen eines Tages.

@@ -2,6 +2,8 @@ package rekonstruktion
 
 import (
 	"cmp"
+	"context"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -244,12 +246,17 @@ type Zeitleiste struct {
 	geladen time.Time
 	frisch  atomic.Int64 // Unix-Sekunden: Beginn des letzten gelungenen Nachladens
 	laden   sync.Mutex   // wer nachlädt oder abschließt, hält sie
+	// abgeloest: Ein am Stück geladener Tag tritt gerade an die Stelle von diesem, er lädt nicht mehr nach. nachStop bricht ein
+	// laufendes Nachladen ab.
+	abgeloest atomic.Bool
+	nachStop  atomic.Pointer[context.CancelCauseFunc]
 
 	mu         sync.RWMutex
 	jeFahrt    map[int32][]aenderung
 	quelleVon  map[int32]string  // je Fahrt die Quelle ihrer Echtzeit
 	rang       map[string]int    // Rangfolge der Quellen (auskunft.echtzeit_vorrang), 0 zuerst
 	stand      map[string]uint32 // je Quelle: höchste geladene Abrufzeit
+	zurueck    map[string]uint32 // je Quelle: ab hier liest das nächste Nachladen noch einmal (ladeAb), nil: ab stand
 	zeilen     int
 	unpassend  int            // Änderungen ohne passende Fahrt oder Position
 	verdraengt map[string]int // je Quelle: Änderungen, die einer Quelle mit höherem Rang weichen
@@ -530,6 +537,33 @@ func (z *Zeitleiste) Stand(quelle string) uint32 {
 	z.mu.RLock()
 	defer z.mu.RUnlock()
 	return z.stand[quelle]
+}
+
+// ladeAb liefert je Quelle die Abrufzeit, ab der das nächste Nachladen liest: den Stand, nach dem Laden am Stück den früheren des
+// Tages, den dieser ablöst (holeNach).
+func (z *Zeitleiste) ladeAb(quelle string) uint32 {
+	z.mu.RLock()
+	defer z.mu.RUnlock()
+	if z.zurueck != nil {
+		return min(z.stand[quelle], z.zurueck[quelle])
+	}
+	return z.stand[quelle]
+}
+
+// staende liefert den Stand aller Quellen, auch den der Meldungen zu ganzen Fahrten.
+func (z *Zeitleiste) staende() map[string]uint32 {
+	z.mu.RLock()
+	defer z.mu.RUnlock()
+	m := maps.Clone(z.stand)
+	maps.Copy(m, z.fahrtStand) // Schlüssel „<quelle>/fahrt“
+	return m
+}
+
+// setzeZurueck lässt das nächste Nachladen bei ab beginnen, nil: wieder beim eigenen Stand.
+func (z *Zeitleiste) setzeZurueck(ab map[string]uint32) {
+	z.mu.Lock()
+	z.zurueck = ab
+	z.mu.Unlock()
 }
 
 // Umfang liefert die Zahl der Änderungen und der nicht zuordenbaren Angaben.

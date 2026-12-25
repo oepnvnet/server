@@ -178,7 +178,8 @@ type fremdStand struct {
 	zeilen     int
 	verworfen  int
 	abgelegt   int
-	endgueltig map[string]bool // Fahrten mit Sollfahrt ohne eindeutigen Treffer: neue Zeilen werden abgelegt
+	endgueltig map[string]bool                 // Fahrten mit Sollfahrt ohne eindeutigen Treffer: neue Zeilen werden abgelegt
+	zuletzt    atomic.Pointer[Zuordnungsstand] // Stand nach dem letzten ordneZu
 }
 
 func neuerFremdStand() *fremdStand {
@@ -186,9 +187,20 @@ func neuerFremdStand() *fremdStand {
 		soll: map[string]*FremdeFahrt{}, halt: map[string][]int32{}, route: map[string]string{}, linie: map[string]string{}, endgueltig: map[string]bool{}}
 }
 
+// stand zählt die Zuordnungen. Läuft gerade eine, die auf ClickHouse wartet, gilt der Stand davor: /health wartet nicht mit.
 func (s *fremdStand) stand() Zuordnungsstand {
-	s.mu.Lock()
+	if !s.mu.TryLock() {
+		if alt := s.zuletzt.Load(); alt != nil {
+			return *alt
+		}
+		return Zuordnungsstand{}
+	}
 	defer s.mu.Unlock()
+	return s.zaehle()
+}
+
+// zaehle: Aufruf mit gehaltenem s.mu.
+func (s *fremdStand) zaehle() Zuordnungsstand {
 	st := Zuordnungsstand{Fahrten: len(s.ergebnis), Verworfen: s.verworfen, Abgelegt: s.abgelegt, OffeneZeilen: s.zeilen}
 	for _, e := range s.ergebnis {
 		switch e {
