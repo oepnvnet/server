@@ -436,6 +436,9 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (
 	if err = a.ladeEchtzeit(ctx, p, z); err != nil {
 		return nil, nil, nil, err
 	}
+	if err = a.holeRest(ctx, p, z); err != nil { // aus ihm werden gleich endgültige Fakten
+		return nil, nil, nil, err
+	}
 	z.setzeDoppelte(p, p.doppelteAm(d))
 	z.Abschliessen()
 	return p, z, gib, nil
@@ -611,6 +614,12 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 			return nil, fmt.Errorf("Die Echtzeit für den %s war nach %s (auskunft.tag_laden_zeitlimit) nicht fertig geladen. Später erneut versuchen; tritt das öfter auf, ClickHouse prüfen oder auskunft.tag_laden_zeitlimit erhöhen: %w", d, grenze, err)
 		}
 		return nil, err
+	}
+	if zu {
+		if err := a.holeRest(basis, p, z); err != nil {
+			a.log.Warn("Tag bleibt vorerst offen, er schließt nach dem nächsten Nachladen", "tag", d.String(), "fehler", err)
+			zu = false
+		}
 	}
 	z.Straffe()
 	if zu {

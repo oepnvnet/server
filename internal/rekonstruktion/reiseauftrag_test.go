@@ -78,6 +78,10 @@ func TestReiseAuftrag(t *testing.T) {
 // nächste Anfrage rechnet neu. Solange jemand wartet, läuft sie weiter.
 func TestReiseAuftragVerlassen(t *testing.T) {
 	a, q, _ := langsameAuskunft(t, time.Minute)
+	go func() {
+		for range q.begonnen {
+		}
+	}()
 	a.geo = NeueGeo("http://127.0.0.1:1", "", "test", time.Second)
 	a.jetzt = func() time.Time { return testTag.Zeit().Add(5 * 24 * time.Hour) }
 	a.e.ReiseZeitenVerlassen, a.e.ReiseZeitenAbschnitt = einstellungen.Dauer(60*time.Millisecond), einstellungen.Dauer(150*time.Millisecond)
