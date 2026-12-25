@@ -2659,6 +2659,7 @@ Das Skript hängt die am 17.12.2026 gesicherten Nachträge (06.10. bis 16.12.202
 `/daten/oepnv/umwelt-nachtrag/roh/`) in den eigenen Rohspeicher ein und holt die Tage ab dem 17.12. nach (rund 90
 Minuten, ein Abruf je Sekunde); ein zweiter Aufruf setzt fort. Schlägt ein Abruf fehl, endet es mit Fehler und nennt die
 Quelle. Der Verarbeiter nimmt die Ordner von selbst auf, der eines Neuaufbaus ebenso.
+Pollenflug und UV-Index haben kein Archiv, der Nachtrag holt für sie nichts: Sie beginnen mit dem Ausrollen.
 Pegelonline (16.11. bis 17.12.2026 gesichert, 28,8 MB) braucht keinen Nachtrag: Der erste eigene Abruf holt 31 Tage.
 Liegen zwischen Sicherung und Einschalten mehr als 31 Tage (ab dem 17.01.2027), fehlen die Tage dazwischen für immer.
 
@@ -2686,6 +2687,8 @@ einmal je Takt (etwa die Stationsliste eines DWD-Verzeichnisses).
 | `destatis_gemeinden` | je Gemeinde Fläche, Einwohner, Einwohner je km², Grad der Verstädterung, Mittelpunkt (Profil) | Stand 31.12.2025 | dienstags 05:10, eine Datei (1,9 MB), neu je Quartal | Quellenangabe Pflicht: „Statistisches Bundesamt (Destatis), Gemeindeverzeichnis-Informationssystem GV-ISys“; Änderungen kenntlich machen |
 | `rki_gisd` | Deprivationsindex je Gemeinde und Kreis, Wert und Quintil (Profil) | Stand 2023 | dienstags 05:20 mit ETag, eine Datei (33 MB), neu einmal im Jahr | CC BY 4.0, „Robert Koch-Institut“ |
 | `dwd_phaenologie` | Blattverfärbung und Blattfall von Rotbuche und Stiel-Eiche je Meldestation | 06.10.2026 | täglich 07:00 | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_pollen` | Pollenflug-Gefahrenindex, acht Pollenarten in 27 Gebieten, Vorhersage für heute, morgen und übermorgen | ab dem Einschalten, kein Archiv | täglich 10:30 und 16:30 mit ETag, neu um 11 Uhr Ortszeit | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `dwd_uv` | UV-Index an 38 Stationen, Höchstwert für heute, morgen und übermorgen | ab dem Einschalten, kein Archiv | täglich 06:30 und 16:30 mit ETag | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `openligadb` | Spiele der 1. bis 3. Liga und des DFB-Pokals 2026/27 und 2027/28 vom Anstoß bis zwei Stunden danach im Heimstadion (Tabelle `stadien`) | 06.10.2026 | täglich 04:10, acht Dateien (2027/28 leer, bis der Spielplan steht); zur Saison 2028/29 die Adressen ergänzen | ODbL 1.0, „OpenLigaDB (ODbL)“; Stadien Wikidata (CC0) |
 | `rki` | Viruslast im Abwasser je Kläranlage und Tag (AMELAG); Influenzafälle und Arztbesuche wegen Atemwegserkrankungen je Land und Woche | 06.10.2026 | täglich 06:20 mit ETag, neu meist einmal die Woche | CC BY 4.0, „Robert Koch-Institut“; keine Seite zeigt es (`umwelt_quelle.oeffentlich = 0`), bis der Betreiber das Ergebnis gesehen hat |
 | `kalender` (gerechnet) | Zeitumstellung, Fahrplanwechsel, Zahltag (letzter Bankarbeitstag: Gehälter und Renten), Black Friday, Adventszeit und -samstage, Karneval; je Land Feiertage, Schulferien, Brückentage; je Kreis Sonnenaufgang, -untergang, Ende der Dämmerung und Tageslicht in Minuten | 06.10.2026 bis heute + `kalender_vorlauf_tage` (400) | Umweltlauf einmal am Tag; Feiertage und Ferien zwei Abrufe je Jahr bei der OpenHolidays API | gerechnet; „OpenHolidays API“ |
@@ -2695,7 +2698,9 @@ Jede Seite, die Werte zeigt, nennt die Namensnennung aus `umwelt_quelle` (`namen
 Bedingungen geprüft am 17.12.2026: DWD ([Terms of use](https://opendata.dwd.de/climate_environment/CDC/Terms_of_use.pdf)),
 WSV ([Nutzungsbedingungen](https://www.pegelonline.wsv.de/gast/nutzungsbedingungen)), OpenLigaDB
 ([openligadb.de](https://www.openligadb.de/); eine veröffentlichte abgeleitete Datenbank bleibt ODbL, Zahlen auf einer
-Seite zu zeigen ist frei), RKI (CC BY 4.0, je Repository in `LIZENZ`), Wikidata (CC0). Alle Abrufe senden
+Seite zu zeigen ist frei), RKI (CC BY 4.0, je Repository in `LIZENZ`), Wikidata (CC0). Am 25.12.2026: Pollenflug und UV-Index liegen außerhalb des
+CDC-Bereichs, für sie gilt der [Copyright-Hinweis des DWD](https://www.dwd.de/copyright) (Geodaten unter CC BY 4.0 mit
+Quellenvermerk). Alle Abrufe senden
 `abruf.nutzeragent` (Name des Projekts und Adresse des Quellcodes, keine Person).
 
 ### Platz und Abrufe je Tag
@@ -2715,6 +2720,7 @@ DWD-ZIPs, die sich nicht weiter packen lassen. Der Nachtrag vom 17.12.2026 liegt
 | `dwd_radolan` | 24 | 1,2 MB (gemessen) | 1,2 MB | rund 2,8 MB | 1,7 Mio. |
 | `dwd_warnwetter` | 1 | 35 KB | 35 KB | 47 KB | 1.600 |
 | `dwd_phaenologie` | 3 | 2 MB | nur bei Änderung, 0,1 MB | unter 1 KB | 10 |
+| `dwd_pollen`, `dwd_uv` | 4 (ETag) | 19 KB | unter 5 KB | unter 5 KB (geschätzt) | 830 |
 | `openligadb` | 4 | 1,5 MB | nur bei Änderung, 0,1 MB | 1 KB | 12 |
 | `rki` | 3 (ETag) | neu meist einmal die Woche 62 MB | im Mittel 2,6 MB (18 MB je Fassung) | 2 KB | 520 |
 | `smard` | 12 | 0,1 MB | 20 KB | unter 1 KB | 96 |
@@ -2752,7 +2758,9 @@ Kreis). Größen in `umwelt_gebiet`: `netzlast_mwh`, `wind_land_mwh`, `wind_see_
 `sonnenuntergang_min`, `daemmerung_ende_min`, `tageslicht_min` (Kalender, je Kreis). Größen in `umwelt_punkt`: `sichtweite_m` (DWD Stunde, `zeit` = MESS_DATUM minus eine Stunde), `temperatur_c`, `temperatur_boden_c`, `feuchte_prozent`, `niederschlag_mm`, `wind_ms`,
 `boe_ms` (DWD 10 Minuten, `zeit` = MESS_DATUM minus 10 Minuten); `niederschlag_mm`, `schneehoehe_cm`, `neuschnee_cm`
 (DWD Tag, `zeit` = MESS_DATUM, Messzeitraum nach der Beschreibung des DWD); `wasserstand_cm`, `abfluss_m3s`
-(Pegelonline); `niederschlag_mm` je Rasterzelle, dazu `zellen_gemessen` und `zellen_mit_niederschlag` unter
+(Pegelonline); `pollen_<art>` (DWD, `ort` = Nummer des Gebiets, Stufe 0 bis 3 in halben Schritten: „1-2“ ist 1,5) und
+`uv_index` (DWD), beide Vorhersagen: Der neueste Abruf gilt, und fällt ein Tag aus, bleibt die Vorhersage vom Tag davor;
+`niederschlag_mm` je Rasterzelle, dazu `zellen_gemessen` und `zellen_mit_niederschlag` unter
 `ort = 'gesamt'` (RADOLAN: fehlt eine Zelle in einer Stunde mit Summenzeile, fiel dort nichts); `abwasser_<erreger>_messung`
 und `_kurve` (RKI, `ort` = `<Land>:<Standort>`, etwa `05:Aachen`, passt auf `concat(substring(ags, 1, 2), ':',
 gemeinde)`). Arten in `umwelt_ereignis`: `spiel`, `laubfaerbung`, `laubfall`, die Kategorien der WarnWetter-App
@@ -2761,7 +2769,9 @@ gemeinde)`). Arten in `umwelt_ereignis`: `spiel`, `laubfaerbung`, `laubfall`, di
 
 `umwelt_bezug` baut der Umweltlauf einmal am Tag: Mitte jeder Gemeinde = Mittel der Halte der letzten zwei Tage in
 `ankunft`, dazu je Quelle aus `umwelt.bezug_umkreis` der nächste Ort (Meter; Vorgabe Temperatur 30 km, Niederschlag
-20 km, Wind 40 km, Schnee 20 km, Pegel 10 km, Phänologie 25 km); weiter entfernte Gemeinden bekommen keine Zeile.
+20 km, Wind 40 km, Schnee 20 km, Pegel 10 km, Phänologie 25 km, UV-Index 80 km ohne Stationen ab 1.000 m Höhe); weiter
+entfernte Gemeinden bekommen keine Zeile. Beim Pollenflug zählt statt des nächsten Orts das Gebiet, in dem die Gemeinde liegt
+(Umrisse des DWD in `internal/umwelt/tabellen/pollengebiete.csv`, auf rund 1 km vereinfacht).
 
 ### Tabellen von Hand
 

@@ -123,6 +123,19 @@ func umweltQuellen() map[string]Quelle {
 	phaeno.Uhrzeiten = []string{"07:00"}
 	m["dwd_phaenologie"] = phaeno
 
+	// DWD Pollenflug (27 Gebiete, acht Pollenarten) und UV-Index (38 Stationen) für heute, morgen und übermorgen. Ein Archiv
+	// gibt es nicht: Was nicht aufgezeichnet ist, fehlt für immer. Neu kommt der Pollenflug um 11 Uhr Ortszeit, der UV-Index
+	// am frühen Morgen; der zweite Abruf am Tag fängt eine verspätete Ausgabe und einen Ausfall.
+	gesundheit := func(format, datei, uhr string) Quelle {
+		v := basis("einfach", format)
+		v.URLs = []string{"https://opendata.dwd.de/climate_environment/health/alerts/" + datei}
+		v.Uhrzeiten = []string{uhr, "16:30"}
+		v.Bedingungen = "https://www.dwd.de/copyright"
+		return v
+	}
+	m["dwd_pollen"] = gesundheit("pollen", "s31fg.json", "10:30")
+	m["dwd_uv"] = gesundheit("uvindex", "uvi.json", "06:30")
+
 	// OpenLigaDB: Spiele der 1. bis 3. Liga und des DFB-Pokals mit Anstoß in UTC, je Saison eine Datei. Die nächste Saison
 	// steht schon dabei: Bis ihr Spielplan da ist, antwortet der Dienst mit einer leeren Liste (2 Byte)
 	liga := basis("einfach", "openligadb")
@@ -1023,7 +1036,9 @@ func Vorgaben() Einstellungen {
 			BezugTage:           7,
 			// Messnetze: Temperatur rund 470, Niederschlag 1.370, Wind 280 Stationen; Pegel nur an Flüssen
 			BezugUmkreis: map[string]int{"dwd_zehn_tu": 30000, "dwd_zehn_rr": 20000, "dwd_zehn_ff": 40000, "dwd_zehn_fx": 40000,
-				"dwd_schnee": 20000, "pegelonline": 10000, "dwd_phaenologie": 25000},
+				"dwd_schnee": 20000, "pegelonline": 10000, "dwd_phaenologie": 25000,
+				// Pollen: Abstand zum Gebiet, null innerhalb
+				"dwd_pollen": 5000, "dwd_uv": 80000},
 		},
 		Quellen: map[string]Quelle{
 			"delfi_gtfs":          zip(true, 6*time.Hour, "", "https://download.gtfs.de/germany/free/latest.zip"),

@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Umweltdaten: Pollenflug (acht Arten in 27 Gebieten) und UV-Index des DWD, neue Quellen `dwd_pollen` und `dwd_uv`. Beide haben
+  kein Archiv und beginnen mit dem Einschalten. (#71)
+
 ## 0.18.4 (25.12.2026)
 
 - Zwei Züge mit gleicher Nummer zählen auch dann einzeln, wenn sie an weit entfernten Halten gleichen Namens halten

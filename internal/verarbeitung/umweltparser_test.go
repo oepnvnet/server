@@ -1,6 +1,7 @@
 package verarbeitung
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -172,5 +173,65 @@ func TestSMARD(t *testing.T) {
 	}
 	if g[0][1] != "netzlast_mwh" || g[0][3] != "00" || !g[0][4].(time.Time).Equal(time.Date(2026, 12, 13, 23, 0, 0, 0, time.UTC)) || g[0][6] != float32(47539.93) {
 		t.Fatalf("erste Stunde: %v", g[0])
+	}
+}
+
+// Echte Vorhersage vom 24.12.2026; die Stufen im Winter sind alle 0, deshalb ein Wert und eine Lücke von Hand.
+func TestPollen(t *testing.T) {
+	p := NeuPollen()
+	p.setzeUmwelt(umweltAb)
+	roh := string(testdatei(t, "dwd_pollen.json"))
+	stelle := `"partregion_id":11,"Pollen":{"Ambrosia":{"tomorrow":"0","today":"0","dayafter_to":"0"}`
+	if !strings.Contains(roh, stelle) {
+		t.Fatal("Testdatei hat sich geändert")
+	}
+	roh = strings.Replace(roh, stelle, `"partregion_id":11,"Pollen":{"Ambrosia":{"tomorrow":"3","today":"1-2","dayafter_to":"-1"}`, 1)
+	a := verarbeite(t, p, antwort("dwd_pollen", "x/s31fg.json", testZeit, []byte(roh)))
+	werte := map[string]float32{}
+	for _, z := range a.z["umwelt_punkt"] {
+		werte[z[1].(string)+"|"+z[2].(string)+"|"+z[3].(time.Time).Format(time.DateOnly)] = z[5].(float32)
+	}
+	// 27 Gebiete, 8 Arten, 3 Tage, ohne die Lücke
+	if len(werte) != 27*8*3-1 {
+		t.Fatalf("%d Werte", len(werte))
+	}
+	for s, w := range map[string]float32{"pollen_ambrosia|11|2026-12-24": 1.5, "pollen_ambrosia|11|2026-12-25": 3, "pollen_hasel|20|2026-12-26": 0} {
+		if x, ok := werte[s]; !ok || x != w {
+			t.Errorf("%s: %v (%v), erwartet %v", s, x, ok, w)
+		}
+	}
+	if _, ok := werte["pollen_ambrosia|11|2026-12-26"]; ok {
+		t.Error("fehlende Angabe (-1) steht als Wert da")
+	}
+	// jeder Wert gehört zu einem Gebiet mit Ort
+	orte := map[any]bool{}
+	for _, z := range a.z["umwelt_ort"] {
+		orte[z[1]] = true
+	}
+	for _, z := range a.z["umwelt_punkt"] {
+		if !orte[z[2]] {
+			t.Fatalf("Gebiet %v hat keinen Ort", z[2])
+		}
+	}
+	if err := p.Verarbeite(antwort("dwd_pollen", "x", testZeit, []byte(strings.Replace(roh, `"1-2","dayafter_to":"-1"`, `"9","dayafter_to":"-1"`, 1))), &sammler{}); err == nil {
+		t.Error("unbekannte Stufe 9 ohne Fehler")
+	}
+}
+
+// Echte Vorhersage vom 24.12.2026 für 38 Stationen.
+func TestUVIndex(t *testing.T) {
+	p := NeuUVIndex()
+	p.setzeUmwelt(umweltAb)
+	a := verarbeite(t, p, antwort("dwd_uv", "x/uvi.json", testZeit, testdatei(t, "dwd_uvi.json")))
+	if n, o := len(a.z["umwelt_punkt"]), len(a.z["umwelt_ort"]); n != 38*3 || o != 38 {
+		t.Fatalf("%d Werte und %d Orte, erwartet 114 und 38", n, o)
+	}
+	werte := map[string]float32{}
+	for _, z := range a.z["umwelt_punkt"] {
+		werte[z[2].(string)+"|"+z[3].(time.Time).Format(time.DateOnly)] = z[5].(float32)
+	}
+	// Freiburg: heute 1, morgen 0, übermorgen 1
+	if werte["1443|2026-12-24"] != 1 || werte["1443|2026-12-25"] != 0 || werte["1443|2026-12-26"] != 1 {
+		t.Fatalf("Freiburg: %v", werte)
 	}
 }
