@@ -435,9 +435,14 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (
 	return p, z, nil
 }
 
+// fahrplanLadenHoechstens: Solange ein Fahrplan lädt, wartet das Laden ganzer Tage. Er braucht rund eine halbe Minute.
+const fahrplanLadenHoechstens = 15 * time.Minute
+
 // ladeFahrplan lädt die Version v aus ClickHouse und bereitet sie vor: Typen der Linien ohne Gleis, Sollzeiten aus
 // auskunft.sollzeiten_ersatz, Gattungen aus IRIS. Das Ergebnis kommt in die Fahrplandatei.
 func (a *Auskunft) ladeFahrplan(ctx context.Context, v string) (*Fahrplan, error) {
+	ctx, stop := context.WithTimeout(ctx, fahrplanLadenHoechstens)
+	defer stop()
 	p, err := a.q.LadeFahrplan(ctx, a.e.FahrplanQuelle, v, a.zone)
 	if err != nil {
 		return nil, err

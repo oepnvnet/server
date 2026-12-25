@@ -403,6 +403,28 @@ func TestNeustartVorNeuemFahrplan(t *testing.T) {
 	}
 }
 
+// Fällt ClickHouse für Stunden ganz aus, stimmen Tafel und Fakten beim ersten Durchlauf danach wieder: Der Abstand wächst nur für
+// einen Tag, an dem es selbst liegt.
+func TestNachAusfallGleichWiederDa(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 6, testTag, nil)
+	b.schritt(0)
+	weg := func(string, Datum) error { return errStoerung }
+	q.stoere, b.ziel.stoere = weg, weg
+	for range 40 {
+		b.schritt(10 * time.Minute)
+	}
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 1, 1, uhr(12, 35), uhr(12, 35), 5), melde(p, testTag, 7, 0, uhr(12, 40), uhr(12, 40), 5)}
+	if len(b.a.Veraltet()) == 0 {
+		t.Fatal("Der Stillstand fehlt in veraltet")
+	}
+	q.stoere, b.ziel.stoere = nil, nil
+	b.schritt(5 * time.Minute)
+	if s := b.lage(p, testTag, 1); s != "+5" || len(b.a.Veraltet()) > 0 || len(b.ziel.offen[testTag]) == 0 {
+		t.Fatalf("fünf Minuten danach: F2 %s, veraltet %v, %d vorläufige Zeilen", s, b.a.Veraltet(), len(b.ziel.offen[testTag]))
+	}
+}
+
 // Ein neuer Fahrplan, der sich nicht laden lässt, hält die Echtzeit nicht auf.
 func TestFahrplanScheitert(t *testing.T) {
 	p, q := einfacheQuelle(t)
@@ -500,7 +522,7 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 			}
 			ruhig[d]++
 			z := b.a.tage[d]
-			if z == nil || z.Abgeschlossen() || ruhig[d] < 15 { // eine Stunde Abstand der Fakten, danach 30 Minuten Takt mit drei offenen Tagen
+			if z == nil || z.Abgeschlossen() || ruhig[d] < 11 { // bis zu einer Stunde Abstand der Fakten, dann der Takt mit drei offenen Tagen
 				continue
 			}
 			alt, frisch := b.jetzt.Sub(z.geladen), b.jetzt.Sub(time.Unix(z.frisch.Load(), 0))

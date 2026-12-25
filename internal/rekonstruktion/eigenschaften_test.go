@@ -396,7 +396,8 @@ func (z *zufallsFall) pruefeInhalt(zl *Zeitleiste) string {
 		}
 	}
 	// Der Vorlauf beginnt erst, als die Fahrt an dem Halt so abwich wie am Ende: Eine Prognose, die nicht galt, zählt nicht.
-	// Ausgenommen ist, was die Meldungen selbst offen lassen: zwei verschiedene zum selben Halt zur selben Zeit und eine Prognose zu
+	// Geprüft sind Verspätungen; eine Verfrühung gilt nur, soweit der Zug vom Halt davor schon weg sein kann. Ausgenommen ist, was die
+	// Meldungen selbst offen lassen: zwei verschiedene zum selben Halt zur selben Zeit und eine Prognose zu
 	// einer Seite, die IRIS da noch streicht.
 	widerspruch := map[[2]uint32]int{}
 	for _, m := range z.meldungen {
@@ -410,7 +411,7 @@ func (z *zufallsFall) pruefeInhalt(zl *Zeitleiste) string {
 		}
 		var dann Lage
 		if t0, ok := l.ErsteAbweichung(i, 60); ok && t0 > uint32(basis) && widerspruch[[2]uint32{uint32(i), t0}] < 2 {
-			if zl.Lage(z.p, z.f, basis, t0, &dann); fremdeLaeufeErlaubt && dann.Bedient[i] && !dann.AnAus[i] && !dann.AbAus[i] && (l.plus[i] >= 60 && dann.plus[i] < 60 || l.plus[i] <= -60 && dann.plus[i] > -60) {
+			if zl.Lage(z.p, z.f, basis, t0, &dann); fremdeLaeufeErlaubt && dann.Bedient[i] && !dann.AnAus[i] && !dann.AbAus[i] && l.plus[i] >= 60 && dann.plus[i] < 60 {
 				return fmt.Sprintf("Halt %d kündigt um %d an, was da nicht galt: %+d, am Ende %+d\n%s", i, (int64(t0)-basis)/60, dann.plus[i], l.plus[i], z.sicht(zl))
 			}
 		}

@@ -1500,8 +1500,8 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
   Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er ein letztes Mal am Stück, schließt und
   kommt in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit dem, was
   er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu.
-- Der Faktenschreiber schreibt jeden Tag für sich. Scheitert einer, kommt er nach den anderen wieder dran, höchstens eine Stunde
-  später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt.
+- Der Faktenschreiber schreibt jeden Tag für sich. Scheitert einer, während andere gelingen, kommt er nach ihnen wieder dran,
+  höchstens eine Stunde später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt.
 
 `TestEigenschaftenStoerungen` lässt Laden und Schreiben im Betrieb über mehrere Tage zufällig scheitern und vergleicht mit einem
 frischen Dienst; mehr Fälle mit `go test ./internal/rekonstruktion -run Stoerungen -stoerungen 1000`.

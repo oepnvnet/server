@@ -219,6 +219,7 @@ type faktenRunde struct {
 	verdichten  bool
 	nachgeholt  int
 	geschrieben bool
+	fehler      map[Datum]error
 }
 
 // faktenVersuchHoechstens: So lange wartet ein Tag, dessen Runden scheitern, höchstens bis zum nächsten Versuch.
@@ -246,7 +247,7 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("editor.ab_tag %q ist kein Datum: %w", fs.e.AbTag, err)
 	}
-	r := &faktenRunde{p: p, jetzt: a.jetzt()}
+	r := &faktenRunde{p: p, jetzt: a.jetzt(), fehler: map[Datum]error{}}
 	defer func() {
 		if r.geschrieben && fs.nachRunde != nil {
 			fs.nachRunde()
@@ -255,11 +256,8 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 	r.vd, r.verdichten = fs.ziel.(Verdichter)
 	r.verdichten = r.verdichten && fs.e.Verdichten
 	if r.verdichten {
-		if err := fs.gleicheVerdichtungAb(ctx, r.vd); err != nil {
-			if !fs.abgeglichen { // was zu welchem Tag fehlt, ist nicht bekannt: Neue Zeilen zählten dort vielleicht doppelt
-				return errors.Join(append(fehler, err)...)
-			}
-			fehler = append(fehler, err)
+		if err := fs.gleicheVerdichtungAb(ctx, r); err != nil { // was zu welchem Tag fehlt, ist nicht bekannt: Neue Zeilen zählten dort vielleicht doppelt
+			return errors.Join(append(fehler, err)...)
 		}
 	}
 	letzter := DatumAus(r.jetzt.In(a.zone))
@@ -277,6 +275,7 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 		}
 	}
 	slices.SortStableFunc(tage, func(x, y Datum) int { return cmp.Compare(fs.versuche[x].fehler, fs.versuche[y].fehler) })
+	gelungen := false
 	for _, tag := range tage {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -284,20 +283,26 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 		if r.verdichten && fs.pruefen[tag] {
 			continue // seine verdichteten Tabellen ließen sich gerade nicht prüfen
 		}
-		err := fs.schreibeRunde(ctx, r, tag)
-		if err == nil {
-			delete(fs.versuche, tag)
+		if err := fs.schreibeRunde(ctx, r, tag); err != nil {
+			r.fehler[tag] = fmt.Errorf("Fakten für den %s: %w", tag, err)
 			continue
 		}
-		if ctx.Err() == nil {
+		delete(fs.versuche, tag)
+		gelungen = true
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	for _, tag := range slices.Sorted(maps.Keys(r.fehler)) {
+		fehler = append(fehler, r.fehler[tag])
+		if gelungen { // sonst liegt es nicht am Tag, und nach der Störung sollen alle gleich wieder dran sein
+			v := fs.versuche[tag]
+			v.scheitert(r.jetzt, r.fehler[tag], fs.e.Schreibtakt.D(), faktenVersuchHoechstens)
 			if fs.versuche == nil {
 				fs.versuche = map[Datum]versuch{}
 			}
-			v := fs.versuche[tag]
-			v.scheitert(r.jetzt, err, fs.e.Schreibtakt.D(), faktenVersuchHoechstens)
 			fs.versuche[tag] = v
 		}
-		fehler = append(fehler, fmt.Errorf("Fakten für den %s: %w", tag, err))
 	}
 	return errors.Join(fehler...)
 }
@@ -436,9 +441,10 @@ func (fs *Faktenschreiber) fahrplanVon(ctx context.Context, stand FaktenStand, t
 
 // gleicheVerdichtungAb prüft beim ersten Lauf nach dem Start alle Tage, danach die Tage abgebrochener Runden, und
 // baut abweichende verdichtete Tabellen neu (erster Start, Abbruch zwischen ankunft und Verdichtung, neue Tabelle).
-func (fs *Faktenschreiber) gleicheVerdichtungAb(ctx context.Context, vd Verdichter) error {
+// Ein Tag, der dabei scheitert, bleibt in fs.pruefen und steht in r.fehler; einen Fehler gibt es nur, wenn die Tage unbekannt sind.
+func (fs *Faktenschreiber) gleicheVerdichtungAb(ctx context.Context, r *faktenRunde) error {
 	if !fs.abgeglichen {
-		tage, err := vd.AbweichendeTage(ctx)
+		tage, err := r.vd.AbweichendeTage(ctx)
 		if err != nil {
 			return err
 		}
@@ -447,15 +453,17 @@ func (fs *Faktenschreiber) gleicheVerdichtungAb(ctx context.Context, vd Verdicht
 		}
 		fs.abgeglichen = true
 	}
-	var fehler []error
-	for _, tag := range slices.Sorted(maps.Keys(fs.pruefen)) { // Ein Tag, der scheitert, bleibt in fs.pruefen
-		if err := fs.verdichte(ctx, vd, tag, time.Time{}, false, false); err != nil {
-			fehler = append(fehler, fmt.Errorf("Verdichtete Tabellen für den %s: %w", tag, err))
+	for _, tag := range slices.Sorted(maps.Keys(fs.pruefen)) {
+		if r.jetzt.Before(fs.versuche[tag].naechster) {
+			continue
+		}
+		if err := fs.verdichte(ctx, r.vd, tag, time.Time{}, false, false); err != nil {
+			r.fehler[tag] = fmt.Errorf("Verdichtete Tabellen für den %s: %w", tag, err)
 			continue
 		}
 		delete(fs.pruefen, tag)
 	}
-	return errors.Join(fehler...)
+	return nil
 }
 
 // verdichte rechnet eine Runde ein (oder prüft nur, ohne runde) und meldet, was geschah.

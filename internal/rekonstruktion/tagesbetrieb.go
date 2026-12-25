@@ -42,6 +42,9 @@ const (
 	tagAmStueck
 )
 
+// erstesLadenHoechstens: So lange wartet ein Tag, der sich mehrmals nicht laden ließ, höchstens auf den nächsten Versuch.
+const erstesLadenHoechstens = 5 * time.Minute
+
 type tagSache struct {
 	d   Datum
 	was int
@@ -54,11 +57,14 @@ func (a *Auskunft) stand(d Datum, was int) versuch {
 	return a.versuche[tagSache{d, was}]
 }
 
+// scheitert vermerkt einen Fehlversuch. Nachladen läuft je Tag nebeneinander und hält niemanden auf: Es versucht es jede Minute
+// wieder, damit die Tafel gleich nach einer Störung stimmt. Auch ein Tag, der noch ganz fehlt, wartet nicht lange.
 func (a *Auskunft) scheitert(d Datum, was int, err error) {
+	hoechstens := [...]time.Duration{tagErstesLaden: erstesLadenHoechstens, tagNachladen: 0, tagAmStueck: a.e.EchtzeitGanzTakt.D()}[was]
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	v := a.versuche[tagSache{d, was}]
-	v.scheitert(a.jetzt(), err, a.e.Nachladen.D(), a.e.EchtzeitGanzTakt.D())
+	v.scheitert(a.jetzt(), err, a.e.Nachladen.D(), hoechstens)
 	a.versuche[tagSache{d, was}] = v
 }
 
@@ -83,9 +89,14 @@ func (a *Auskunft) tagZu(d Datum) bool {
 	if p == nil {
 		return d < DatumAus(a.jetzt().In(a.zone))-1
 	}
+	if _, spaet := p.Zeitraum(); a.jetzt().Unix() >= d.Basis(p.Zone)+int64(max(spaet, uhrFolgetag))+int64(a.e.VerspaetungPuffer.D().Seconds()) {
+		return true // ohne die Fahrten des Tages zu suchen: Anfragen nennen beliebige Tage
+	}
 	zu, _ := a.vorbei(p, d)
 	return zu
 }
+
+const uhrFolgetag = 49 * 3600 // Sekunden ab Beginn eines Tages, nach denen auch der Folgetag vorbei ist, mit Zeitumstellung
 
 // offeneTage liefert die Tage im Speicher, die noch nicht abgeschlossen sind, der jüngste zuerst.
 func (a *Auskunft) offeneTage() (*Fahrplan, []*Zeitleiste) {
@@ -121,7 +132,7 @@ func (a *Auskunft) ladeNach(ctx context.Context) error {
 	fertig := make(chan error, len(offen))
 	n := 0
 	for _, z := range offen {
-		if a.jetzt().Before(a.stand(z.Datum, tagNachladen).naechster) || !z.laden.TryLock() {
+		if !z.laden.TryLock() {
 			continue
 		}
 		if z.Abgeschlossen() {
