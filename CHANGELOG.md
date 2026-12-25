@@ -7,10 +7,13 @@ in Konfiguration, Datenformat oder API.
 
 - Leser sehen einen Tag der Fakten immer ganz: Jede Runde baut ihn daneben fertig und tauscht ihn in einem Schritt ein. Beim
   Fahrplanwechsel, beim Neuschreiben und nach einem Absturz zählt keine Fahrt doppelt, und keine fehlt. `ankunft_aktuell` und
-  ihre verdichteten Tabellen sind dafür echte Tabellen; die Umstellung läuft beim Start, die Tabellen `…_offen` entfallen.
+  ihre verdichteten Tabellen sind dafür echte Tabellen. Die Umstellung läuft beim Start, löscht keine Zeile, und der Weg zurück
+  zu 0.18.18 braucht keinen Handgriff.
 - Ein zweiter Fahrplanwechsel lässt keinen Tag mehr vorläufig stehen, und ein abgebrochener Abschluss mischt keine Fahrpläne.
 - Was gemeldet wird, während ein Tag zum letzten Mal lädt, steht in den Fakten. Bricht das Nachladen mitten im Tag ab, liest
-  das nächste noch einmal ab derselben Stelle.
+  das nächste noch einmal ab derselben Stelle, und so lange schließt der Tag nicht.
+- Antworten zu einem Tag, der neu entstand, bleiben nicht mehr einen Tag lang auf dem alten Stand.
+- `neuaufbau.sh` tauscht nur, wenn auch die Tabellen der Auswertungen vollständig sind.
 - Zwei Fahrpläne, die zugleich laden wollen, warten nicht mehr aufeinander.
 
 ## 0.18.21 (25.12.2026)
