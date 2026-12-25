@@ -360,6 +360,23 @@ func (a *Auskunft) holeNach(ctx context.Context, p *Fahrplan, neu *Zeitleiste, a
 	return nil
 }
 
+// holeRest macht einen Tag, dessen Fahrten schon beim ersten Laden vorbei waren, so vollständig wie einen, der vor dem Schließen am
+// Stück neu lud: Es holt nach, was ankam, während er las, und danach noch einmal, was dabei kam (bestaetigt). Beides liest ab dem
+// Ende seiner Fahrten: Wann das Laden welche Zeile sah, weiß niemand, und was erst jetzt kommt, ist jünger. Scheitert es, bleibt der
+// Tag offen und lädt weiter nach.
+func (a *Auskunft) holeRest(ctx context.Context, p *Fahrplan, z *Zeitleiste) error {
+	ab, ende := z.staende(), uint32(z.Datum.Basis(p.Zone)+int64(p.TagesEnde(z.Datum)))
+	for quelle, t := range ab {
+		ab[quelle] = min(t, ende)
+	}
+	for range 2 {
+		if err := a.holeNach(ctx, p, z, ab); err != nil {
+			return fmt.Errorf("Der %s ist geladen, aber nicht, was dabei dazukam: %w", z.Datum, err)
+		}
+	}
+	return nil
+}
+
 // Veraltet nennt die offenen Tage, deren Echtzeit seit auskunft.echtzeit_veraltet_nach nicht mehr nachlädt.
 func (a *Auskunft) Veraltet() []string {
 	_, offen := a.offeneTage()

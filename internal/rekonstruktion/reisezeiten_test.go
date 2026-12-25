@@ -85,7 +85,9 @@ type zaehlendeQuelle struct {
 func (q *zaehlendeQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, e Echtzeitplan) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.folge = append(q.folge, z.Datum)
+	if z.zurueck == nil { // nicht das Nachholen danach (holeRest)
+		q.folge = append(q.folge, z.Datum)
+	}
 	return q.testQuelle.LadeEchtzeit(ctx, p, z, e)
 }
 

@@ -1535,6 +1535,8 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
   Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er ein letztes Mal am Stück, schließt und
   kommt in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit dem, was
   er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch hängt, bricht dafür ab.
+- Lädt ein Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, holt er zweimal nach, was seit seiner letzten Fahrt
+  ankam, und schließt dann. Scheitert das, bleibt er offen und schließt nach dem nächsten Nachladen.
 - Endgültig werden Fahrten nur zwischen zwei ganzen Abrufen. Scheitert ein Nachladen, während sie entstehen, schreibt die nächste
   Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages, der vorbei ist, warten,
   bis er geschlossen ist.

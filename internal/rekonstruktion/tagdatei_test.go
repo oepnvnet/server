@@ -226,7 +226,7 @@ func TestAuskunftTagDateien(t *testing.T) {
 		}
 		a1.tagDateienLaufen.Wait()
 		pfad := filepath.Join(dir, "tag-"+testTag.String()+tagDateiEndung)
-		if _, err := os.Stat(pfad); err != nil || q1.ladung.Load() != 1 {
+		if _, err := os.Stat(pfad); err != nil || q1.ladung.Load() != 3 { // am Stück, dann zweimal, was dabei kam (holeRest)
 			t.Fatalf("Datei nicht geschrieben: %v, %d Ladungen", err, q1.ladung.Load())
 		}
 		q2 := &testQuelle{p: p}

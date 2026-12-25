@@ -393,6 +393,70 @@ func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 	}
 }
 
+// Lädt ein Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, fehlt auch dann nichts, wenn eine Berichtigung kommt,
+// während er liest oder nachholt, und die Fakten stimmen. Scheitert das Nachholen, bleibt er offen und schließt nach dem nächsten
+// Nachladen. Ebenso beim Laden mit einem früheren Fahrplan.
+func TestErstesLadenNachDemEnde(t *testing.T) {
+	for name, kommt := range map[string]string{"beim Lesen": "laden", "beim Nachholen": "nachladen"} {
+		for _, stoerung := range []bool{false, true} {
+			for _, frueherer := range []bool{false, true} {
+				p, q := einfacheQuelle(t)
+				b := neuerBetrieb(t, q, testTag, 50, testTag, nil) // der Fernbus kommt um 46 Uhr an, der Tag schließt nach 49 Uhr
+				q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(49, 59), uhr(49, 59), 1)}
+				da := false
+				melden := func(was string) {
+					if was == kommt && !da {
+						da = true
+						b.vor(30 * time.Second)
+						q.meldungen = append(q.meldungen, melde(p, testTag, 8, 2, uhr(50, 0), uhr(49, 58), 9)) // älter als die jüngste schon gelesene
+					}
+				}
+				gestoert := 0
+				q.stoere = func(was string, d Datum) error {
+					if stoerung && was == "nachladen" && d == testTag && gestoert == 0 {
+						gestoert++
+						return errStoerung
+					}
+					return nil
+				}
+				if frueherer {
+					q.waehrend, q.nachgeholt = func() { melden("laden") }, func(Datum) { melden("nachladen") }
+					_, z, frei, err := b.a.ladeFrueheren(context.Background(), "v", testTag)
+					if stoerung != (err != nil) {
+						t.Fatalf("%s, Störung %v: %v", name, stoerung, err)
+					}
+					if err == nil {
+						frei()
+						if l := z.direkt(8); len(l) != 1 {
+							t.Errorf("%s, früherer Fahrplan: %+v", name, l)
+						}
+					}
+					continue
+				}
+				if err := b.a.Aktualisiere(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				q.waehrend, q.nachgeholt = func() { melden("laden") }, func(Datum) { melden("nachladen") }
+				z, err := b.a.tag(context.Background(), p, testTag)
+				if err != nil || z.Abgeschlossen() == stoerung || z.endgueltig.Load() == stoerung {
+					t.Fatalf("%s, Störung %v: abgeschlossen %v %v", name, stoerung, z.Abgeschlossen(), err)
+				}
+				b.fs.Runde(context.Background())
+				if stoerung && b.ziel.stand[testTag][1] == 1 {
+					t.Errorf("%s: endgültige Fakten, obwohl das Nachholen scheiterte", name)
+				}
+				for range 3 {
+					b.schritt(time.Minute)
+				}
+				s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]
+				if !b.a.tage[testTag].endgueltig.Load() || b.ziel.stand[testTag][1] != 1 || b.lage(p, testTag, 8) != "+9" || !strings.Contains(s, " 540 ") {
+					t.Errorf("%s, Störung %v: %s, Stand %v, Fakten %q", name, stoerung, b.lage(p, testTag, 8), b.ziel.stand[testTag], s)
+				}
+			}
+		}
+	}
+}
+
 // Scheitert ein Nachladen, nachdem der Tag zum letzten Mal am Stück geladen und bestätigt ist, wird nichts endgültig, und er schließt
 // nicht, bis es gelingt (Befund 77).
 func TestLetztesNachladenScheitert(t *testing.T) {
