@@ -27,7 +27,7 @@ func (e Ereignis) Zeile(abgerufen time.Time) []any {
 // Handtabellen nennt die Tabellen von Hand, die Ereignisse beschreiben, mit ihren Pflichtspalten.
 var Handtabellen = map[string][]string{
 	"streiks":  {"beginn", "ende", "gebiet", "betreiber", "verkehr", "name", "quelle", "vollstaendig"},
-	"messen":   {"beginn", "ende", "name", "ort", "lat", "lon", "besucher", "quelle"},
+	"messen":   {"beginn", "ende", "name", "ort", "lat", "lon", "besucher", "besucher_jahr", "besucher_quelle", "quelle"},
 	"konzerte": {"beginn", "ende", "name", "ort", "lat", "lon", "besucher", "quelle"},
 	"semester": {"hochschule", "ort", "lat", "lon", "studierende", "art", "beginn", "ende", "quelle"},
 }

@@ -18,12 +18,14 @@ import (
 type DB interface {
 	Schreibe(ctx context.Context, tabelle string, zeilen [][]any) error
 	Zeilen(ctx context.Context, a *datenbank.Abfrage, sql string, werte ...any) (driver.Rows, error)
+	Loesche(ctx context.Context, tabelle, bedingung string, werte ...any) error
 }
 
 var (
 	abfrageMitten     = datenbank.Benenne("umwelt_gemeindemitten")
 	abfrageOrte       = datenbank.Benenne("umwelt_orte")
 	abfrageBezug      = datenbank.Benenne("umwelt_bezug")
+	abfrageHand       = datenbank.Benenne("umwelt_hand")
 	abfrageSonneStand = datenbank.Benenne("umwelt_sonne_stand")
 )
 
@@ -368,5 +370,23 @@ func (l *Lauf) hand(ctx context.Context, geschrieben time.Time) (int, error) {
 			z = append(z, x.Zeile(geschrieben))
 		}
 	}
-	return len(z), l.db.Schreibe(ctx, "umwelt_ereignis", z)
+	if err := l.db.Schreibe(ctx, "umwelt_ereignis", z); err != nil {
+		return 0, err
+	}
+	// Was die Tabellen nicht mehr nennen (gestrichen oder mit anderem Beginn, der zur Kennung gehört), verschwindet auch hier
+	rows, err := l.db.Zeilen(ctx, abfrageHand, "SELECT count() FROM umwelt_ereignis FINAL WHERE startsWith(quelle, 'hand_') AND abgerufen < ?", geschrieben)
+	if err != nil {
+		return 0, fmt.Errorf("Ereignisse der Tabellen von Hand lassen sich nicht zählen: %w", err)
+	}
+	defer rows.Close()
+	var alt uint64
+	if rows.Next() {
+		if err := rows.Scan(&alt); err != nil {
+			return 0, err
+		}
+	}
+	if err := rows.Err(); err != nil || alt == 0 {
+		return len(z), err
+	}
+	return len(z), l.db.Loesche(ctx, "umwelt_ereignis", "startsWith(quelle, 'hand_') AND abgerufen < ?", geschrieben)
 }

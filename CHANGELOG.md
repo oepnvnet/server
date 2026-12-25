@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Umweltdaten, Tabellen von Hand: 23 große Universitäten mit Vorlesungszeit und Studierenden, Besucherzahlen der Messen,
+  Verdi-Streiks bei SWEG, regiobus, ÜSTRA und AVG im Oktober und November, das Pokalspiel von Jeddeloh in Oldenburg. Die ISPO
+  steht nicht mehr für München da, sie fand in Amsterdam statt. Gestrichene Zeilen verschwinden auch aus der Datenbank. (#72)
+
 ## 0.18.9 (25.12.2026)
 
 - Umweltdaten: Ortsprofil je Kreis aus dem Atlas INKAR mit Pkw-Dichte, Haushaltseinkommen, Pendlern, Weg zur nächsten

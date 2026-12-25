@@ -1,6 +1,7 @@
 # Heimstadien der Vereine aus OpenLigaDB (Saison 2026/27: 1. bis 3. Liga, Gastgeber im DFB-Pokal), Stand 17.12.2026.
 # Quelle: Wikidata (CC0), aktuelles Heimstadion (P115 ohne Enddatum) und seine Koordinaten (P625).
-# Leere Koordinaten: Wikidata nennt kein Stadion; Amateurvereine spielen im Pokal oft in einem anderen Stadion.
+# Leere Koordinaten: Wikidata nennt kein Stadion; Amateurvereine spielen im Pokal oft in einem anderen Stadion. Alle neun schieden in der ersten
+# Runde aus, ihre Heimspiele im August und September 2026 liegen vor der Aufzeichnung. Jeddeloh spielte die zweite Runde in Oldenburg.
 verein,wikidata_verein,stadion,wikidata_stadion,lat,lon,quelle
 1. FC Heidenheim 1846,Q162251,Voith-Arena,Q548138,48.66850,10.13930,https://www.wikidata.org/wiki/Q548138
 1. FC Kaiserslautern,Q8466,Fritz-Walter-Stadion,Q154298,49.43444,7.77583,https://www.wikidata.org/wiki/Q154298
@@ -50,7 +51,7 @@ SC Paderborn 07,Q160532,Home-Deluxe-Arena,Q567402,51.73139,8.71083,https://www.w
 SC St. Tönis,Q96634398,,,,,
 SC Verl,Q666010,Stadion an der Poststraße,Q1408225,51.88330,8.51444,https://www.wikidata.org/wiki/Q1408225
 SG Sonnenhof Großaspach,Q692755,WIRmachenDRUCK Arena,Q1122869,48.97990,9.39413,https://www.wikidata.org/wiki/Q1122869
-SSV Jeddeloh II,Q2207914,,,,,
+SSV Jeddeloh II,Q2207914,Marschweg-Stadion,Q1902661,53.12917,8.20639,https://www.ssv-regionalliga.de/nachricht/2-runde-dfb-pokal-termin-vorverkauf.html
 SV 07 Elversberg,Q692691,Waldstadion Kaiserlinde,Q474858,49.31860,7.12167,https://www.wikidata.org/wiki/Q474858
 SV Darmstadt 98,Q479351,Stadion am Böllenfalltor,Q878622,49.85778,8.67222,https://www.wikidata.org/wiki/Q878622
 SV Hemelingen,Q1237124,,,,,
