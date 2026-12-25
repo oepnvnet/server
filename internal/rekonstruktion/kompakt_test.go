@@ -124,8 +124,8 @@ func TestFlacherTagGleicheLage(t *testing.T) {
 	for pos := range int(e - a) {
 		x1, ok1 := l1.ErsteAbweichung(pos, 60)
 		x2, ok2 := l2.ErsteAbweichung(pos, 60)
-		y1, ok3 := vorher.BekanntAb(0, pos, t0+90, t0+600)
-		y2, ok4 := nachher.BekanntAb(0, pos, t0+90, t0+600)
+		y1, ok3 := vorher.BekanntAb(p, 0, basis, pos, t0+90, t0+600, new(Lage))
+		y2, ok4 := nachher.BekanntAb(p, 0, basis, pos, t0+90, t0+600, new(Lage))
 		if x1 != x2 || ok1 != ok2 || y1 != y2 || ok3 != ok4 {
 			t.Fatalf("Halt %d: erste Abweichung %d/%v gegen %d/%v, bekannt ab %d/%v gegen %d/%v", pos, x1, ok1, x2, ok2, y1, ok3, y2, ok4)
 		}

@@ -1476,6 +1476,15 @@ der jeweils anderen Tabelle dazukommt, und der Tag gleicht in 99 Schritten dem a
 prüft das und die Regeln oben an zufälligen Fahrten; mehr Fälle mit
 `go test ./internal/rekonstruktion -run Eigenschaften -eigenschaften 2000000`.
 
+Das Nachladen liest nur, was jünger ist als das schon Geladene. Eine Zeile, die später mit älterer Zeit eingetragen oder
+berichtigt wird, sieht es nie: ein neues Soll aus IRIS, einen nachgeholten Abruf, eine alte trip_id, die erst nach dem
+Zuordnen Echtzeit bekommt. Seit Version @@VERSION@@ lädt deshalb jeder offene Tag alle `auskunft.echtzeit_ganz_takt` (30
+Minuten) noch einmal am Stück und tritt an die Stelle des alten; ein solcher Fehler hält höchstens so lange. Endgültig
+schreibt der Faktenschreiber eine Fahrt erst, wenn der Tag nach ihrem Ende und `auskunft.verspaetung_puffer` am Stück
+geladen ist, sonst bleibt sie vorläufig. So gleichen die Fakten des Betriebs denen eines Neuaufbaus. Log „Echtzeit eines
+Tages am Stück neu geladen“. Ein voller Tag braucht auf dem Server 21 bis 40 s und so lange rund 200 MB mehr
+Arbeitsspeicher; es lädt immer nur ein Tag, das Nachladen jede Minute wartet so lange.
+
 (Prognosen: jede zweite Fahrt.) Dazu bekommen rund 2.000 Fahrten am Tag Echtzeit, die vorher keine hatten. Kosten: 15 MB
 Arbeitsspeicher je Tag und 14 MB für das Verzeichnis der Fahrten je offenem Tag; die Abfrage beim Nachladen braucht 0,08 s
 Rechenzeit in ClickHouse je Minute (vorher 0,18 s), ein ganzer Tag 1,5 s und 250 MiB.

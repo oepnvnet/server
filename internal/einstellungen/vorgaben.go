@@ -447,7 +447,8 @@ func Vorgaben() Einstellungen {
 			EchtzeitMaxAenderungen:  100_000_000,            // rund 16 Byte je Änderung
 			TagLadenZeitlimit:       Dauer(5 * time.Minute), // kalt 70–100 s je Tag (08.10.2026), Spielraum für zwei Tage im Vergleich
 			Nachladen:               Dauer(time.Minute),
-			Suchfenster:             Dauer(2 * time.Hour), // wird verdoppelt, falls nötig; 6 h brauchten 17 s je Anfrage (06.10.2026)
+			EchtzeitGanzTakt:        Dauer(30 * time.Minute), // 21–40 s je vollem Tag auf dem Server (24.12.2026), zwei offene Tage
+			Suchfenster:             Dauer(2 * time.Hour),    // wird verdoppelt, falls nötig; 6 h brauchten 17 s je Anfrage (06.10.2026)
 			MaxReisedauer:           Dauer(24 * time.Hour),
 			VerspaetungPuffer:       Dauer(3 * time.Hour),
 			UmstiegHalt:             Dauer(2 * time.Minute),
@@ -464,7 +465,7 @@ func Vorgaben() Einstellungen {
 			ReiseZeitenMinTage:      10,
 			ReiseZeitenGleichzeitig: 2, // zwei Tage zugleich: je Tag rund 0,5 GB Verbindungen (Lübeck → München, 10.10.2026)
 			ReiseGleichzeitig:       1,
-			ReiseZeitenStand:        11, // 24.12.2026: 11 = Lage aus den letzten Angaben je Quelle, Ausfälle geben keine Verspätung weiter; 10 = der erste Zug gilt mit einer Minute Verfrühung nicht als verpasst; 9 = Ausfälle ganzer Fahrten; 8 = Ausfälle aus IRIS je Ankunft und Abfahrt; 7 = mit zug und weitere je Fahrt; 6 = ohne Angaben des vorigen Laufs, doppelte Fahrten einmal; 5 = anderer Lauf erst nach bestätigtem Halt; 4 = ohne Angaben eines anderen Laufs (Zeitleiste.Lage); 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt
+			ReiseZeitenStand:        12, // 25.12.2026: 12 = erreichte Halte je Seite, Ausfall mit Ersatz im selben Abruf ist keiner; 11 = Lage aus den letzten Angaben je Quelle, Ausfälle geben keine Verspätung weiter; 10 = der erste Zug gilt mit einer Minute Verfrühung nicht als verpasst; 9 = Ausfälle ganzer Fahrten; 8 = Ausfälle aus IRIS je Ankunft und Abfahrt; 7 = mit zug und weitere je Fahrt; 6 = ohne Angaben des vorigen Laufs, doppelte Fahrten einmal; 5 = anderer Lauf erst nach bestätigtem Halt; 4 = ohne Angaben eines anderen Laufs (Zeitleiste.Lage); 3 = Abschnitte, Riss und ohne_echtzeit je Fahrt
 			ReiseZeitenAufbewahrung: Dauer(90 * 24 * time.Hour),
 			ReiseZeitenNachtStunde:  5, // nach dem Abschluss des Vortags und dem nächtlichen Antwort-Abgleich
 			ReiseZeitenSpeicher:     2000,

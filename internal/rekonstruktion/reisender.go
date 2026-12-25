@@ -158,7 +158,7 @@ func (rs *Reisender) fahre(v *Verlauf, plan Weg, jetzt int64, gesperrt map[Fahrt
 	ort := int32(-1)
 	kamMitFahrt := false
 	erster := v.Neuplanungen == 0 // bis zum ersten Einstieg der Reise
-	var stand, ist Lage
+	var stand, ist, dann Lage
 	for _, a := range plan.Abschnitte {
 		if a.Fuss {
 			dauer := a.An - a.Ab
@@ -196,7 +196,7 @@ func (rs *Reisender) fahre(v *Verlauf, plan Weg, jetzt int64, gesperrt map[Fahrt
 		}
 		// Was passiert: Ist-Zeiten
 		z.Lage(p, a.Fahrt, basis, Ist, &ist)
-		if k, ok := z.BekanntAb(a.Fahrt, i, uint32(zeit), uint32(max(ist.Ab[i], stand.Ab[i]))); ok {
+		if k, ok := z.BekanntAb(p, a.Fahrt, basis, i, uint32(zeit), uint32(max(ist.Ab[i], stand.Ab[i])), &dann); ok {
 			ereignis(int64(k), "ausfall_gemeldet", fmt.Sprintf("Während des Wartens gemeldet: %s fällt in %s aus.", name, rs.text(h)))
 			gesperrt[fa] = true
 			return false, rs.startAn(h, max(int64(k), bereit), false), max(int64(k), bereit), h

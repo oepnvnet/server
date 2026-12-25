@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -308,9 +309,34 @@ func (z *zufallsFall) pruefeInhalt(zl *Zeitleiste) string {
 	traeger := zl.traeger(z.f) // unter dieser Kennung zählen die Angaben zu Halten
 	quelle := zl.quelleDirekt(traeger)
 	n := int(z.n)
-	streicht, war, zuletzt := make([]bool, n), make([]bool, n), make([]uint32, n)
-	streichtIRIS := false
+	streicht, war := make([]bool, n), make([]bool, n)
+	streichtIRIS, zusatz := false, false
+	type stimme struct { // eine Quelle zu einer Seite eines Halts
+		iris  bool
+		k     int32
+		seite int
+	}
+	letzte := map[stimme]uint32{}
+	da := map[stimme]bool{}    // nach ihrer letzten Meldung war das Fahrzeug dort; von mehreren zur selben Zeit nach allen
+	eine := map[stimme]bool{}  // nach mindestens einer davon
+	var status, fahrend uint32 // letzter Status der ganzen Fahrt, letzte Meldung, die sie fahren lässt
+	erstesAus := uint32(0)
+	faelltAus := true
 	for _, m := range z.meldungen {
+		switch {
+		case m.art == "zusatz":
+			zusatz = true
+		case m.art == "status":
+			if m.t > status {
+				status, faelltAus = m.t, true
+			}
+			if m.t == status && m.st != 3 {
+				faelltAus = false
+			}
+			if m.st == 3 && (erstesAus == 0 || m.t < erstesAus) {
+				erstesAus = m.t
+			}
+		}
 		if m.art != "iris" && (m.art != "halt" || z.fahrt(m.f) != traeger || m.quelle != quelle) {
 			continue
 		}
@@ -318,14 +344,35 @@ func (z *zufallsFall) pruefeInhalt(zl *Zeitleiste) string {
 		if m.aus || m.art == "halt" && m.st == 1 {
 			streicht[m.k] = true
 		}
-		soll, v := z.p.An[a+m.k], m.an
-		if v == ohneZeit || m.k == 0 { // am ersten Halt zählt erst die Abfahrt
-			soll, v = z.p.Ab[a+m.k], m.ab
+		if !m.aus {
+			fahrend = max(fahrend, m.t)
 		}
-		if m.st == 0 && v != ohneZeit && m.t >= zuletzt[m.k] { // die letzte Meldung zum Halt, von mehreren zur selben Zeit alle
-			da := basis+int64(soll)+int64(v) <= int64(m.t)
-			war[m.k], zuletzt[m.k] = da && (war[m.k] || m.t > zuletzt[m.k]), m.t
+		for seite, v := range [2]int32{m.an, m.ab} {
+			if m.st != 0 || v == ohneZeit || m.k == 0 && seite == 0 { // am ersten Halt zählt erst die Abfahrt
+				continue
+			}
+			soll := [2]int32{z.p.An[a+m.k], z.p.Ab[a+m.k]}[seite]
+			x, jetzt := stimme{m.art == "iris", m.k, seite}, basis+int64(soll)+int64(v) <= int64(m.t)
+			if m.t > letzte[x] {
+				letzte[x], da[x], eine[x] = m.t, jetzt, jetzt
+			} else if m.t == letzte[x] {
+				da[x], eine[x] = da[x] && jetzt, eine[x] || jetzt
+			}
 		}
+	}
+	irgendwo := false
+	for x, w := range da {
+		if w {
+			war[x.k] = true
+		}
+	}
+	for _, w := range eine {
+		irgendwo = irgendwo || w
+	}
+	// Ein Ausfall der ganzen Fahrt gilt, wenn der Zug noch nirgends war, danach nichts mehr kommt und IRIS nichts streicht.
+	if fremdeLaeufeErlaubt && status > 0 && faelltAus && !zusatz && !irgendwo && fahrend < erstesAus && !l.Ausgefallen &&
+		!slices.ContainsFunc(l.iris, func(x [2]uint8) bool { return x[0] == 2 || x[1] == 2 }) {
+		return "Der Ausfall der ganzen Fahrt gilt nicht\n" + z.sicht(zl)
 	}
 	davor := int64(0)
 	for i := range n {
@@ -414,39 +461,47 @@ func TestEigenschaftenDerRekonstruktion(t *testing.T) {
 	}
 }
 
-// Dasselbe über ClickHouse, nur mit einem echten Server (FS_TEST_CLICKHOUSE): Ein Tag mit vielen zufälligen Fahrten, den
-// LadeEchtzeit in Schritten nachlädt wie im Betrieb, gleicht dem, der am Stück lädt wie beim Neuaufbau.
-func TestEigenschaftenLadenEcht(t *testing.T) {
+// zufallsTag ist ein Tag mit vielen zufälligen Fahrten, dessen Meldungen nach und nach in ClickHouse kommen.
+type zufallsTag struct {
+	t       *testing.T
+	ch      *datenbank.ClickHouse
+	p       *Fahrplan
+	faelle  []*zufallsFall
+	doppelt map[int32][]int32
+	offen   map[string][][]any
+	altID   func(f int32) string // Kennung, unter der die Echtzeit eine Fahrt nennt
+}
+
+var zufallsPlan = Echtzeitplan{Quellen: []Echtzeitquelle{{Name: zfDelfi, Direkt: true}, {Name: zfIRIS, IRIS: true, Klassen: []string{"zug"}}}}
+
+// neuerZufallstag überspringt den Test ohne FS_TEST_CLICKHOUSE.
+func neuerZufallstag(t *testing.T, name string, fahrten int, r *rand.Rand) *zufallsTag {
+	t.Helper()
 	adresse := os.Getenv("FS_TEST_CLICKHOUSE")
 	if adresse == "" {
 		t.Skip("FS_TEST_CLICKHOUSE nicht gesetzt")
 	}
 	ctx := context.Background()
 	es := einstellungen.Vorgaben().ClickHouse
-	es.Adresse, es.Datenbank = adresse, "fahrtenschreiber_test_eigenschaften" // eigene Datenbank
+	es.Adresse, es.Datenbank = adresse, name // eigene Datenbank
 	ch, err := datenbank.Verbinde(ctx, es, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ch.Schliesse()
-	tag := testTag.Zeit()
-	for tab, spalte := range map[string]string{"echtzeit_aenderung": "start_datum", "echtzeit_fahrt_aenderung": "start_datum", "iris_plan": "betriebstag", "iris_aenderung": "betriebstag"} {
-		if err := ch.Loesche(ctx, tab, spalte+" = ?", tag); err != nil {
+	t.Cleanup(func() { ch.Schliesse() })
+	for tab, bedingung := range map[string]string{"echtzeit_aenderung": "quelle != ''", "echtzeit_fahrt_aenderung": "quelle != ''", "iris_plan": "eva >= 0", "iris_aenderung": "eva >= 0",
+		"gtfs_version": "quelle != ''", "gtfs_fahrt": "quelle != ''", "gtfs_linie": "quelle != ''"} {
+		if err := ch.Loesche(ctx, tab, bedingung); err != nil {
 			t.Fatal(err)
 		}
 	}
-	saat := max(*eigenschaftenSaat, 1)
-	r := rand.New(rand.NewPCG(saat, 3))
 	p := leererZufallsplan(testPlan(t))
-	var faelle []*zufallsFall
-	for len(faelle) < 600 {
-		faelle = append(faelle, neuerZufallsfall(p, r))
-	}
-	var hashes []uint64
-	doppelt := map[int32][]int32{}
 	p.weicht = map[int32][]int32{}
-	for _, x := range faelle {
-		doppelt[x.f], p.weicht[x.d] = []int32{x.d}, []int32{x.f}
+	z := &zufallsTag{t: t, ch: ch, p: p, doppelt: map[int32][]int32{}, offen: map[string][][]any{}, altID: func(f int32) string { return p.Fahrten[f].ID }}
+	for len(z.faelle) < fahrten {
+		x := neuerZufallsfall(p, r)
+		z.faelle = append(z.faelle, x)
+		z.doppelt[x.f], p.weicht[x.d] = []int32{x.d}, []int32{x.f}
 	}
 	var ids []string
 	for _, f := range p.Fahrten {
@@ -456,6 +511,8 @@ func TestEigenschaftenLadenEcht(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer rows.Close()
+	var hashes []uint64
 	for rows.Next() {
 		var h uint64
 		if err := rows.Scan(&h); err != nil {
@@ -463,98 +520,113 @@ func TestEigenschaftenLadenEcht(t *testing.T) {
 		}
 		hashes = append(hashes, h)
 	}
-	rows.Close()
 	p.Indexe(hashes)
+	return z
+}
 
-	basis := testTag.Basis(p.Zone)
-	unix := func(t uint32) time.Time { return time.Unix(int64(t), 0).UTC() }
-	offen := map[string][][]any{}
-	schreibe := func(tab string, z []any) { offen[tab] = append(offen[tab], z) }
-	sende := func(x *zufallsFall, m zufallsMeldung) {
-		a, _ := p.Positionen(x.f)
-		an, ab := p.An[a+m.k], p.Ab[a+m.k]
-		wann := func(soll, v int32) (*time.Time, *int32) {
-			if v == ohneZeit {
-				return nil, nil
-			}
-			t := time.Unix(basis+int64(soll)+int64(v), 0).UTC()
-			return &t, &v
-		}
-		id := fmt.Sprintf("%s-%d", x.nummer, m.k)
-		switch m.art {
-		case "halt":
-			if m.quelle != zfDelfi { // fremde Quellen gehen einen eigenen Weg (zuordnung.go)
-				return
-			}
-			tan, van := wann(an, m.an)
-			tab, vab := wann(ab, m.ab)
-			schreibe("echtzeit_aenderung", []any{m.quelle, unix(m.t), unix(m.t), tag, p.Fahrten[x.fahrt(m.f)].ID, "", uint32(m.k + 1), "", tan, van, tab, vab, m.st, uint8(0)})
-		case "status":
-			schreibe("echtzeit_fahrt_aenderung", []any{m.quelle, unix(m.t), tag, p.Fahrten[x.fahrt(m.f)].ID, m.st})
-		case "zusatz":
-			schreibe("echtzeit_fahrt_aenderung", []any{m.quelle, unix(m.t), tag, x.nummer, m.st})
-		case "zusatzhalt":
-			v := m.an
-			tab, vab := wann(ab+v, 60)
-			schreibe("echtzeit_aenderung", []any{m.quelle, unix(m.t), unix(m.t), tag, x.nummer, "", uint32(m.k), p.Halte[x.h0+m.k].ID, (*time.Time)(nil), (*int32)(nil), tab, vab, uint8(0), uint8(1)})
-		case "plan":
-			tan, _ := wann(an, 0)
-			tab, _ := wann(ab, 0)
-			schreibe("iris_plan", []any{tag, uint32(m.k), id, unix(m.t), "RE", x.nummer, "", "", "", "", tan, tab, "", "", "", ""})
-		case "iris":
-			art, soll, v, status := "ar", an, m.an, ""
-			if m.seite == 1 {
-				art, soll, v = "dp", ab, m.ab
-			}
-			ist, _ := wann(soll, v)
-			if m.aus {
-				status = "c"
-			} else if ist == nil {
-				status = "p"
-			}
-			schreibe("iris_aenderung", []any{tag, uint32(m.k), id, unix(m.t), art, ist, "", status, (*time.Time)(nil), "", ""})
+func (z *zufallsTag) schreibe(tab string, zeile ...any) { z.offen[tab] = append(z.offen[tab], zeile) }
+
+// trageEin schreibt alles, was seit dem letzten Mal gesendet ist, in die Tabellen.
+func (z *zufallsTag) trageEin() {
+	for tab, zeilen := range z.offen {
+		if err := z.ch.Schreibe(context.Background(), tab, zeilen); err != nil {
+			z.t.Fatal(err)
 		}
 	}
-	plan := Echtzeitplan{Quellen: []Echtzeitquelle{{Name: zfDelfi, Direkt: true}, {Name: zfIRIS, IRIS: true, Klassen: []string{"zug"}}}}
-	lade := func(z *Zeitleiste) {
-		if err := (CHQuelle{CH: ch}).LadeEchtzeit(ctx, p, z, plan); err != nil {
+	clear(z.offen)
+}
+
+// sende übersetzt eine Meldung in die Zeilen, die der Verarbeiter aus ihr macht. m.an verschiebt bei „plan“ das Soll.
+func (z *zufallsTag) sende(x *zufallsFall, m zufallsMeldung) {
+	p, tag, basis := z.p, testTag.Zeit(), testTag.Basis(z.p.Zone)
+	a, _ := p.Positionen(x.f)
+	an, ab := p.An[a+m.k], p.Ab[a+m.k]
+	t := time.Unix(int64(m.t), 0).UTC()
+	wann := func(soll, v int32) (*time.Time, *int32) {
+		if v == ohneZeit {
+			return nil, nil
+		}
+		t := time.Unix(basis+int64(soll)+int64(v), 0).UTC()
+		return &t, &v
+	}
+	id := fmt.Sprintf("%s-%d", x.nummer, m.k)
+	switch m.art {
+	case "halt":
+		if m.quelle != zfDelfi { // fremde Quellen gehen einen eigenen Weg (zuordnung.go)
+			return
+		}
+		tan, van := wann(an, m.an)
+		tab, vab := wann(ab, m.ab)
+		z.schreibe("echtzeit_aenderung", m.quelle, t, t, tag, z.altID(x.fahrt(m.f)), "", uint32(m.k+1), "", tan, van, tab, vab, m.st, uint8(0))
+	case "status":
+		z.schreibe("echtzeit_fahrt_aenderung", m.quelle, t, tag, z.altID(x.fahrt(m.f)), m.st)
+	case "zusatz":
+		z.schreibe("echtzeit_fahrt_aenderung", m.quelle, t, tag, x.nummer, m.st)
+	case "zusatzhalt":
+		tab, vab := wann(ab+m.an, 60)
+		z.schreibe("echtzeit_aenderung", m.quelle, t, t, tag, x.nummer, "", uint32(m.k), p.Halte[x.h0+m.k].ID, (*time.Time)(nil), (*int32)(nil), tab, vab, uint8(0), uint8(1))
+	case "plan":
+		tan, _ := wann(an, m.an)
+		tab, _ := wann(ab, m.an)
+		z.schreibe("iris_plan", tag, uint32(m.k), id, t, "RE", x.nummer, "", "", "", "", tan, tab, "", "", "", "")
+	case "iris":
+		art, soll, v, status := "ar", an, m.an, ""
+		if m.seite == 1 {
+			art, soll, v = "dp", ab, m.ab
+		}
+		ist, _ := wann(soll, v)
+		if m.aus {
+			status = "c"
+		} else if ist == nil {
+			status = "p"
+		}
+		z.schreibe("iris_aenderung", tag, uint32(m.k), id, t, art, ist, "", status, (*time.Time)(nil), "", "")
+	}
+}
+
+// zufallsSendung ist eine Meldung und wann sie in der Datenbank steht.
+type zufallsSendung struct {
+	x  *zufallsFall
+	m  zufallsMeldung
+	um uint32
+}
+
+// Dasselbe über ClickHouse, nur mit einem echten Server (FS_TEST_CLICKHOUSE): Ein Tag mit vielen zufälligen Fahrten, den
+// LadeEchtzeit in Schritten nachlädt, gleicht dem, der am Stück lädt, solange die Meldungen nach der Zeit kommen.
+func TestEigenschaftenLadenEcht(t *testing.T) {
+	r := rand.New(rand.NewPCG(max(*eigenschaftenSaat, 1), 3))
+	z := neuerZufallstag(t, "fahrtenschreiber_test_eigenschaften", 600, r)
+	lade := func(zl *Zeitleiste) {
+		if err := (CHQuelle{CH: z.ch}).LadeEchtzeit(context.Background(), z.p, zl, zufallsPlan); err != nil {
 			t.Fatal(err)
 		}
 	}
-	type sendung struct {
-		x *zufallsFall
-		m zufallsMeldung
-	}
-	var alle []sendung
-	for _, x := range faelle {
+	var alle []zufallsSendung
+	fremd := 0 // Meldungen der zusätzlichen Fahrten, die der Fahrplan nicht kennt
+	for _, x := range z.faelle {
 		for _, m := range x.meldungen {
-			alle = append(alle, sendung{x, m})
+			if m.art == "plan" {
+				m.an = 0
+			}
+			if m.art == "zusatzhalt" {
+				fremd++
+			}
+			alle = append(alle, zufallsSendung{x, m, m.t})
 		}
 	}
-	slices.SortStableFunc(alle, func(a, b sendung) int { return cmp.Compare(a.m.t, b.m.t) })
-	schritte := NeueZeitleiste(testTag)
-	schritte.setzeDoppelte(doppelt)
+	slices.SortStableFunc(alle, func(a, b zufallsSendung) int { return cmp.Compare(a.um, b.um) })
+	schritte, ganz := NeueZeitleiste(testTag), NeueZeitleiste(testTag)
+	schritte.setzeDoppelte(z.doppelt)
+	ganz.setzeDoppelte(z.doppelt)
 	for i, s := range alle {
-		sende(s.x, s.m)
-		if i+1 == len(alle) || alle[i+1].m.t != s.m.t && r.IntN(2) == 0 {
-			for tab, z := range offen {
-				if err := ch.Schreibe(ctx, tab, z); err != nil {
-					t.Fatal(err)
-				}
-			}
-			clear(offen)
+		z.sende(s.x, s.m)
+		if i+1 == len(alle) || alle[i+1].um != s.um && r.IntN(2) == 0 {
+			z.trageEin()
 			lade(schritte)
 		}
 	}
-	ganz := NeueZeitleiste(testTag)
-	ganz.setzeDoppelte(doppelt)
 	lade(ganz)
-	ersatz, fremd := 0, 0 // fremd: Meldungen der zusätzlichen Fahrten, die der Fahrplan nicht kennt
-	for _, s := range alle {
-		if s.m.art == "zusatzhalt" {
-			fremd++
-		}
-	}
+	ersatz := 0
 	for _, ms := range ganz.jeFahrt {
 		if slices.ContainsFunc(ms, func(x aenderung) bool { return x.zurFahrt() && x.an == ersatzFaehrt }) {
 			ersatz++
@@ -564,10 +636,147 @@ func TestEigenschaftenLadenEcht(t *testing.T) {
 		t.Fatalf("Der Tag prüft zu wenig: IRIS %+v, %d Fahrten mit Ersatz, %d Meldungen ohne Fahrt", i, ersatz, ganz.unpassend)
 	}
 	fehler := 0
-	for _, x := range faelle {
+	for _, x := range z.faelle {
 		if a, b := x.sicht(ganz), x.sicht(schritte); a != b && fehler < 3 {
 			fehler++
 			t.Errorf("Zug %s\nam Stück:\n%s\nin Schritten:\n%s\n%v", x.nummer, a, b, x.meldungen)
 		}
+	}
+}
+
+// zufallsQuelle ist CHQuelle mit einem Fahrplan aus dem Speicher.
+type zufallsQuelle struct {
+	CHQuelle
+	p *Fahrplan
+}
+
+func (q zufallsQuelle) NeuesteVersion(context.Context, string) (string, error) {
+	return q.p.Version, nil
+}
+func (q zufallsQuelle) LadeFahrplan(context.Context, string, string, *time.Location) (*Fahrplan, error) {
+	return q.p, nil
+}
+
+// Der Betrieb eines Tages über ClickHouse: Auskunft und Faktenschreiber laufen alle zehn Minuten, während Meldungen mit
+// Verspätung und in falscher Reihenfolge eingetragen werden, IRIS Sollzeiten berichtigt und die Hälfte der Fahrten in der Echtzeit
+// noch die Kennung des vorigen Fahrplans trägt. Die Fakten gleichen denen, die ein Neuaufbau am Ende am Stück schreibt (dritte
+// Prüfung vom 25.12.2026, Befunde 30 und 31).
+func TestEigenschaftenBetriebEcht(t *testing.T) {
+	r := rand.New(rand.NewPCG(max(*eigenschaftenSaat, 1), 5))
+	z := neuerZufallstag(t, "fahrtenschreiber_test_betrieb", 300, r)
+	p, ctx := z.p, context.Background()
+	basis := testTag.Basis(p.Zone)
+	um := func(h, m int) time.Time { return time.Unix(basis+int64(uhr(h, m)), 0).UTC() }
+
+	// Fahrplanwechsel: Am Betriebstag galt „alt“, geladen ist „v“
+	z.altID = func(f int32) string {
+		if f/2%2 == 0 {
+			return "alt" + p.Fahrten[f].ID
+		}
+		return p.Fahrten[f].ID
+	}
+	z.schreibe("gtfs_version", "q", "url", "alt", um(-72, 0), "", uint64(1))
+	z.schreibe("gtfs_version", "q", "url", "v", um(30, 0), "", uint64(1))
+	for _, v := range []string{"alt", "v"} {
+		for _, l := range p.Linien {
+			z.schreibe("gtfs_linie", "q", v, l.ID, "", l.Name, "", l.Typ)
+		}
+	}
+	for f, x := range p.Fahrten {
+		inhalt := uint64(1000 + f)
+		z.schreibe("gtfs_fahrt", "q", "alt", z.altID(int32(f)), p.Linien[x.Linie].ID, "immer", "", x.Nummer, uint8(0), inhalt)
+		z.schreibe("gtfs_fahrt", "q", "v", x.ID, p.Linien[x.Linie].ID, "immer", "", x.Nummer, uint8(0), inhalt)
+	}
+
+	var alle []zufallsSendung
+	for _, x := range z.faelle {
+		for _, m := range x.meldungen {
+			spaet := uint32(0)
+			if r.IntN(3) == 0 { // ein nachgeholter Abruf steht erst später in der Datenbank, mit seiner Zeit
+				spaet = uint32(r.IntN(18)) * 300
+			}
+			if m.art == "plan" {
+				m.an = 0
+				if r.IntN(4) == 0 { // erst ein falsches Soll, später berichtigt
+					falsch := m
+					falsch.an = 1200 * (1 + r.Int32N(3))
+					alle = append(alle, zufallsSendung{x, falsch, m.t})
+					m.t += 1800
+				}
+			}
+			alle = append(alle, zufallsSendung{x, m, m.t + spaet})
+		}
+	}
+	slices.SortStableFunc(alle, func(a, b zufallsSendung) int { return cmp.Compare(a.um, b.um) })
+
+	auskunft := func(jetzt *time.Time) (*Auskunft, *Faktenschreiber, *faktenSpeicher) {
+		es := testEinstellungen()
+		es.FahrplanQuelle, es.VerspaetungPuffer = "q", einstellungen.Dauer(3*time.Hour)
+		a, err := NeueAuskunft(es, zufallsQuelle{CHQuelle{CH: z.ch}, p}, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.echtzeit = zufallsPlan
+		a.jetzt = func() time.Time { return *jetzt }
+		e := einstellungen.Vorgaben().Editor
+		e.AbTag, e.BisTag = testTag.String(), testTag.String()
+		ziel := &faktenSpeicher{stand: map[Datum][2]int64{}}
+		return a, NeuerFaktenschreiber(a, ziel, e, nil, nil), ziel
+	}
+	runde := func(a *Auskunft, fs *Faktenschreiber) {
+		if err := a.Aktualisiere(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := fs.Runde(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jetzt := um(6, 50)
+	a, fs, betrieb := auskunft(&jetzt)
+	rest := alle
+	for ; betrieb.stand[testTag][1] != 1 && jetzt.Before(um(40, 0)); jetzt = jetzt.Add(10 * time.Minute) {
+		n := 0
+		for n < len(rest) && int64(rest[n].um) <= jetzt.Unix() {
+			z.sende(rest[n].x, rest[n].m)
+			n++
+		}
+		rest = rest[n:]
+		z.trageEin()
+		runde(a, fs)
+	}
+	b, fs2, neuaufbau := auskunft(&jetzt)
+	runde(b, fs2)
+	if len(rest) > 0 || neuaufbau.stand[testTag][1] != 1 || len(neuaufbau.zeilen) < 1000 {
+		t.Fatalf("Der Tag schließt nicht: %d Meldungen übrig, Stand %v, %d Zeilen", len(rest), neuaufbau.stand, len(neuaufbau.zeilen))
+	}
+	sp := datenbank.Spalten["ankunft"]
+	text := func(f *faktenSpeicher) map[string]string {
+		m := map[string]string{}
+		for _, x := range f.zeilen {
+			w := map[string]any{}
+			for i, n := range sp {
+				if v, ok := x[i].(*int32); ok && v != nil {
+					w[n] = *v
+				} else if v, ok := x[i].(*time.Time); ok && v != nil {
+					w[n] = v.Unix()
+				} else {
+					w[n] = x[i]
+				}
+			}
+			m[fmt.Sprint(w["fahrt"], " ", w["pos"])] += fmt.Sprint(w["status"], " ", w["ist_an"], " ", w["verspaetung_s"], " Vorlauf ", w["vorlauf_s"], " ", w["echtzeit"], " ", w["echtzeit_quelle"], ";")
+		}
+		return m
+	}
+	x, y := text(betrieb), text(neuaufbau)
+	fehler := 0
+	for k, v := range y {
+		if x[k] != v {
+			if fehler++; fehler < 6 {
+				t.Errorf("%s: Betrieb %q, Neuaufbau %q", k, x[k], v)
+			}
+		}
+	}
+	if fehler > 0 || len(x) != len(y) {
+		t.Fatalf("%d von %d Halten anders, Betrieb %d", fehler, len(y), len(x))
 	}
 }
