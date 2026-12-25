@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.27 (25.12.2026)
+
 - Ein Absturz beim Rechnen einer Reise beendet nur noch diese Rechnung, nicht mehr die ganze Auskunft. Der Stapel steht im Log.
 - Suche nach Halten und Linien: höchstens 16 Wörter. Eine Eingabe aus hundert einzelnen Buchstaben kostete bis zu einer Sekunde
   Rechenzeit. Der längste Haltename in Deutschland hat zwölf Wörter.
