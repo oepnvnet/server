@@ -35,9 +35,12 @@ func main() {
 	os.Exit(lauf(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 }
 
+// frist: Eine Frage wartet bis zu einer halben Minute auf einen Platz, und einen alten Tag zu laden dauert bis zu fünf Minuten.
+const frist = 6 * time.Minute
+
 // neuerClient folgt Weiterleitungen, aber nie von https auf http: Dort könnte jeder unterwegs die Antwort ändern.
 func neuerClient() *http.Client {
-	return &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(r *http.Request, davor []*http.Request) error {
+	return &http.Client{Timeout: frist, CheckRedirect: func(r *http.Request, davor []*http.Request) error {
 		if len(davor) >= 10 {
 			return errors.New("zu viele Weiterleitungen")
 		}
@@ -308,7 +311,7 @@ func (d dienst) frage(ctx context.Context, e *vertrag.Endpunkt, werte url.Values
 // mcp stellt dieselben Fragen als Werkzeuge für ein KI-Programm bereit, das oepnv startet und über Ein- und Ausgabe mit ihm
 // spricht.
 func (d dienst) mcp(ctx context.Context, ein io.Reader, aus io.Writer) error {
-	s := &mcp.Server{Geduld: 100 * time.Second, Frage: func(ctx context.Context, e *vertrag.Endpunkt, q url.Values) mcp.Ergebnis {
+	s := &mcp.Server{Geduld: 45 * time.Second, Frage: func(ctx context.Context, e *vertrag.Endpunkt, q url.Values) mcp.Ergebnis {
 		x, err := d.einmal(ctx, e, q)
 		if err != nil {
 			roh, _ := json.Marshal(vertrag.Fehler{Fehler: err.Error(), Art: "intern"})

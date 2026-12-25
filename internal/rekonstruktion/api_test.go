@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Die API nennt je Abfahrt eine Kennung, unter der /fahrt dieselbe Fahrt mit allen Halten liefert.
@@ -175,7 +178,7 @@ func TestAPIReise(t *testing.T) {
 	a := testAuskunft(t)
 	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+86400, 0) }
 	darf := 0
-	g := APIReisegrenzen{Hoechstens: 1, Warten: 10 * time.Second, Darf: func() error { darf++; return nil }, Wartet: func() {}}
+	g := APIReisegrenzen{Hoechstens: 1, Warten: 10 * time.Second, Darf: func() error { darf++; return nil }, Wartet: func() {}, Frist: time.Minute, Fertig: func(time.Duration) {}}
 	r, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 9, "alle", g)
 	if err != nil || !r.Fertig || r.Von != "Anfang" || r.Nach != "Christusplatz" || len(r.Tage) == 0 {
 		t.Fatalf("%+v %v", r, err)
@@ -190,5 +193,130 @@ func TestAPIReise(t *testing.T) {
 	g.Darf = func() error { return errors.New("genug") }
 	if _, err := a.APIReise(context.Background(), "Anfang", "Dorf", 7, 9, "alle", g); err == nil || err.Error() != "genug" {
 		t.Errorf("ohne Erlaubnis gerechnet: %v", err)
+	}
+}
+
+// fristAuskunft rechnet Reisen, die nie fertig werden, bis die Quelle frei ist. Ein Besucher der Seite gilt 60 ms nach seiner letzten
+// Anfrage als gegangen.
+func fristAuskunft(t *testing.T) (*Auskunft, *langsameQuelle) {
+	a, q, _ := langsameAuskunft(t, time.Minute)
+	a.geo = NeueGeo("http://127.0.0.1:1", "", "test", time.Second)
+	a.jetzt = func() time.Time { return testTag.Zeit().Add(5 * 24 * time.Hour) }
+	a.e.ReiseZeitenVerlassen, a.e.ReiseZeitenAuftraege = einstellungen.Dauer(60*time.Millisecond), 1000
+	go func() {
+		for range q.begonnen {
+		}
+	}()
+	return a, q
+}
+
+// Eine Reise der API endet nach ihrer Frist, und die nächste Frage rechnet weiter.
+func TestAPIReiseFrist(t *testing.T) {
+	a, q := fristAuskunft(t)
+	darf, fertig := 0, make(chan time.Duration, 10)
+	g := APIReisegrenzen{Hoechstens: 1, Warten: 10 * time.Second, Frist: 60 * time.Millisecond, Darf: func() error { darf++; return nil },
+		Wartet: func() {}, Fertig: func(d time.Duration) { fertig <- d }}
+	for i := range 2 {
+		if _, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 8, "alle", g); !errors.Is(err, ErrReiseFrist) {
+			t.Fatalf("nach der Frist: %v", err)
+		}
+		if d := <-fertig; d < g.Frist || darf != i+1 {
+			t.Errorf("Rechnung %d: %v, %d-mal gefragt", i+1, d, darf)
+		}
+	}
+	close(q.frei)
+	g.Frist = time.Minute
+	if r, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 8, "alle", g); err != nil || !r.Fertig {
+		t.Errorf("danach: %+v %v", r, err)
+	}
+}
+
+// Solange ein Besucher der Seite auf eine Reise der API wartet, gilt deren Frist nicht. Geht er, gilt sie wieder: Sie endet, wenn
+// sie um ist, oder gleich, wenn sie es schon ist. Zwischen zwei Abschnitten der Seite ist er nicht weg.
+func TestSeiteBeiReiseDerAPI(t *testing.T) {
+	const frist, ms = 300 * time.Millisecond, time.Millisecond
+	for name, f := range map[string]struct {
+		seite [][2]time.Duration // von, bis: So lange wartet der Besucher der Seite
+		ende  time.Duration
+	}{
+		"ohne":                    {nil, frist},
+		"geht vor der Frist":      {[][2]time.Duration{{50 * ms, 100 * ms}}, frist},
+		"geht nach der Frist":     {[][2]time.Duration{{50 * ms, 500 * ms}}, 560 * ms},
+		"kommt gleich wieder":     {[][2]time.Duration{{50 * ms, 400 * ms}, {420 * ms, 700 * ms}}, 760 * ms},
+		"kommt vor der Frist weg": {[][2]time.Duration{{50 * ms, 100 * ms}, {200 * ms, 600 * ms}}, 660 * ms},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, _ := fristAuskunft(t)
+			api := &apiReise{hoechstens: 1, darf: func() error { return nil }, frist: frist, fertig: func(time.Duration) {}}
+			beginn := time.Now()
+			x, geh, err := a.reiseAuftragMit("halt:A", "halt:C", 7, 8, "alle", true, "", api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer geh() // das Programm fragt die ganze Zeit weiter
+			var seite sync.WaitGroup
+			defer seite.Wait()
+			seite.Go(func() {
+				for _, s := range f.seite {
+					time.Sleep(time.Until(beginn.Add(s[0])))
+					y, geh, err := a.reiseAuftragFuer("halt:A", "halt:C", 7, 8, "alle", false, "")
+					if err != nil || y != x || !x.nachrang.gehoben.Load() {
+						t.Errorf("die Seite soll dieselbe Rechnung mit Vorrang bekommen: %v", err)
+					}
+					time.Sleep(time.Until(beginn.Add(s[1])))
+					geh()
+				}
+			})
+			ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+			defer stop()
+			_, err = x.warte(ctx)
+			if d := time.Since(beginn); !errors.Is(err, ErrReiseFrist) || d < f.ende-10*ms || d > f.ende+150*ms {
+				t.Errorf("endete nach %v mit %v, erwartet %v", d, err, f.ende)
+			}
+			if x.nachrang.gehoben.Load() {
+				t.Error("sie hat noch den Vorrang der Seite")
+			}
+		})
+	}
+}
+
+// Kommt ein Besucher der Seite genau dann dazu, wenn die Frist endet, bekommt er entweder diese Rechnung, und sie läuft weiter, oder
+// eine neue, aber nie eine, die gerade abbricht.
+func TestSeiteKommtBeimEndeDerFrist(t *testing.T) {
+	a, _ := fristAuskunft(t)
+	api := &apiReise{hoechstens: 1000, darf: func() error { return nil }, frist: 2 * time.Millisecond, fertig: func(time.Duration) {}}
+	dieselbe, n := 0, 0
+	for _, art := range []string{"alle", "werktag", "samstag", "sonntag"} {
+		for von := range 14 {
+			for bis := von + 1; bis < von+9; bis++ {
+				x, gehAPI, err := a.reiseAuftragMit("halt:A", "halt:C", von, bis, art, true, "", api)
+				if err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(api.frist + time.Duration(n%40-20)*10*time.Microsecond)
+				y, gehSeite, err := a.reiseAuftragFuer("halt:A", "halt:C", von, bis, art, false, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n++; y == x {
+					dieselbe++
+				}
+				time.Sleep(2 * time.Millisecond)
+				y.mu.Lock()
+				if y.abgebrochen || errors.Is(y.err, ErrReiseFrist) || errors.Is(y.err, context.Canceled) {
+					t.Errorf("die Seite wartet auf eine Rechnung, die abbricht (dieselbe: %v): %v", y == x, y.err)
+				}
+				y.mu.Unlock()
+				gehSeite()
+				gehAPI()
+				x.abbruch()
+				y.abbruch()
+			}
+		}
+	}
+	t.Logf("%d Versuche, davon %d-mal dieselbe Rechnung", n, dieselbe)
+	if dieselbe == 0 || dieselbe == n {
+		t.Skip("traf den Augenblick nicht: immer davor oder immer danach")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -203,6 +204,10 @@ func serverInfo() objekt {
 	return objekt{"name": "oepnv", "title": "oepnv.net", "version": version.Version, "websiteUrl": vertrag.Seite}
 }
 
+// zugabe: So viel länger als Geduld darf ein Werkzeug insgesamt dauern. Viele Programme brechen einen Aufruf nach 60 Sekunden ab,
+// und dann liest niemand, was hilft.
+const zugabe = 10 * time.Second
+
 // jeSeite: So viele Einträge bekommt ein KI-Programm ohne eigene Angabe, weniger als über die API.
 const jeSeite = "10"
 
@@ -254,22 +259,33 @@ func (s *Server) rufe(ctx context.Context, a angaben) (text string, istFehler bo
 		q.Set("anzahl", jeSeite)
 	}
 	ende := time.Now().Add(s.Geduld)
+	ctx, stopp := context.WithTimeout(ctx, s.Geduld+zugabe)
+	defer stopp()
+	unterwegs := ""
 	for {
 		x := s.Frage(ctx, e, q)
-		switch {
-		case x.Status == 200:
+		if x.Status == 200 {
 			return knapp(x.Roh), false, nil
-		case x.Status == 202 && time.Now().Before(ende):
-			select {
-			case <-time.After(time.Duration(max(1, x.Warten)) * time.Second):
-				continue
-			case <-ctx.Done():
-				return "Abgebrochen.", true, nil
-			}
-		case x.Status == 202:
+		}
+		if x.Status == 202 {
 			var r vertrag.Reise
 			json.Unmarshal(x.Roh, &r)
-			return fmt.Sprintf("Die Reise ist zu %.0f %% nachgefahren. Ruf dasselbe Werkzeug mit denselben Angaben gleich noch einmal auf, dann geht es weiter.", 100*r.Anteil), false, nil
+			unterwegs = fmt.Sprintf("Die Reise ist zu %.0f %% nachgefahren. Ruf dasselbe Werkzeug mit denselben Angaben gleich noch einmal auf, dann geht es weiter.", 100*r.Anteil)
+			if time.Now().Before(ende) {
+				select {
+				case <-time.After(time.Duration(max(1, x.Warten)) * time.Second):
+					continue
+				case <-ctx.Done():
+				}
+			}
+		}
+		switch {
+		case unterwegs != "" && (x.Status == 202 && ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded)):
+			return unterwegs, false, nil
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			return "Die Antwort braucht gerade länger. Ruf dasselbe Werkzeug mit denselben Angaben gleich noch einmal auf; was schon geladen ist, bleibt.", true, nil
+		case ctx.Err() != nil:
+			return "Abgebrochen.", true, nil
 		}
 		var fe vertrag.Fehler
 		if json.Unmarshal(x.Roh, &fe) != nil || fe.Fehler == "" {

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http/httptest"
 	"strings"
@@ -82,16 +83,16 @@ func TestZaehlerBleibtKlein(t *testing.T) {
 }
 
 func TestPlaetze(t *testing.T) {
-	p := make(plaetze, 1)
-	frei, ok := p.belege(context.Background(), 0)
+	p := neuePlaetze(1)
+	x, ok := p.belege(context.Background(), 0)
 	if !ok {
 		t.Fatal("der erste Platz ist frei")
 	}
 	if _, ok := p.belege(context.Background(), 5*time.Millisecond); ok {
 		t.Error("zwei auf einem Platz")
 	}
-	frei()
-	if _, ok := p.belege(context.Background(), 0); !ok {
+	x.gibFrei(func() {})
+	if _, ok := p.belege(context.Background(), time.Second); !ok {
 		t.Error("der Platz blieb belegt")
 	}
 }
@@ -99,55 +100,89 @@ func TestPlaetze(t *testing.T) {
 // Fragt einer ohne Pause teuer, kommt ein anderer, der auf Retry-After hört, trotzdem dran, und niemand verliert Marken für
 // Fragen, zu denen kein Platz frei war.
 func TestTeureFragenGerecht(t *testing.T) {
+	for _, rechnet := range []time.Duration{5 * time.Second, 20 * time.Second} { // 20 s darf eine Abfrage höchstens rechnen
+		synctest.Test(t, func(t *testing.T) {
+			e := testGrenzen()
+			e.TeuerJeMinute, e.Warten = 1000, einstellungen.Vorgaben().API.Warten
+			a := Neu(e, "", &testFahrplan{}, &testZahlen{}, slog.New(slog.DiscardHandler))
+			ctx, ende := context.WithTimeout(context.Background(), 30*time.Minute)
+			defer ende()
+			var beantwortet, abgewiesen [2]int
+			var wg sync.WaitGroup
+			frage := func(b besucher, pause func(*vertrag.Fehler) time.Duration) {
+				for ctx.Err() == nil {
+					frei, err := a.teuer(ctx, b)
+					var f *vertrag.Fehler
+					if errors.As(err, &f) {
+						abgewiesen[b]++
+						time.Sleep(pause(f))
+						continue
+					}
+					time.Sleep(rechnet)
+					frei()
+					beantwortet[b]++
+				}
+			}
+			wg.Go(func() { frage(0, func(*vertrag.Fehler) time.Duration { return time.Millisecond }) })
+			wg.Go(func() {
+				time.Sleep(100 * time.Millisecond) // er kommt sonst genau dann wieder, wenn der Platz frei wird, statt kurz danach
+				frage(1, func(f *vertrag.Fehler) time.Duration { return time.Duration(f.Warten) * time.Second })
+			})
+			wg.Wait()
+			if beantwortet[1] < beantwortet[0]/2 || beantwortet[1] < 10 || rechnet == 5*time.Second && abgewiesen[1] > 1 { // die letzte endet mit dem Test
+				t.Errorf("Abfragen von %v: %d Antworten ohne Pause, %d mit, davon %d-mal abgewiesen", rechnet, beantwortet[0], beantwortet[1], abgewiesen[1])
+			}
+			time.Sleep(time.Minute)
+			a.eigene.mu.Lock()
+			defer a.eigene.mu.Unlock()
+			if len(a.eigene.m) != 0 || len(a.teure.da) != 0 {
+				t.Errorf("%d Besucher und %d Plätze bleiben belegt", len(a.eigene.m), len(a.teure.da))
+			}
+		})
+	}
+}
+
+// Ein Platz ruht so lange, wie er gerechnet hat. Wer allein eine Frage nach der anderen stellt, wartet die Ruhe ab und bekommt nie
+// 429, auch nach einer Frage, die länger rechnet als jede Abfrage darf.
+func TestPlatzRuht(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := testGrenzen()
-		e.TeuerJeMinute, e.Warten = 1000, einstellungen.Dauer(3*time.Second)
+		e.TeuerJeMinute, e.Warten = 1000, einstellungen.Vorgaben().API.Warten
 		a := Neu(e, "", &testFahrplan{}, &testZahlen{}, slog.New(slog.DiscardHandler))
-		ctx, ende := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer ende()
-		var beantwortet [2]int
-		var wg sync.WaitGroup
-		frage := func(b besucher, pause time.Duration) {
-			for ctx.Err() == nil {
-				frei, err := a.teuer(ctx, b)
-				if err != nil {
-					time.Sleep(pause)
-					continue
-				}
-				time.Sleep(5 * time.Second) // so lange rechnet die Datenbank
-				frei()
-				beantwortet[b]++
+		for _, rechnet := range []time.Duration{5 * time.Second, 20 * time.Second, 2 * time.Minute, time.Second} {
+			beginn := time.Now()
+			frei, err := a.teuer(context.Background(), 1)
+			if err != nil {
+				t.Fatalf("allein, nach %v: %v", rechnet, err)
 			}
-		}
-		wg.Go(func() { frage(0, time.Millisecond) })
-		wg.Go(func() { time.Sleep(time.Second); frage(1, 5*time.Second) })
-		wg.Wait()
-		if beantwortet[1] < beantwortet[0]/2 || beantwortet[1] < 10 {
-			t.Errorf("Antworten: %d ohne Pause, %d mit", beantwortet[0], beantwortet[1])
+			if w := time.Since(beginn); rechnet == 20*time.Second && w != 5*time.Second {
+				t.Errorf("nach 5 s Rechnung ruhte der Platz %v", w)
+			}
+			time.Sleep(rechnet)
+			frei()
 		}
 		time.Sleep(time.Minute)
-		a.eigene.mu.Lock()
-		defer a.eigene.mu.Unlock()
-		if len(a.eigene.m) != 0 || len(a.teure) != 0 {
-			t.Errorf("%d Besucher und %d Plätze bleiben belegt", len(a.eigene.m), len(a.teure))
-		}
 	})
 }
 
-// Ein Platz ruht so lange, wie er gerechnet hat, auch nach einer langen Abfrage.
-func TestPlatzRuht(t *testing.T) {
+// Retry-After nennt den Rest der Ruhe.
+func TestRetryAfterNenntRest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		p := make(plaetze, 1)
-		frei, _ := p.belege(context.Background(), 0)
-		r := ruhend(frei)
-		time.Sleep(15 * time.Second)
-		r()
-		if _, ok := p.belege(context.Background(), 14*time.Second); ok {
-			t.Error("nach 15 s Rechnung ruhte der Platz keine 14 s")
+		a := Neu(testGrenzen(), "", &testFahrplan{}, &testZahlen{}, slog.New(slog.DiscardHandler)) // wartet nicht
+		warten := func(b besucher) int {
+			var f *vertrag.Fehler
+			_, err := a.teuer(context.Background(), b)
+			errors.As(err, &f)
+			return f.Warten
 		}
-		if _, ok := p.belege(context.Background(), 2*time.Second); !ok {
-			t.Error("nach 15 s Ruhe ist der Platz nicht frei")
+		frei, _ := a.teuer(context.Background(), 1)
+		time.Sleep(12 * time.Second)
+		frei()
+		time.Sleep(3 * time.Second)
+		if eigen, fremd := warten(1), warten(2); eigen != 9 || fremd != 9 {
+			t.Errorf("nach 3 von 12 s Ruhe: %d s und %d s, erwartet 9", eigen, fremd)
 		}
+		time.Sleep(time.Minute)
 	})
 }
 
@@ -155,17 +190,17 @@ func TestPlatzRuht(t *testing.T) {
 func TestOhnePlatzKeineMarke(t *testing.T) {
 	e := testGrenzen() // 6 je Minute, davon 2 teuer, je ein Platz
 	a := Neu(e, "", &testFahrplan{}, &testZahlen{}, slog.New(slog.DiscardHandler))
-	a.teure <- struct{}{}
+	p, _ := a.teure.belege(context.Background(), 0)
 	for range 5 {
 		if _, err := a.teuer(context.Background(), 1); err == nil || !strings.Contains(err.Error(), "viele Programme") {
 			t.Fatalf("ohne freien Platz: %v", err)
 		}
 	}
-	<-a.teure
+	p.gibFrei(func() {})
 	if _, err := a.teuer(context.Background(), 1); err != nil {
 		t.Errorf("danach: %v", err)
 	}
-	a.alle <- struct{}{}
+	a.alle.belege(context.Background(), 0)
 	for range 10 {
 		if x := a.Frage(context.Background(), 2, vertrag.Finde("daten"), nil); !strings.Contains(string(x.Roh), "viele Programme") {
 			t.Fatalf("ohne freien Platz: %s", x.Roh)

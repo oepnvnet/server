@@ -91,6 +91,7 @@ type API struct {
 	ReisenGleichzeitig int    `toml:"reisen_gleichzeitig"` // so viele Reisen der API rechnen zugleich; die der Seite gehen vor
 	Warten             Dauer  `toml:"warten"`              // so lange wartet eine Frage auf einen Platz, dann 429
 	ReiseWarten        Dauer  `toml:"reise_warten"`        // so lange wartet /api/v1/reise auf das Ergebnis, dann 202
+	ReiseFrist         Dauer  `toml:"reise_frist"`         // so lange rechnet die API höchstens am Stück an einer Reise; fertige Tage bleiben
 	Besucher           int    `toml:"besucher"`            // so viele Besucher merkt sich die API (nur im Arbeitsspeicher, ohne Adresse)
 	MaxTage            int    `toml:"max_tage"`            // längster Zeitraum von /api/v1/puenktlichkeit
 	Kerne              int    `toml:"kerne"`               // so viele Kerne nutzt ClickHouse für eine Frage der API
