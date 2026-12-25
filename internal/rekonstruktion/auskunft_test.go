@@ -251,6 +251,11 @@ func TestReiseAbgeschlossenAusDemSpeicher(t *testing.T) {
 		t.Fatal("der Testtag ist offen (jetzt 8:15): die Reise muss neu gerechnet werden")
 	}
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 8, 0), 0).Add(5 * 24 * time.Hour) }
+	for range len(a.tage) { // die offenen Tage laden ein letztes Mal und schließen
+		if _, err := a.ladeFaellige(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	erste, _ = a.Reise(context.Background(), "halt:A", "halt:D", ab)
 	zweite, _ := a.Reise(context.Background(), "halt:A", "halt:D", ab.Add(20*time.Second))
 	if zweite != erste || a.reisen.Laenge() != 1 {

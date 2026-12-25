@@ -1475,7 +1475,8 @@ Zuordnen Echtzeit bekommt. Seit Version 0.18.2 lädt deshalb jeder offene Tag al
 Minuten) noch einmal am Stück und tritt an die Stelle des alten; ein solcher Fehler hält höchstens so lange. Endgültig
 schreibt der Faktenschreiber eine Fahrt erst, wenn der Tag nach ihrem Ende und `auskunft.verspaetung_puffer` am Stück
 geladen ist, sonst bleibt sie vorläufig. So gleichen die Fakten des Betriebs denen eines Neuaufbaus. Log „Echtzeit eines
-Tages am Stück neu geladen“. Ein voller Tag braucht auf dem Server 21 bis 40 s und so lange rund 200 MB mehr
+Tages am Stück neu geladen“. Was das Nachladen in der Zeit bringt, in der ein Tag am Stück lädt, holt er nach, bevor er den
+bisherigen ablöst oder schließt. Ein voller Tag braucht auf dem Server 21 bis 40 s und so lange rund 200 MB mehr
 Arbeitsspeicher; es lädt immer nur ein Tag, das Nachladen jede Minute läuft daneben weiter.
 
 **Jeder Tag für sich.** Seit Version 0.18.12 hält ein Tag, der sich nicht laden lässt, leer ist oder keinen Fahrplan hat, keinen
@@ -2068,8 +2069,10 @@ Faktenschreiber sie seit Version 0.14.16 vorläufig bereit, damit „heute“ nu
   Merge-Tabellen über beide Teile ohne eigene Daten. Zug, Linie, Laufweg und die Strecken der Zahlen brauchen ganze
   Fahrten und lesen weiter `ankunft`.
 - Nach jeder Runde verwirft die Auskunft gemerkte Antworten zu offenen Tagen.
-- Scheitert eine Runde an den vorläufigen Zeilen (Log „Vorläufige Fakten nicht geschrieben“), leert sie sie für den Tag
-  und schreibt die endgültigen; die nächste Runde baut sie wieder auf.
+- Die Zahlen eines Tages werden nie weniger, ohne dass Ersatz da ist: Lassen sich die vorläufigen Zeilen nicht ersetzen, bleiben
+  die alten, und die Fahrten werden erst mit der nächsten gelungenen Runde endgültig. Scheitern die endgültigen, stehen ihre
+  Fahrten wieder vorläufig da. Nach einem Fahrplanwechsel entsteht der ganze offene Tag erst vorläufig neben dem alten und tritt
+  dann an seine Stelle; die nächste Runde macht die vergangenen Fahrten endgültig.
 - Kosten in der vollsten Stunde (Dienstag 15.12.2026, 17:30 Uhr, 3,5 Mio. vorläufige Zeilen, 44 MiB, lokales ClickHouse 25.8 mit
   4 Kernen): je Runde rund 16 s Rechenzeit in ClickHouse, höchstens 0,33 GiB je Abfrage, und rund 20 s in der Auskunft.
 - Die Tabellen entstehen beim Start von selbst; ein Neuaufbau ist nicht nötig. Prüfen: `SELECT max(soll_an) FROM
@@ -2418,6 +2421,13 @@ schon das neue nimmt, vorher in `/opt/oepnv-zweit/repo` `sudo git fetch` und `su
 
 `zurueck.sh` wechselt genauso auf das vorige Image (`oepnv-zweit:vorher`) und dessen Dateien. Ein Stand, der beim Start das Schema
 umbaut, braucht für den Rückweg zusätzlich die Daten von vorher.
+
+Nach dem Weg zurück auf 0.15.1 und einem zweiten Ausrollen bleiben zwei Fehler an den Tagen, die 0.15.1 verarbeitet hat:
+
+- Fuhr eine ausgefallene Fahrt unter 0.15.1 wieder, gilt sie weiter als ausgefallen, weil 0.15.1 das nicht in
+  `echtzeit_fahrt_aenderung` schreibt. Das behebt erst ein Neuaufbau aus dem Rohspeicher.
+- Schrieb 0.15.1 einen Tag neu und blieb dabei seine Summe gleich, stimmen die Drittel der Strecken nicht. `fakten-neu` für den
+  Tag behebt es.
 
 ### Geschichte
 

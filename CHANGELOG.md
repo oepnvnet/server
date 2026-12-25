@@ -5,6 +5,23 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Lädt ein Tag am Stück neu, geht nichts mehr verloren, was in dieser Zeit gemeldet wird. Beim letzten Laden fehlte eine solche
+  Verspätung sonst für immer in den Fakten.
+- Nach einem Fahrplanwechsel bleiben die Zahlen eines offenen Tages stehen, bis die neuen fertig sind, auch wenn die Echtzeit
+  gerade nicht lädt. Dasselbe gilt, wenn das Schreiben der Fakten scheitert.
+- `/health` wartet nicht mehr auf langsame Abfragen und hält so keine anderen Anfragen auf.
+
+## 0.18.15 (25.12.2026)
+
+- Meldungen per Mail für den zweiten Stapel: Der neue Dienst `waechter` meldet Beginn und Ende jeder Störung je einmal, mit dem, was
+  los ist und was zu tun ist: stille Quellen, Rückstand, ausgefallene oder neu gestartete Dienste, ClickHouse, volle Platte,
+  oepnv.net, nächtliche Läufe. Beim Ausrollen und in einer Wartung (`meldungen.sh pause`) schweigt er. Einschalten mit
+  `deploy/zweit/meldungen.sh einrichten`.
+- Neu: Abschnitt `[waechter]`, `quellen.<name>.stille_melden` und Kennzahlen für stille Quellen und die nächtlichen Reisezeiten.
+  Das Verschicken einer Mail endet nach einer Minute, auch wenn der Mailserver schweigt.
+- Prometheus kommt nach einem Neustart der VM wieder von selbst. Das Neuladen in `deploy/monitoring/ausrollen.sh` lief über
+  `docker kill`; Docker hielt ihn danach für von Hand angehalten und startete ihn weder beim Booten noch nach einem Absturz.
+
 ## 0.18.14 (25.12.2026)
 
 ## 0.18.13 (25.12.2026)

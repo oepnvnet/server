@@ -359,7 +359,7 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 		if err := q.ladeNachfolger(ctx, p, z, quelle, plan.Regeln.Fassung); err != nil {
 			return err
 		}
-		ab := time.Unix(int64(z.Stand(quelle)), 0).UTC()
+		ab := time.Unix(int64(z.ladeAb(quelle)), 0).UTC()
 		rows, err := q.CH.Zeilen(ctx, abfrageLadeEchtzeit, `SELECT cityHash64(trip_id), stop_sequence, toUInt32(toUnixTimestamp(abgerufen)),
 			ifNull(toUnixTimestamp(an_zeit), toUInt32(0)), ifNull(toUnixTimestamp(ab_zeit), toUInt32(0)), halt_status, fahrt_status
 			FROM echtzeit_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? ORDER BY trip_id`,
@@ -423,7 +423,7 @@ var abfrageLadeFremd = datenbank.Benenne("lade_fremd")
 // Zeilen, dann je Stapel von zuordnung_stapel Fahrten deren Zeilen (ein ganzer Tag gtfs.de hat über
 // 40 Mio. Zeilen; jede Abfrage bleibt kurz, auch wenn die Zuordnung eines Stapels dauert).
 func (q CHQuelle) ladeFremd(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq Echtzeitquelle, r Zuordnungsregeln) error {
-	ab := time.Unix(int64(z.Stand(eq.Name)), 0).UTC()
+	ab := time.Unix(int64(z.ladeAb(eq.Name)), 0).UTC()
 	var fahrten []string
 	var hoechste uint32
 	rows, err := q.CH.Zeilen(ctx, abfrageLadeFremd, `SELECT trip_id, toUInt32(toUnixTimestamp(max(abgerufen))) FROM echtzeit_aenderung
