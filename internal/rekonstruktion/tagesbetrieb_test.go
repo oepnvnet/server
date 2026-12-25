@@ -709,6 +709,9 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 	}
 	q.plaene["neu"] = neu
 	wechsel := basis + int64(uhr(8, 0)) + r.Int64N(2*tage*86400)
+	if i := slices.IndexFunc(liste, func(x stoerung) bool { return x.was == "laden" }); i >= 0 && r.IntN(2) == 0 { // gern dann, wenn der neue Tag nicht lädt
+		wechsel = liste[i].von + 1
+	}
 	gestoert := func(was string, d Datum) bool {
 		return slices.ContainsFunc(liste, func(x stoerung) bool {
 			return (was == "" || x.was == was) && (x.tag == 0 || x.tag == d) && x.von <= b.jetzt.Unix() && b.jetzt.Unix() < x.bis
