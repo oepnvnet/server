@@ -116,6 +116,35 @@ func TestZuGrosseAntwort(t *testing.T) {
 	}
 }
 
+// Die Grenze der Quelle geht vor, nach oben wie nach unten, mit und ohne gemeldete Länge. Meldet der Anbieter eine zu große
+// Länge, liest der Abruf den Inhalt gar nicht erst.
+func TestGrenzeDerQuelle(t *testing.T) {
+	gemeldet := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !gemeldet {
+			w.(http.Flusher).Flush() // ohne Content-Length
+		}
+		w.Write([]byte(strings.Repeat("x", 20)))
+	}))
+	defer srv.Close()
+	for _, gemeldet = range []bool{true, false} {
+		if e, err := client(10).Hole(ctx, Anfrage{Strom: "s", URL: srv.URL, MaxGroesse: 20}); err != nil || len(e.Inhalt) != 20 {
+			t.Fatalf("genau an der Grenze der Quelle (Länge gemeldet: %v): %d Byte, %v", gemeldet, len(e.Inhalt), err)
+		}
+		_, err := client(1<<20).Hole(ctx, Anfrage{Strom: "s", URL: srv.URL, MaxGroesse: 19})
+		if f := alsFehler(t, err); f.Art != FehlerZuGross {
+			t.Fatalf("über der Grenze der Quelle (Länge gemeldet: %v): %+v", gemeldet, f)
+		}
+	}
+	// ein bekannter Strom, der knapp unter der Grenze lag, bekommt den Puffer gleich ganz
+	c := client(100)
+	for range 2 {
+		if e, err := c.Hole(ctx, Anfrage{Strom: "s", URL: srv.URL, MaxGroesse: 25}); err != nil || len(e.Inhalt) != 20 {
+			t.Fatalf("zweiter Abruf: %d Byte, %v", len(e.Inhalt), err)
+		}
+	}
+}
+
 func TestNetzfehler(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL

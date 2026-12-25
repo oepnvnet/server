@@ -41,6 +41,7 @@ func (p *BfSODL) Verarbeite(k Kontext, aus Ausgabe) error {
 		return fmt.Errorf("Ortsdosisleistung ist kein GeoJSON wie erwartet: %w", err)
 	}
 	abgerufen := sekunde(d.Zeit)
+	zeiten := p.fenster(abgerufen, time.Hour)
 	for _, f := range fc.Features {
 		e := f.Eig
 		if e.Kennung == "" || len(f.Geo.Koord) < 2 {
@@ -50,7 +51,7 @@ func (p *BfSODL) Verarbeite(k Kontext, aus Ausgabe) error {
 			map[string]string{"plz": e.PLZ, "status": e.Status}, abgerufen); err != nil {
 			return err
 		}
-		if e.Wert == nil || e.Von == nil || e.Bis == nil || p.frueh(*e.Von) {
+		if e.Wert == nil || e.Von == nil || e.Bis == nil || !zeiten.passt(*e.Von) {
 			continue
 		}
 		if e.Einheit != "µSv/h" || e.Bis.Sub(*e.Von) != time.Hour {
@@ -60,5 +61,5 @@ func (p *BfSODL) Verarbeite(k Kontext, aus Ausgabe) error {
 			return err
 		}
 	}
-	return nil
+	return zeiten.fehler("Ortsdosisleistung")
 }

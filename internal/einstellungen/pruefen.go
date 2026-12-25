@@ -828,6 +828,9 @@ func (e Einstellungen) Pruefe() error {
 				p.melde("%s.erstabruf und %s.folgeabruf brauchen einen Zeitraum nach ISO 8601, etwa \"P31D\" und \"P2D\".", pr, pr)
 			}
 		}
+		if q.MaxAntwortGroesse != 0 {
+			p.zahl(pr+".max_antwort_groesse", q.MaxAntwortGroesse, 1<<10, 3<<30)
+		}
 		p.zahl(pr+".budget_pro_tag", int64(q.BudgetProTag), 0, 100_000_000)
 		p.zahl(pr+".max_pro_minute", int64(q.MaxProMinute), 0, 1_000_000)
 		p.zahl(pr+".wiederholungen", int64(q.Wiederholungen), 0, 20)

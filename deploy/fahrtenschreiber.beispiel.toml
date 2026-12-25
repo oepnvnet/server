@@ -33,7 +33,7 @@ antwort_fenster_mib = 1024                  # größtes zstd-Fenster beim Lesen 
 
 [abruf]
 zeitlimit = "2m"                            # Höchstdauer eines Abrufs (1s bis 30m)
-max_antwort_groesse = 2147483648            # größte erlaubte Antwort in Byte (1 KiB bis 3 GiB)
+max_antwort_groesse = 67108864              # größte erlaubte Antwort in Byte (1 KiB bis 3 GiB) für Quellen ohne eigene Grenze
 nutzeragent = "fahrtenschreiber/0.1 (+https://github.com/oepnvnet/server)"
 
 [status]
@@ -642,6 +642,8 @@ prometheus_fehlt_nach = "10m"               # schweigt Prometheus so lange, ist 
 # antwort_abgleich (große Echtzeit-Antworten nachts als Unterschied zur vorigen, siehe rohspeicher.antwort_*; Vorgabe true
 # für delfi_original_rt, vbb_rt, vbn_rt; schließt inhalt_abgleich aus),
 # zugang ("" | db), intervall (1s bis 24h), budget_pro_tag (0 = ohne Grenze), max_pro_minute (0 = ohne Grenze),
+# max_antwort_groesse (Byte, 0 = abruf.max_antwort_groesse; Vorgabe für Fahrpläne 1 GiB oder 512 MiB, Echtzeit und RKI 256 MiB: der
+# Sammler hält eine Antwort ganz im Speicher, eine größere ist ein Fehler nur dieser Quelle),
 # wiederholungen (0 bis 20), wiederholungs_pause (Basis der Verdopplung), schutzschalter_nach (Fehlschläge in Folge),
 # schutzschalter_pause (Pause nach offenem Schutzschalter, zugleich größte Wiederholungspause),
 # kontingent_je_host (Vorgabe true: meldet ein Host eine Abrufgrenze (429), pausieren nur die Abrufe an diesen Host;

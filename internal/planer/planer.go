@@ -212,7 +212,7 @@ func (p *Planer) Takt(ctx context.Context, l Lauf, z *LaufZustand) {
 				}
 				p.pausiere(l, z, bis, "kontingent", f.Meldung, jetzt)
 				return
-			case abruf.FehlerNetz, abruf.FehlerServer, abruf.FehlerAbgelehnt:
+			case abruf.FehlerNetz, abruf.FehlerServer, abruf.FehlerAbgelehnt, abruf.FehlerZuGross:
 				if p.fehlschlag(l, z, f.Meldung, jetzt) {
 					return
 				}
@@ -234,6 +234,7 @@ func (p *Planer) Takt(ctx context.Context, l Lauf, z *LaufZustand) {
 
 // hole ruft a ab und wiederholt wiederholbare Fehler. frei=false: Budget erschöpft oder ctx beendet.
 func (p *Planer) hole(ctx context.Context, l Lauf, z *LaufZustand, a abruf.Anfrage) (abruf.Ergebnis, *abruf.Fehler, bool) {
+	a.MaxGroesse = l.E.MaxAntwortGroesse
 	for versuch := 0; ; versuch++ {
 		if !p.freigabe(ctx, l, z) {
 			return abruf.Ergebnis{}, nil, false

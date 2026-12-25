@@ -76,7 +76,7 @@ func (p *DWD) Verarbeite(k Kontext, aus Ausgabe) error {
 			if err != nil {
 				return fmt.Errorf("Datei %s im DWD-Zip lässt sich nicht öffnen: %w", f.Name, err)
 			}
-			b, err := io.ReadAll(r)
+			b, err := io.ReadAll(entpackt(r, 32<<20))
 			r.Close()
 			if err != nil {
 				return fmt.Errorf("Datei %s im DWD-Zip lässt sich nicht lesen: %w", f.Name, err)

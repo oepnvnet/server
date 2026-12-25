@@ -67,9 +67,10 @@ func tsv(inhalt []byte, f func(z map[string]string) error) error {
 }
 
 func (p *RKI) amelag(quelle string, inhalt []byte, abgerufen time.Time, aus Ausgabe) error {
+	zeiten := p.fenster(abgerufen, 24*time.Hour)
 	return tsv(inhalt, func(z map[string]string) error {
 		tag, err := time.Parse(time.DateOnly, z["datum"])
-		if err != nil || p.frueh(tag) {
+		if err != nil || !zeiten.passt(tag) {
 			return nil
 		}
 		land := umwelt.LandKuerzel[z["bundesland"]]
@@ -89,6 +90,7 @@ func (p *RKI) amelag(quelle string, inhalt []byte, abgerufen time.Time, aus Ausg
 }
 
 func (p *RKI) woche(quelle string, inhalt []byte, abgerufen time.Time, aus Ausgabe, wocheSp, landSp, alterSp string, groessen map[string]string) error {
+	zeiten := p.fenster(abgerufen, 7*24*time.Hour)
 	return tsv(inhalt, func(z map[string]string) error {
 		if z[alterSp] != "00+" {
 			return nil
@@ -97,7 +99,7 @@ func (p *RKI) woche(quelle string, inhalt []byte, abgerufen time.Time, aus Ausga
 		if err != nil {
 			return err
 		}
-		if p.frueh(montag.AddDate(0, 0, 7)) {
+		if !zeiten.passt(montag.AddDate(0, 0, 7)) {
 			return nil
 		}
 		n, err := strconv.Atoi(z[landSp])

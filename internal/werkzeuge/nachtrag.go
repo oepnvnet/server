@@ -196,6 +196,7 @@ func Nachtrag(ctx context.Context, aus io.Writer, e einstellungen.Einstellungen,
 // nachtragHole ruft a ab: wiederholbare Fehler bis quellen.<name>.wiederholungen mit wachsender Pause, eine
 // Abrufgrenze (429) nach der verlangten Wartezeit beliebig oft.
 func nachtragHole(ctx context.Context, h quellen.Holer, qe einstellungen.Quelle, o NachtragOptionen, a abruf.Anfrage) (abruf.Ergebnis, *abruf.Fehler) {
+	a.MaxGroesse = qe.MaxAntwortGroesse
 	versuch := 0
 	for {
 		erg, err := h.Hole(ctx, a)

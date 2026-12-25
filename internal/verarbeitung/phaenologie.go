@@ -46,6 +46,7 @@ func (p *Phaenologie) Verarbeite(k Kontext, aus Ausgabe) error {
 	pflanze := strings.TrimSuffix(strings.TrimPrefix(d.Strom[strings.LastIndex(d.Strom, "/")+1:], "PH_Sofortmelder_Wildwachsende_Pflanze_"), "_akt.txt")
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	zeiten := p.fenster(abgerufen, 24*time.Hour)
 	for _, z := range zeilen[1:] {
 		f := strings.Split(z, ";")
 		if len(f) < 6 {
@@ -59,7 +60,7 @@ func (p *Phaenologie) Verarbeite(k Kontext, aus Ausgabe) error {
 			continue
 		}
 		tag, err := time.Parse("20060102", f[5])
-		if err != nil || p.frueh(tag) {
+		if err != nil || !zeiten.passt(tag) {
 			continue
 		}
 		station := strings.TrimLeft(f[0], "0")
