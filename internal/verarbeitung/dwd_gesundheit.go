@@ -36,7 +36,8 @@ func (p *Pollen) Verarbeite(k Kontext, aus Ausgabe) error {
 	if err := json.Unmarshal(d.Inhalt, &v); err != nil {
 		return fmt.Errorf("Pollenflug-Gefahrenindex ist kein JSON wie erwartet: %w", err)
 	}
-	heute, err := ersterTag(v.Stand)
+	abgerufen := sekunde(d.Zeit)
+	heute, err := ausgabetag(v.Stand, abgerufen)
 	if err != nil {
 		return fmt.Errorf("Pollenflug-Gefahrenindex: %w", err)
 	}
@@ -44,7 +45,7 @@ func (p *Pollen) Verarbeite(k Kontext, aus Ausgabe) error {
 	if err != nil {
 		return err
 	}
-	abgerufen := sekunde(d.Zeit)
+	zeiten := p.fenster(abgerufen, vorhersageVoraus)
 	for _, g := range gebiete {
 		if err := aus.Fuege("umwelt_ort", k.Quelle, g.Kennung, g.Name, float32(g.Lat), float32(g.Lon), (*float32)(nil), "", map[string]string{}, abgerufen); err != nil {
 			return err
@@ -63,7 +64,7 @@ func (p *Pollen) Verarbeite(k Kontext, aus Ausgabe) error {
 					return fmt.Errorf("Pollenflug-Gefahrenindex, Gebiet %d, %s: %w", ort, art, err)
 				}
 				tag := heute.AddDate(0, 0, i)
-				if !ok || p.frueh(tag) {
+				if !ok || !zeiten.passt(tag) {
 					continue
 				}
 				if err := aus.Fuege("umwelt_punkt", k.Quelle, "pollen_"+kennzeichen(art), strconv.Itoa(ort), tag, uint32(86400), wert, abgerufen); err != nil {
@@ -78,14 +79,22 @@ func (p *Pollen) Verarbeite(k Kontext, aus Ausgabe) error {
 // vorhersageTage sind die Schlüssel des DWD für heute, morgen und übermorgen.
 var vorhersageTage = [3]string{"today", "tomorrow", "dayafter_to"}
 
-// ersterTag liest den Kalendertag am Anfang einer Zeitangabe des DWD („2026-12-24 11:00 Uhr“, „2026-12-24“).
-func ersterTag(s string) (time.Time, error) {
+// vorhersageVoraus: Eine Ausgabe gilt für ihren Tag und die zwei danach; am Abend des Abrufs kann der Tag in Deutschland schon
+// der nächste sein.
+const vorhersageVoraus = 3 * 24 * time.Hour
+
+// ausgabetag liest den Kalendertag am Anfang einer Zeitangabe des DWD („2026-12-24 11:00 Uhr“, „2026-12-24“). Er muss zum Abruf
+// passen: höchstens einen Tag danach, höchstens einen Monat davor (solange liegt bei einer Störung die alte Datei da).
+func ausgabetag(s string, abgerufen time.Time) (time.Time, error) {
 	if len(s) < len(time.DateOnly) {
 		return time.Time{}, fmt.Errorf("Zeitangabe %q beginnt nicht mit JJJJ-MM-TT", s)
 	}
 	t, err := time.Parse(time.DateOnly, s[:len(time.DateOnly)])
 	if err != nil {
 		return time.Time{}, fmt.Errorf("Zeitangabe %q beginnt nicht mit JJJJ-MM-TT", s)
+	}
+	if t.After(abgerufen.AddDate(0, 0, 1)) || t.Before(abgerufen.AddDate(0, 0, -31)) {
+		return time.Time{}, fmt.Errorf("Ausgabe vom %s passt nicht zum Abruf am %s", t.Format(time.DateOnly), abgerufen.Format(time.DateOnly))
 	}
 	return t, nil
 }
@@ -173,11 +182,12 @@ func (p *UVIndex) Verarbeite(k Kontext, aus Ausgabe) error {
 	if err := json.Unmarshal(d.Inhalt, &v); err != nil {
 		return fmt.Errorf("UV-Gefahrenindex ist kein JSON wie erwartet: %w", err)
 	}
-	heute, err := ersterTag(v.Tag)
+	abgerufen := sekunde(d.Zeit)
+	heute, err := ausgabetag(v.Tag, abgerufen)
 	if err != nil {
 		return fmt.Errorf("UV-Gefahrenindex: %w", err)
 	}
-	abgerufen := sekunde(d.Zeit)
+	zeiten := p.fenster(abgerufen, vorhersageVoraus)
 	for _, x := range v.Inhalt {
 		ort := x.Stadt
 		if s, ok := uvStationen[x.Stadt]; ok {
@@ -189,7 +199,7 @@ func (p *UVIndex) Verarbeite(k Kontext, aus Ausgabe) error {
 		}
 		for i, spalte := range vorhersageTage {
 			wert, tag := x.Werte[spalte], heute.AddDate(0, 0, i)
-			if wert == nil || *wert < 0 || p.frueh(tag) {
+			if wert == nil || *wert < 0 || !zeiten.passt(tag) {
 				continue
 			}
 			if err := aus.Fuege("umwelt_punkt", k.Quelle, "uv_index", ort, tag, uint32(86400), *wert, abgerufen); err != nil {

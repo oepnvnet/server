@@ -22,6 +22,8 @@ type Anfrage struct {
 	// Unbedingt fragt ohne If-None-Match und If-Modified-Since, etwa wenn eine Übersicht nach
 	// einem Neustart noch nicht im Speicher liegt.
 	Unbedingt bool
+	// MaxGroesse: größte erlaubte Antwort in Byte (quellen.<name>.max_antwort_groesse); 0: abruf.max_antwort_groesse
+	MaxGroesse int64
 }
 
 type Ergebnis struct {
@@ -171,22 +173,35 @@ func (c *Client) Hole(ctx context.Context, a Anfrage) (Ergebnis, error) {
 			Meldung: fmt.Sprintf("%s lehnt die Anfrage ab (%d). Adresse %s in den Einstellungen prüfen.", r, s, a.URL)}
 	}
 
+	grenze := c.maxGroesse
+	if a.MaxGroesse > 0 {
+		grenze = a.MaxGroesse
+	}
+	zuGross := func(wie string) error {
+		return &Fehler{Art: FehlerZuGross, Status: resp.StatusCode,
+			Meldung: fmt.Sprintf("Antwort von %s ist %s (Grenze %d Byte). max_antwort_groesse der Quelle (sonst abruf.max_antwort_groesse) erhöhen, falls die Quelle das braucht.", r, wie, grenze)}
+	}
+	if resp.ContentLength > grenze {
+		return Ergebnis{}, zuGross(fmt.Sprintf("%d Byte groß", resp.ContentLength))
+	}
 	// Puffer vorab passend anlegen: gemeldete Länge, sonst die Größe des letzten Abrufs plus Reserve.
-	// So muss er für große Antworten nicht mehrfach verdoppelt und umkopiert werden.
+	// So muss er für große Antworten nicht mehrfach verdoppelt und umkopiert werden. Ab der halben Grenze gleich die ganze:
+	// Beim Verdoppeln lägen kurz beide Puffer im Speicher, zusammen fast das Dreifache der Grenze.
 	vorbelegt := resp.ContentLength
 	if vorbelegt <= 0 {
-		vorbelegt = vorher.Groesse + vorher.Groesse/10
+		if vorbelegt = vorher.Groesse + vorher.Groesse/10; vorbelegt > grenze/2 {
+			vorbelegt = grenze + 1
+		}
 	}
-	vorbelegt = min(vorbelegt, c.maxGroesse+1)
+	vorbelegt = min(vorbelegt, grenze+1)
 	puffer := bytes.NewBuffer(make([]byte, 0, max(vorbelegt, 0)+bytes.MinRead))
-	_, err = puffer.ReadFrom(io.LimitReader(resp.Body, c.maxGroesse+1))
+	_, err = puffer.ReadFrom(io.LimitReader(resp.Body, grenze+1))
 	inhalt := puffer.Bytes()
 	if err != nil {
 		return Ergebnis{}, &Fehler{Art: FehlerNetz, Status: resp.StatusCode, Meldung: fmt.Sprintf("Antwort von %s brach beim Lesen ab: %v. Der Abruf wird wiederholt.", r, err)}
 	}
-	if int64(len(inhalt)) > c.maxGroesse {
-		return Ergebnis{}, &Fehler{Art: FehlerZuGross, Status: resp.StatusCode,
-			Meldung: fmt.Sprintf("Antwort von %s ist größer als abruf.max_antwort_groesse (%d Byte). Grenze erhöhen, falls die Quelle das braucht.", r, c.maxGroesse)}
+	if int64(len(inhalt)) > grenze {
+		return Ergebnis{}, zuGross("größer als erlaubt")
 	}
 	c.mu.Lock()
 	c.zustand[a.Strom] = StromZustand{

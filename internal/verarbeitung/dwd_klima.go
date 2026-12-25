@@ -54,7 +54,7 @@ func (p *DWDKlima) Verarbeite(k Kontext, aus Ausgabe) error {
 			if err != nil {
 				return err
 			}
-			err = p.produkt(k.Quelle, r, abgerufen, aus)
+			err = p.produkt(k.Quelle, entpackt(r, 64<<20), abgerufen, aus)
 			r.Close()
 			if err != nil {
 				return fmt.Errorf("%s: %w", f.Name, err)
@@ -68,6 +68,7 @@ func (p *DWDKlima) Verarbeite(k Kontext, aus Ausgabe) error {
 func (p *DWDKlima) produkt(quelle string, r io.Reader, abgerufen time.Time, aus Ausgabe) error {
 	s := bufio.NewScanner(r)
 	s.Buffer(make([]byte, 64<<10), 1<<20)
+	zeiten := p.fenster(abgerufen, time.Hour)
 	var spalten []string
 	for s.Scan() {
 		teile := strings.Split(s.Text(), ";")
@@ -92,7 +93,7 @@ func (p *DWDKlima) produkt(quelle string, r io.Reader, abgerufen time.Time, aus 
 		if err != nil {
 			return err
 		}
-		if p.frueh(zeit) {
+		if !zeiten.passt(zeit) {
 			continue
 		}
 		ort := fmt.Sprintf("%05d", nr)

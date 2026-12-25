@@ -63,9 +63,10 @@ func (p *OpenLigaDB) Verarbeite(k Kontext, aus Ausgabe) error {
 		return fmt.Errorf("Spiele von OpenLigaDB sind kein JSON wie erwartet: %w", err)
 	}
 	abgerufen := sekunde(d.Zeit)
+	zeiten := p.fenster(abgerufen, 2*365*24*time.Hour) // der Spielplan der nächsten Saison
 	for _, s := range spiele {
 		anstoss, err := time.Parse(time.RFC3339, s.AnstossUTC)
-		if err != nil || s.ID == 0 || p.frueh(anstoss) {
+		if err != nil || s.ID == 0 || !zeiten.passt(anstoss) {
 			continue
 		}
 		daten := map[string]string{"liga": s.Liga, "saison": strconv.Itoa(s.Saison), "spieltag": s.Gruppe.Name,

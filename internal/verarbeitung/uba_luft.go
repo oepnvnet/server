@@ -49,6 +49,7 @@ func (p *UBALuft) werte(quelle string, inhalt []byte, abgerufen time.Time, aus A
 	if err := json.Unmarshal(inhalt, &v); err != nil {
 		return fmt.Errorf("Messwerte des UBA sind kein JSON wie erwartet: %w", err)
 	}
+	zeiten := p.fenster(abgerufen, time.Hour)
 	for _, station := range slices.Sorted(maps.Keys(v.Daten)) {
 		for _, beginn := range slices.Sorted(maps.Keys(v.Daten[station])) {
 			// Schadstoff, Art des Mittels, Wert, Ende, Luftqualitätsindex
@@ -69,7 +70,7 @@ func (p *UBALuft) werte(quelle string, inhalt []byte, abgerufen time.Time, aus A
 				return fmt.Errorf("Zeit %q des UBA hat nicht die Form JJJJ-MM-TT hh:mm:ss", beginn)
 			}
 			groesse := ubaGroessen[stoff]
-			if wert == nil || groesse == "" || p.frueh(t) {
+			if wert == nil || groesse == "" || !zeiten.passt(t) {
 				continue
 			}
 			if err := aus.Fuege("umwelt_punkt", quelle, groesse, station, t.UTC(), uint32(3600), *wert, abgerufen); err != nil {
@@ -77,7 +78,7 @@ func (p *UBALuft) werte(quelle string, inhalt []byte, abgerufen time.Time, aus A
 			}
 		}
 	}
-	return nil
+	return zeiten.fehler("Messwerte des UBA")
 }
 
 func (p *UBALuft) stationen(quelle string, inhalt []byte, abgerufen time.Time, aus Ausgabe) error {

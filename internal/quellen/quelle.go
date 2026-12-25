@@ -26,8 +26,36 @@ type Holer interface {
 	Hole(ctx context.Context, a abruf.Anfrage) (abruf.Ergebnis, error)
 }
 
+// begrenzt gibt den Vorabrufen einer Quelle (Übersicht, Verzeichnis) deren Grenze mit. Die Abrufe des Takts begrenzt der Planer.
+type begrenzt struct {
+	Holer
+	max int64
+}
+
+func (b begrenzt) Hole(ctx context.Context, a abruf.Anfrage) (abruf.Ergebnis, error) {
+	a.MaxGroesse = b.max
+	return b.Holer.Hole(ctx, a)
+}
+
+// begrenztMitGedaechtnis reicht dazu durch, welche Ströme schon gelangen.
+type begrenztMitGedaechtnis struct {
+	begrenzt
+	erfolgsGedaechtnis
+}
+
+func begrenze(h Holer, max int64) Holer {
+	b := begrenzt{h, max}
+	if g, ok := h.(erfolgsGedaechtnis); ok {
+		return begrenztMitGedaechtnis{b, g}
+	}
+	return b
+}
+
 // Baue erzeugt die Quelle passend zu e.Art.
 func Baue(name string, e einstellungen.Quelle, h Holer) (Quelle, error) {
+	if h != nil {
+		h = begrenze(h, e.MaxAntwortGroesse)
+	}
 	switch e.Art {
 	case "einfach":
 		return NeuEinfach(e), nil

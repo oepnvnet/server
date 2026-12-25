@@ -11,6 +11,17 @@ in Konfiguration, Datenformat oder API.
   gerade nicht lädt. Dasselbe gilt, wenn das Schreiben der Fakten scheitert.
 - `/health` wartet nicht mehr auf langsame Abfragen und hält so keine anderen Anfragen auf.
 
+## 0.18.17 (25.12.2026)
+
+- Sammler: Jede Quelle hat ihre eigene größte Antwort (`quellen.<name>.max_antwort_groesse`), bisher galten für alle 2 GiB, mehr
+  als der Sammler Speicher hat. `abruf.max_antwort_groesse` gilt für Quellen ohne eigene Grenze und ist jetzt 64 MiB: Wer eigene
+  Quellen mit großen Antworten eingetragen hat, setzt dort eine Grenze. Liefert eine Quelle zu viel, pausiert nur sie.
+- Umweltdaten: Werte mit einem Datum in der Zukunft kommen nicht mehr in die Tabellen (der 31.12.9999 stand als 28.01.2106 da).
+
+## 0.18.16 (25.12.2026)
+
+- Gleiswechsel zeigen einen berichtigten Tag sofort, statt eine gemerkte Antwort bis zu 24 Stunden weiter zu geben.
+
 ## 0.18.15 (25.12.2026)
 
 - Meldungen per Mail für den zweiten Stapel: Der neue Dienst `waechter` meldet Beginn und Ende jeder Störung je einmal, mit dem, was

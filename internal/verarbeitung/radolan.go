@@ -43,7 +43,7 @@ func LeseRadolan(roh []byte) (RadolanBild, error) {
 		if err != nil {
 			return b, err
 		}
-		if roh, err = io.ReadAll(io.LimitReader(r, 8<<20)); err != nil {
+		if roh, err = io.ReadAll(entpackt(r, 8<<20)); err != nil {
 			return b, fmt.Errorf("RADOLAN-Datei lässt sich nicht entpacken: %w", err)
 		}
 	}
@@ -121,10 +121,10 @@ func (p *Radolan) Verarbeite(k Kontext, aus Ausgabe) error {
 		return err
 	}
 	beginn := b.Ende.Add(-b.Dauer)
-	if p.frueh(beginn) {
-		return nil
-	}
 	abgerufen := sekunde(d.Zeit)
+	if zeiten := p.fenster(abgerufen, time.Hour); !zeiten.passt(beginn) {
+		return zeiten.fehler("RADOLAN")
+	}
 	dauer := uint32(b.Dauer.Seconds())
 	var gemessen, nass int
 	for z := range b.Werte {

@@ -52,7 +52,20 @@ var (
 	abfrageGleiswechsel       = datenbank.Benenne("gleiswechsel")
 	abfrageGleiswechselNamen  = datenbank.Benenne("gleiswechsel_namen")
 	abfrageGleiswechselLuecke = datenbank.Benenne("gleiswechsel_luecke")
+	abfrageGleiswechselStand  = datenbank.Benenne("gleiswechsel_stand")
 )
+
+// gleisStand fasst zusammen, aus welchem Inhalt die Tage in gleis_tag entstanden (je Tag eine Zeile, eva 0). Er gehört in den
+// Schlüssel des Zwischenspeichers: Antworten zu abgeschlossenen Tagen gelten einen Tag lang, datenbank.FuelleNach baut einen
+// solchen Tag aber neu, wenn die Bahn seinen Plan berichtigt oder er noch fehlte.
+func (d *Dienst) gleisStand(ctx context.Context, fenster musterFenster) (stand uint64, err error) {
+	if fenster.stunden > 0 || !d.e.Verdichten {
+		return 0, nil // rechnet je Halt, ohne gleis_tag
+	}
+	err = d.zeilen(ctx, abfrageGleiswechselStand, "SELECT sum(cityHash64(tag, plan_abdruck, aenderung_abdruck)) FROM gleis_tag WHERE eva = 0 AND tag BETWEEN toDate(@von) AND toDate(@bis)",
+		[]any{clickhouse.Named("von", fenster.von), clickhouse.Named("bis", fenster.bis)}, func(rows driver.Rows) error { return rows.Scan(&stand) })
+	return stand, err
+}
 
 // gleisQuelle wählt, woraus die Zahlen kommen: ganze Tage aus gleis_tag, die letzten Stunden aus den Angaben je Halt. Fehlt
 // in gleis_tag ein Tag, den IRIS hat (nach dem ersten Start holt ihn datenbank.FuelleNach nach), rechnet die Abfrage
@@ -88,7 +101,12 @@ func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechs
 		return nil, err
 	}
 	von, bis := fenster.von, fenster.bis
-	schluessel := "gleiswechsel|" + fenster.schluessel() + "|" + f.Bahnhof
+	// Stand vor dem Rechnen: Füllt sich ein Tag währenddessen neu, liegt die Antwort unter dem alten und niemand findet sie mehr
+	stand, err := d.gleisStand(ctx, fenster)
+	if err != nil {
+		return nil, err
+	}
+	schluessel := fmt.Sprintf("gleiswechsel|%s|%s|%x", fenster.schluessel(), f.Bahnhof, stand)
 	if g := d.ausSpeicher(schluessel); g != nil {
 		return g.(*Gleiswechsel), nil
 	}
