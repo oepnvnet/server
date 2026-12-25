@@ -593,9 +593,9 @@ Weiteres auf der VM:
 | Punkt | Stand |
 |---|---|
 | Lauschende Ports | auf allen Adressen nur SSH (22), docker-proxy 8083 und 8090 (Firewall oben), LLMNR 5355 (Firewall oben); NetBird auf seiner Adresse im VPN; alles andere auf 127.0.0.1 oder dem Gateway eines Docker-Netzes |
-| SSH | von außen Port 2240 (Weiterleitung auf 22 der VM), nur Schlüssel; seit 17.12. ohne X11-Weiterleitung, höchstens 3 Versuche, 30 s bis zur Anmeldung (`deploy/vm/sshd-oepnv.conf` als `/etc/ssh/sshd_config.d/oepnv.conf`). root darf sich mit Schlüssel anmelden (#58) |
-| Updates | `unattended-upgrades` spielt die Sicherheitsupdates von Debian täglich ein, ohne Neustart; Docker kommt aus dem Repo von Docker und wird nicht automatisch erneuert (ein Update startete alle Container neu, #60) |
-| Neustart | ein neuer Kern wartet (`/var/run/reboot-required`); ein Neustart hält alle Stapel an und braucht ein Fenster (#59) |
+| SSH | von außen Port 2240 (Weiterleitung auf 22 der VM), nur Schlüssel; seit 17.12. ohne X11-Weiterleitung, höchstens 3 Versuche, 30 s bis zur Anmeldung (`deploy/vm/sshd-oepnv.conf` als `/etc/ssh/sshd_config.d/oepnv.conf`). root darf sich seit 25.12.2026 nicht anmelden (`deploy/vm/ssh-anwenden.sh`) |
+| Updates | `unattended-upgrades` spielt die Sicherheitsupdates von Debian täglich ein, ohne Neustart; Docker kommt aus dem Repo von Docker und wird nicht automatisch erneuert (`live-restore` ist seit 25.12.2026 an, ein Update startet die Container nicht neu) |
+| Neustart | zuletzt am 25.12.2026 (Kern 6.12.122), die Seite war rund 30 Sekunden weg; danach `docker ps` mit vorher vergleichen, Prometheus blieb dabei aus und brauchte `docker start` |
 | Protokolle | Docker `json-file`, Vorgabe 5 × 50 MB je Container, die eigenen Projekte 3 × 10 oder 20 MB; Container-Protokolle zusammen 9 MB; Journal höchstens 500 MB (`deploy/vm/journald-oepnv.conf`) |
 | Platte | `/` 48 % von 32 GB, `/daten` 34 % von 500 GB |
 | Aufgeräumt | Build-Cache älter als 7 Tage (435 MB), ein verwaistes Volume mit dem Fingerabdruck eines früheren Beszel-Agents (gesichert in `/root/archiv`). Behalten: die Rückweg-Abbilder des laufenden Stapels (`fahrtenschreiber:vor-*`), die drei jüngsten `oepnv-zweit:*`, die Abbilder für den Eingang mit Zwischenspeicher, die angehaltenen BuildKit-Container `oepnv-zweit-bau` und `oepnv-status-bau` (die Ausrollen-Skripte starten sie zum Bauen) |
