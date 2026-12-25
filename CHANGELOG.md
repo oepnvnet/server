@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.22 (25.12.2026)
+
 - Leser sehen einen Tag der Fakten immer ganz: Jede Runde baut ihn daneben fertig und tauscht ihn in einem Schritt ein. Beim
   Fahrplanwechsel, beim Neuschreiben und nach einem Absturz zählt keine Fahrt doppelt, und keine fehlt. `ankunft_aktuell` und
   ihre verdichteten Tabellen sind dafür echte Tabellen. Die Umstellung läuft beim Start, löscht keine Zeile, und der Weg zurück
