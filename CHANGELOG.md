@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.14 (25.12.2026)
+
 ## 0.18.13 (25.12.2026)
 
 - Neuaufbau: Ein Tag wird erst geschrieben, wenn auch die längste Fahrt des Fahrplans vorbei ist (bis 68:55 Stunden). Aufgeholt ist
