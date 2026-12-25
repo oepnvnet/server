@@ -1,14 +1,47 @@
-# Vorlesungszeiten der großen Hochschulen im Wintersemester 2026/27. Format: docs/betrieb.md, „Tabellen von Hand“.
-# Unvollständig: fünf große Hochschulen (Stand 17.12.2026); weitere folgen. Studierende leer, keine Zahl belegt. Orte: Hauptsitz nach Wikidata.
-# TUM: Weihnachtspause auf der Seite nicht genannt. Hamburg: Termine von Instituts- und Fakultätsseiten, die zentrale Seite war nicht erreichbar.
-# art: vorlesungszeit oder vorlesungsfrei (Pause innerhalb der Vorlesungszeit); studierende: Angabe der Hochschule.
+# Vorlesungszeiten im Wintersemester 2026/27 an den Universitäten mit mehr als 25.000 Studierenden (ohne FernUniversität Hagen), Stand 25.12.2026. Format: docs/betrieb.md, „Tabellen von Hand“.
+# studierende: Hochschulkompass der HRK (https://hs-kompass.de/kompass/xml/download/hs_liste.txt, Abruf 25.12.2026). Orte: Wikidata.
+# Es fehlt Erlangen-Nürnberg (39.209): Die Seite mit den Terminen lässt sich nicht maschinell prüfen.
+# Ohne belegte Weihnachtspause: TU München, HU Berlin, Bochum, Dortmund, Düsseldorf, Würzburg. Bochum, Dortmund und Düsseldorf: Vorlesungszeit des
+# Landes für alle Universitäten in Nordrhein-Westfalen. Hamburg und Leipzig: Seiten von Instituten. Medizin weicht an mehreren Orten ab.
+# art: vorlesungszeit oder vorlesungsfrei (Pause innerhalb der Vorlesungszeit).
 hochschule,ort,lat,lon,studierende,art,beginn,ende,quelle
-Ludwig-Maximilians-Universität München,München,48.15083,11.58028,,vorlesungszeit,2026-10-12,2027-02-05,https://www.lmu.de/de/workspace-fuer-studierende/1x1-des-studiums/vorlesungszeiten/
-Ludwig-Maximilians-Universität München,München,48.15083,11.58028,,vorlesungsfrei,2026-12-24,2027-01-06,https://www.lmu.de/de/workspace-fuer-studierende/1x1-des-studiums/vorlesungszeiten/
-Technische Universität München,München,48.14806,11.56806,,vorlesungszeit,2026-10-12,2027-02-05,https://api.srv.nat.tum.de/ui/de/cor/semester/
-Freie Universität Berlin,Berlin,52.45432,13.29348,,vorlesungszeit,2026-10-12,2027-02-13,https://www.fu-berlin.de/studium/beratung/kalender/2026wise/index.html
-Freie Universität Berlin,Berlin,52.45432,13.29348,,vorlesungsfrei,2026-12-21,2027-01-02,https://www.fu-berlin.de/studium/beratung/kalender/2026wise/index.html
-Universität Hamburg,Hamburg,53.56565,9.98478,,vorlesungszeit,2026-10-12,2027-01-30,https://www.slm.uni-hamburg.de/romanistik/studium/vorlesungsverzeichnisse.html
-Universität Hamburg,Hamburg,53.56565,9.98478,,vorlesungsfrei,2026-12-19,2027-01-03,https://www.slm.uni-hamburg.de/romanistik/studium/vorlesungsverzeichnisse.html
-Universität zu Köln,Köln,50.92806,6.92861,,vorlesungszeit,2026-10-12,2027-02-05,https://studierende.uni-koeln.de/studienorganisation/termine/index_ger.html
-Universität zu Köln,Köln,50.92806,6.92861,,vorlesungsfrei,2026-12-23,2027-01-06,https://studierende.uni-koeln.de/studienorganisation/termine/index_ger.html
+Ludwig-Maximilians-Universität München,München,48.15083,11.58028,51737,vorlesungszeit,2026-10-12,2027-02-05,https://www.lmu.de/de/workspace-fuer-studierende/1x1-des-studiums/vorlesungszeiten/
+Ludwig-Maximilians-Universität München,München,48.15083,11.58028,51737,vorlesungsfrei,2026-12-24,2027-01-06,https://www.lmu.de/de/workspace-fuer-studierende/1x1-des-studiums/vorlesungszeiten/
+Technische Universität München,München,48.14806,11.56806,54368,vorlesungszeit,2026-10-12,2027-02-05,https://api.srv.nat.tum.de/ui/de/cor/semester/
+Freie Universität Berlin,Berlin,52.45432,13.29348,43795,vorlesungszeit,2026-10-12,2027-02-13,https://www.fu-berlin.de/studium/beratung/kalender/2026wise/index.html
+Freie Universität Berlin,Berlin,52.45432,13.29348,43795,vorlesungsfrei,2026-12-21,2027-01-02,https://www.fu-berlin.de/studium/beratung/kalender/2026wise/index.html
+Universität Hamburg,Hamburg,53.56565,9.98478,42585,vorlesungszeit,2026-10-12,2027-01-30,https://www.slm.uni-hamburg.de/romanistik/studium/vorlesungsverzeichnisse.html
+Universität Hamburg,Hamburg,53.56565,9.98478,42585,vorlesungsfrei,2026-12-19,2027-01-03,https://www.slm.uni-hamburg.de/romanistik/studium/vorlesungsverzeichnisse.html
+Universität zu Köln,Köln,50.92806,6.92861,47024,vorlesungszeit,2026-10-12,2027-02-05,https://studierende.uni-koeln.de/studienorganisation/termine/index_ger.html
+Universität zu Köln,Köln,50.92806,6.92861,47024,vorlesungsfrei,2026-12-23,2027-01-06,https://studierende.uni-koeln.de/studienorganisation/termine/index_ger.html
+RWTH Aachen,Aachen,50.77778,6.07806,44587,vorlesungszeit,2026-10-12,2027-02-05,https://www.rwth-aachen.de/cms/root/studium/im-studium/~egv/semestertermine/
+RWTH Aachen,Aachen,50.77778,6.07806,44587,vorlesungsfrei,2026-12-23,2027-01-05,https://www.rwth-aachen.de/cms/root/studium/im-studium/~egv/semestertermine/
+Universität Münster,Münster,51.964,7.613,41306,vorlesungszeit,2026-10-12,2027-02-05,https://www.uni-muenster.de/Studium-im-Alter/studienalltag/termine.html
+Universität Münster,Münster,51.964,7.613,41306,vorlesungsfrei,2026-12-23,2027-01-06,https://www.uni-muenster.de/Studium-im-Alter/studienalltag/termine.html
+Goethe-Universität Frankfurt am Main,Frankfurt am Main,50.12791,8.66944,40749,vorlesungszeit,2026-10-12,2027-02-12,https://www.uni-frankfurt.de/94428596/Semestertermine
+Goethe-Universität Frankfurt am Main,Frankfurt am Main,50.12791,8.66944,40749,vorlesungsfrei,2026-12-19,2027-01-10,https://www.uni-frankfurt.de/94428596/Semestertermine
+Humboldt-Universität zu Berlin,Berlin,52.51806,13.39333,40573,vorlesungszeit,2026-10-12,2027-02-13,https://agnes.hu-berlin.de/lupo/rds?application=lsf&objectid=4822&state=medialoader
+Ruhr-Universität Bochum,Bochum,51.44389,7.26167,37716,vorlesungszeit,2026-10-12,2027-02-05,https://www.mkw.nrw/service/vorlesungszeiten
+Universität Duisburg-Essen,Essen,51.46389,7.00611,37276,vorlesungszeit,2026-10-12,2027-02-05,https://www.uni-due.de/studierendensekretariat/semestertermine.php
+Universität Duisburg-Essen,Essen,51.46389,7.00611,37276,vorlesungsfrei,2026-12-23,2027-01-06,https://www.uni-due.de/studierendensekretariat/semestertermine.php
+Rheinische Friedrich-Wilhelms-Universität Bonn,Bonn,50.73389,7.10222,34652,vorlesungszeit,2026-10-12,2027-02-05,https://www.uni-bonn.de/de/studium/studienverlauf/semestertermine
+Rheinische Friedrich-Wilhelms-Universität Bonn,Bonn,50.73389,7.10222,34652,vorlesungsfrei,2026-12-24,2027-01-06,https://www.uni-bonn.de/de/studium/studienverlauf/semestertermine
+Technische Universität Berlin,Berlin,52.51194,13.32639,34475,vorlesungszeit,2026-10-12,2027-02-13,https://www.tu.berlin/en/international/students-1/international-students/exchange-studies-at-tu-berlin/exchange-application/dates-and-deadlines
+Technische Universität Berlin,Berlin,52.51194,13.32639,34475,vorlesungsfrei,2026-12-21,2027-01-02,https://www.tu.berlin/en/international/students-1/international-students/exchange-studies-at-tu-berlin/exchange-application/dates-and-deadlines
+Ruprecht-Karls-Universität Heidelberg,Heidelberg,49.41028,8.70639,31417,vorlesungszeit,2026-10-12,2027-02-06,https://www.uni-heidelberg.de/de/studium/studienorganisation/termine-und-fristen/weitere-semesterzeiten
+Ruprecht-Karls-Universität Heidelberg,Heidelberg,49.41028,8.70639,31417,vorlesungsfrei,2026-12-21,2027-01-06,https://www.uni-heidelberg.de/de/studium/studienorganisation/termine-und-fristen/weitere-semesterzeiten
+Universität Leipzig,Leipzig,51.3387,12.37873,30337,vorlesungszeit,2026-10-12,2027-02-06,https://www.sozphil.uni-leipzig.de/fileadmin/Fakult%C3%A4t_SozPhil/Institut_f%C3%BCr_Soziologie/Dokumente/Vorlesungsverzeichnis/Vorlesungsverzeichnis_Soziologie_WSe_2026_Version_2_10-09-2026_.pdf
+Universität Leipzig,Leipzig,51.3387,12.37873,30337,vorlesungsfrei,2026-12-21,2027-01-03,https://www.sozphil.uni-leipzig.de/fileadmin/Fakult%C3%A4t_SozPhil/Institut_f%C3%BCr_Soziologie/Dokumente/Vorlesungsverzeichnis/Vorlesungsverzeichnis_Soziologie_WSe_2026_Version_2_10-09-2026_.pdf
+Johannes Gutenberg-Universität Mainz,Mainz,49.99306,8.24167,29454,vorlesungszeit,2026-10-19,2027-02-13,https://www.studium.uni-mainz.de/en/during-your-studies/dates-and-deadlines/
+Johannes Gutenberg-Universität Mainz,Mainz,49.99306,8.24167,29454,vorlesungsfrei,2026-12-23,2027-01-05,https://www.studium.uni-mainz.de/en/during-your-studies/dates-and-deadlines/
+Technische Universität Dortmund,Dortmund,51.4925,7.41417,29227,vorlesungszeit,2026-10-12,2027-02-05,https://www.mkw.nrw/service/vorlesungszeiten
+Heinrich-Heine-Universität Düsseldorf,Düsseldorf,51.1903,6.79417,28201,vorlesungszeit,2026-10-12,2027-02-05,https://www.mkw.nrw/service/vorlesungszeiten
+Technische Universität Dresden,Dresden,51.02806,13.72667,27531,vorlesungszeit,2026-10-12,2027-02-06,https://tu-dresden.de/studium/im-studium/studienorganisation/studienjahresablauf
+Technische Universität Dresden,Dresden,51.02806,13.72667,27531,vorlesungsfrei,2026-12-20,2027-01-03,https://tu-dresden.de/studium/im-studium/studienorganisation/studienjahresablauf
+Julius-Maximilians-Universität Würzburg,Würzburg,49.78806,9.93528,25281,vorlesungszeit,2026-10-12,2027-02-05,https://www.uni-wuerzburg.de/studium/studienangelegenheiten/fristen-und-termine/
+Eberhard Karls Universität Tübingen,Tübingen,48.525,9.05889,27750,vorlesungszeit,2026-10-12,2027-02-06,https://uni-tuebingen.de/studium/studienorganisation/semester-und-studienplanung/semestertermine/
+Eberhard Karls Universität Tübingen,Tübingen,48.525,9.05889,27750,vorlesungsfrei,2026-12-23,2027-01-06,https://uni-tuebingen.de/studium/studienorganisation/semester-und-studienplanung/semestertermine/
+Georg-August-Universität Göttingen,Göttingen,51.53398,9.93792,26855,vorlesungszeit,2026-10-26,2027-02-12,https://www.uni-goettingen.de/de/semestertermine+(ohne+medizin)/64720.html
+Georg-August-Universität Göttingen,Göttingen,51.53398,9.93792,26855,vorlesungsfrei,2026-12-28,2027-01-08,https://www.uni-goettingen.de/de/semestertermine+(ohne+medizin)/64720.html
+Leibniz Universität Hannover,Hannover,52.38222,9.71778,25377,vorlesungszeit,2026-10-12,2027-01-30,https://www.uni-hannover.de/studium/semestertermine
+Leibniz Universität Hannover,Hannover,52.38222,9.71778,25377,vorlesungsfrei,2026-12-23,2027-01-05,https://www.uni-hannover.de/studium/semestertermine

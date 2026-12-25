@@ -5,6 +5,49 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Ein Tag, der sich nicht laden oder schreiben lässt, hält keinen anderen mehr auf: Er behält seinen Stand, lädt weiter jede
+  Minute nach und versucht es in wachsenden Abständen wieder. Steht das Nachladen, nennen `/health` und `/bereit` den Tag, und
+  Prometheus warnt. (`auskunft.echtzeit_abschluss_frist`, `auskunft.echtzeit_veraltet_nach`)
+- Tage mit langen Fernbussen bleiben offen, bis der letzte angekommen ist; späte Meldungen fehlen nicht mehr. Nach einem
+  Neustart gilt der Fahrplan von heute, auch wenn der neueste erst morgen beginnt. (`auskunft.tag_dateien_stand` 9,
+  `auskunft.echtzeit_abruf_raster` 5 Sekunden)
+- Fällt auch der Ersatz eines Zugs aus, erfährt es, wer am Bahnsteig wartet. Der Vorlauf beginnt nicht mehr mit einer Prognose,
+  die nicht galt, und Züge dreier Unternehmen gelten nur als derselbe, wenn jeder Halt nah genug liegt.
+  (`auskunft.reise_zeiten_stand` 14)
+- Gleiswechsel zählen richtig, wenn der Plan der Bahn nachträglich das neue Gleis nennt.
+- „Zahlen“ zeigt die Pünktlichkeit am Anfang und Ende einer Fahrt auch dann richtig, wenn die neue Tabelle erst zum Teil gefüllt
+  ist oder zwischendurch eine ältere Version lief; betroffene Tage heilen von selbst.
+- Leihfahrzeuge verschwinden auch dann von der Karte, wenn ihre Abmeldung verspätet ankommt. Meldet sich ein Anbieter nach einem
+  Tag Pause wieder, sind auch seine unbewegten Fahrzeuge sofort zurück.
+- Nach dem ersten Start entstehen die neuen Tabellen Tag für Tag nach den laufenden Fakten statt davor, bei 80 Tagen in rund
+  18 Minuten; danach erst rechnen die Zusammenhänge.
+
+## 0.18.10 (25.12.2026)
+
+- Umweltdaten, Tabellen von Hand: 23 große Universitäten mit Vorlesungszeit und Studierenden, Besucherzahlen der Messen,
+  Verdi-Streiks bei SWEG, regiobus, ÜSTRA und AVG im Oktober und November, das Pokalspiel von Jeddeloh in Oldenburg. Die ISPO
+  steht nicht mehr für München da, sie fand in Amsterdam statt. Gestrichene Zeilen verschwinden auch aus der Datenbank. (#72)
+
+## 0.18.9 (25.12.2026)
+
+- Umweltdaten: Ortsprofil je Kreis aus dem Atlas INKAR mit Pkw-Dichte, Haushaltseinkommen, Pendlern, Weg zur nächsten
+  Haltestelle und Fahrzeit zum nächsten Fernbahnhof. (#71)
+
+## 0.18.8 (25.12.2026)
+
+- Umweltdaten: Ortsdosisleistung (Gammastrahlung) je Messstelle und Stunde vom Bundesamt für Strahlenschutz, neue Quelle
+  `bfs_odl`, ab dem Einschalten. (#71)
+
+## 0.18.7 (25.12.2026)
+
+- Zusammenhänge: Bekommt eine Gemeinde eine andere Wetterstation, rechnen ihre Tage neu, und Zeilen einer älteren Rechnung
+  zählen nie mehr mit. Gemeinden wechseln die Station nur noch, wenn eine andere mehr als 2 km näher liegt.
+
+## 0.18.6 (25.12.2026)
+
+- Umweltdaten: Feinstaub, Stickstoffdioxid und Ozon je Station und Stunde vom Umweltbundesamt, neue Quelle `uba_luft`.
+  `umwelt-nachtrag.sh` holt die Geschichte seit dem 06.10.2026. (#71)
+
 ## 0.18.5 (25.12.2026)
 
 - Umweltdaten: Pollenflug (acht Arten in 27 Gebieten) und UV-Index des DWD, neue Quellen `dwd_pollen` und `dwd_uv`. Beide haben

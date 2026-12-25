@@ -35,6 +35,19 @@ func TestGleiswechselBundesweit(t *testing.T) {
 	}
 }
 
+// Ohne editor.verdichten hält niemand gleis_tag frisch; die Frage rechnet dann mit den Angaben je Halt.
+func TestGleiswechselOhneVerdichten(t *testing.T) {
+	e := einstellungen.Vorgaben().Editor
+	e.Verdichten = false
+	d, l := anlagenDienst(t, e)
+	if _, err := d.GleiswechselIm(context.Background(), Musterfrage{Von: "2026-10-07"}); err != nil {
+		t.Fatal(err)
+	}
+	if sql := strings.Join(l.sqls, "\n"); strings.Contains(sql, "gleis_tag") || !strings.Contains(sql, "FROM iris_plan") {
+		t.Fatalf("SQL: %s", sql)
+	}
+}
+
 func TestGleiswechselAmBahnhof(t *testing.T) {
 	sieben := uint8(7)
 	d, l := anlagenDienst(t, einstellungen.Vorgaben().Editor,

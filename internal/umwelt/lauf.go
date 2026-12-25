@@ -18,11 +18,14 @@ import (
 type DB interface {
 	Schreibe(ctx context.Context, tabelle string, zeilen [][]any) error
 	Zeilen(ctx context.Context, a *datenbank.Abfrage, sql string, werte ...any) (driver.Rows, error)
+	Loesche(ctx context.Context, tabelle, bedingung string, werte ...any) error
 }
 
 var (
 	abfrageMitten     = datenbank.Benenne("umwelt_gemeindemitten")
 	abfrageOrte       = datenbank.Benenne("umwelt_orte")
+	abfrageBezug      = datenbank.Benenne("umwelt_bezug")
+	abfrageHand       = datenbank.Benenne("umwelt_hand")
 	abfrageSonneStand = datenbank.Benenne("umwelt_sonne_stand")
 )
 
@@ -109,8 +112,19 @@ func (l *Lauf) Runde(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	zahlen, err := Kreiszahlen(l.e.Umwelt.Tabellen)
+	if err != nil {
+		return err
+	}
+	var zp [][]any
+	for _, k := range zahlen {
+		zp = append(zp, []any{"inkar", k.Merkmal, "kreis", k.Kreis, k.Wert, k.Stand, geschrieben})
+	}
+	if err := l.db.Schreibe(ctx, "umwelt_profil", zp); err != nil {
+		return err
+	}
 	l.fertig = heute.Format(time.DateOnly)
-	l.log.Info("Umweltlauf fertig", "kalender", len(zk), "gemeinden", len(mitten), "sonne", nSonne, "bezug", nBezug, "hand", nHand,
+	l.log.Info("Umweltlauf fertig", "kalender", len(zk), "gemeinden", len(mitten), "sonne", nSonne, "bezug", nBezug, "hand", nHand, "kreiszahlen", len(zp),
 		"sekunden", int(time.Since(beginn).Seconds()))
 	return nil
 }
@@ -129,7 +143,8 @@ func (l *Lauf) quellen(geschrieben time.Time) [][]any {
 		z = append(z, []any{n, n, q.Lizenz, q.Namensnennung, q.Bedingungen, uint8(map[bool]uint8{true: 0, false: 1}[nichtOeffentlich[n]]), geschrieben})
 	}
 	z = append(z,
-		[]any{"kalender", "kalender", "gerechnet; Feiertage und Schulferien: OpenHolidays API", "OpenHolidays API", "https://www.openholidaysapi.org/", uint8(1), geschrieben})
+		[]any{"kalender", "kalender", "gerechnet; Feiertage und Schulferien: OpenHolidays API", "OpenHolidays API", "https://www.openholidaysapi.org/", uint8(1), geschrieben},
+		[]any{"inkar", "inkar", "dl-de/by-2.0", "BBSR Bonn 2025 (INKAR, Ausgabe 07/2025), Auswahl, gerundet", "https://www.inkar.de/", uint8(1), geschrieben})
 	for _, t := range []string{"streiks", "messen", "konzerte", "semester"} {
 		z = append(z, []any{"hand_" + t, t, "eigene Zusammenstellung", "oepnv.net nach öffentlichen Angaben (Quelle je Zeile)", "", uint8(1), geschrieben})
 	}
@@ -230,7 +245,25 @@ func (l *Lauf) sonne(ctx context.Context, mitten []gemeindemitte, ab, bis, gesch
 // Aufzeichnung gemeldet haben, kommen in Frage: Die Listen des DWD nennen auch geschlossene Stationen, beim Schnee mehr als
 // die Hälfte, und nicht jede misst alles.
 var bezugGroesse = map[string]string{"dwd_zehn_tu": "temperatur_c", "dwd_zehn_rr": "niederschlag_mm", "dwd_zehn_ff": "wind_ms", "dwd_zehn_fx": "boe_ms",
-	"dwd_schnee": "schneehoehe_cm", "pegelonline": "wasserstand_cm"}
+	"dwd_schnee": "schneehoehe_cm", "pegelonline": "wasserstand_cm", "uba_luft": "no2_ug_m3", "bfs_odl": "gammadosis_usv_h"}
+
+// bisherigerBezug liefert je Gemeinde den Messort der letzten Runde.
+func (l *Lauf) bisherigerBezug(ctx context.Context, quelle string) (map[string]string, error) {
+	rows, err := l.db.Zeilen(ctx, abfrageBezug, "SELECT toString(ags), ort FROM umwelt_bezug FINAL WHERE quelle = ?", quelle)
+	if err != nil {
+		return nil, fmt.Errorf("Zuordnung der Gemeinden zu %s lässt sich nicht lesen: %w", quelle, err)
+	}
+	defer rows.Close()
+	m := map[string]string{}
+	for rows.Next() {
+		var ags, ort string
+		if err := rows.Scan(&ags, &ort); err != nil {
+			return nil, err
+		}
+		m[ags] = ort
+	}
+	return m, rows.Err()
+}
 
 // bezug schreibt je Punktquelle aus umwelt.bezug_umkreis und Gemeinde den nächsten Messort (umwelt_bezug).
 func (l *Lauf) bezug(ctx context.Context, mitten []gemeindemitte, geschrieben time.Time) (int, error) {
@@ -258,8 +291,11 @@ func (l *Lauf) bezug(ctx context.Context, mitten []gemeindemitte, geschrieben ti
 			sql += " AND ort IN (SELECT ort FROM umwelt_punkt WHERE quelle = ? AND groesse = ? AND zeit > (SELECT max(zeit) FROM umwelt_punkt WHERE quelle = ? AND groesse = ?) - INTERVAL 30 DAY)"
 			werte = append(werte, q, g, q, g)
 		}
-		if q == "dwd_uv" {
+		switch q {
+		case "dwd_uv":
 			sql += " AND ifNull(hoehe_m, 0) < 1000" // Zugspitze und Großer Arber gelten nicht für die Orte im Tal
+		case "uba_luft":
+			sql += " AND daten['art'] = 'Hintergrund'" // Stationen an Hauptstraßen und Fabriken messen nur ihre Umgebung
 		}
 		rows, err := l.db.Zeilen(ctx, abfrageOrte, sql, werte...)
 		if err != nil {
@@ -280,8 +316,12 @@ func (l *Lauf) bezug(ctx context.Context, mitten []gemeindemitte, geschrieben ti
 		if len(orte) == 0 {
 			continue
 		}
+		bisher, err := l.bisherigerBezug(ctx, q)
+		if err != nil {
+			return n, err
+		}
 		var z [][]any
-		for ags, b := range Naechster(m, orte, float64(l.e.Umwelt.BezugUmkreis[q])) {
+		for ags, b := range Zuordnung(m, orte, float64(l.e.Umwelt.BezugUmkreis[q]), bisher) {
 			z = append(z, []any{q, ags, b.Ort, uint32(math.Round(b.Abstand)), geschrieben})
 		}
 		if err := l.db.Schreibe(ctx, "umwelt_bezug", z); err != nil {
@@ -330,5 +370,23 @@ func (l *Lauf) hand(ctx context.Context, geschrieben time.Time) (int, error) {
 			z = append(z, x.Zeile(geschrieben))
 		}
 	}
-	return len(z), l.db.Schreibe(ctx, "umwelt_ereignis", z)
+	if err := l.db.Schreibe(ctx, "umwelt_ereignis", z); err != nil {
+		return 0, err
+	}
+	// Was die Tabellen nicht mehr nennen (gestrichen oder mit anderem Beginn, der zur Kennung gehört), verschwindet auch hier
+	rows, err := l.db.Zeilen(ctx, abfrageHand, "SELECT count() FROM umwelt_ereignis FINAL WHERE startsWith(quelle, 'hand_') AND abgerufen < ?", geschrieben)
+	if err != nil {
+		return 0, fmt.Errorf("Ereignisse der Tabellen von Hand lassen sich nicht zählen: %w", err)
+	}
+	defer rows.Close()
+	var alt uint64
+	if rows.Next() {
+		if err := rows.Scan(&alt); err != nil {
+			return 0, err
+		}
+	}
+	if err := rows.Err(); err != nil || alt == 0 {
+		return len(z), err
+	}
+	return len(z), l.db.Loesche(ctx, "umwelt_ereignis", "startsWith(quelle, 'hand_') AND abgerufen < ?", geschrieben)
 }

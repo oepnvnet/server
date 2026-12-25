@@ -128,7 +128,7 @@ func rundUmsSpiel(z zeile) bool {
 }
 
 func fragen() []frage {
-	regen := frage{name: "regen", fassung: 1, quellen: []string{"dwd_zehn_rr", "dwd_zehn_fx", "dwd_zehn_tu"}, gruppe: jederTag,
+	regen := frage{name: "regen", fassung: 2, quellen: []string{"dwd_zehn_rr", "dwd_zehn_fx", "dwd_zehn_tu"}, gruppe: jederTag,
 		vergleich: "derselbe Kreis, dieselbe Tageszeit und dieselbe Art von Tag ohne Regen",
 		// Stufen in mm je Stunde; Sturm und Frost bleiben weg, damit nicht sie den Unterschied machen
 		sql:   wetterSQL("multiIf(boe >= 17.2 OR grad < 0, 255, regen = 0, 0, regen < 0.5, 1, regen < 1, 2, regen < 2, 3, regen < 4, 4, 5)", "0"),
@@ -138,7 +138,7 @@ func fragen() []frage {
 		regen.teile["staerke"] = append(regen.teile["staerke"], teil{name: n, wert: i + 1, mit: genauTeil(uint8(i + 1))})
 	}
 
-	spiel := frage{name: "spiel", fassung: 1, quellen: []string{"openligadb"}, gruppe: jederTag,
+	spiel := frage{name: "spiel", fassung: 2, quellen: []string{"openligadb"}, gruppe: jederTag,
 		vergleich: "dieselbe Haltestelle zur selben Stunde am selben Wochentag, innerhalb von vier Wochen und ohne Heimspiel in der Nähe",
 		// Ort ist „Entfernung in vollen Kilometern/Stadion/Haltestelle“. Vergleichstage sind die Tage desselben Wochentags im
 		// selben Abschnitt (@von bis @bis), zu den Stunden, in denen dort sonst rund ums Spiel gezählt wird. band ist die Stunde
@@ -180,11 +180,11 @@ SELECT ort, art, band, tagart, teil, ` + zaehlwerte + ` FROM (
 	}
 	return []frage{
 		regen,
-		{name: "sturm", fassung: 1, quellen: regen.quellen, gruppe: jederTag, vergleich: "derselbe Kreis, dieselbe Tageszeit und dieselbe Art von Tag bei gleichem Regen und wenig Wind",
+		{name: "sturm", fassung: 2, quellen: regen.quellen, gruppe: jederTag, vergleich: "derselbe Kreis, dieselbe Tageszeit und dieselbe Art von Tag bei gleichem Regen und wenig Wind",
 			sql: wetterSQL("multiIf(boe >= 17.2, 1, boe < 10.8, 0, 255)", nebenRegen), haupt: teil{mit: abTeil(1)}},
-		{name: "frost", fassung: 1, quellen: regen.quellen, gruppe: jederTag, vergleich: "derselbe Kreis, dieselbe Tageszeit und dieselbe Art von Tag bei 3 bis 12 Grad und gleichem Regen",
+		{name: "frost", fassung: 2, quellen: regen.quellen, gruppe: jederTag, vergleich: "derselbe Kreis, dieselbe Tageszeit und dieselbe Art von Tag bei 3 bis 12 Grad und gleichem Regen",
 			sql: wetterSQL("multiIf(grad < 0, 1, grad >= 3 AND grad < 12, 0, 255)", nebenRegen), haupt: teil{mit: abTeil(1)}},
-		{name: "schnee", fassung: 1, quellen: []string{"dwd_schnee"}, gruppe: jederTag, vergleich: "derselbe Kreis, dieselbe Tageszeit und dieselbe Art von Tag ohne Schnee",
+		{name: "schnee", fassung: 2, quellen: []string{"dwd_schnee"}, gruppe: jederTag, vergleich: "derselbe Kreis, dieselbe Tageszeit und dieselbe Art von Tag ohne Schnee",
 			sql: "SELECT ort, art, band, tagart, teil, " + zaehlwerte + " FROM (SELECT " + kreis + " AS ort, toString(verkehrsmittel) AS art, " + zeitband + " AS band, " + tagart +
 				" AS tagart, toUInt8(multiIf(cm >= 1, 1, cm = 0, 0, 255)) AS teil, echtzeit, status, verspaetung_s, station FROM (SELECT * " + halte + ") AS a INNER JOIN (SELECT b.ags AS ags, p.v AS cm" +
 				" FROM (SELECT ort, argMax(wert, abgerufen) AS v FROM umwelt_punkt WHERE quelle = 'dwd_schnee' AND groesse = 'schneehoehe_cm' AND toDate(zeit) = toDate(@tag) GROUP BY ort) AS p" +

@@ -1,7 +1,8 @@
 # Streiks im Bahn- und Nahverkehr ab 06.10.2026, nach öffentlichen Ankündigungen. Format: docs/betrieb.md, „Tabellen von Hand“.
 # beginn, ende: JJJJ-MM-TT (ganzer Tag) oder JJJJ-MM-TT HH:MM (Ortszeit); gebiet: '00' bundesweit, Land, Kreis oder Gemeinde
 # als AGS-Präfix, mehrere mit Komma; verkehr: bahn, nahverkehr, beides; vollstaendig: ja, wenn Beginn, Ende und Gebiet belegt sind.
-# Unvollständig: gesucht wurden bundesweite und regionale Meldungen (Stand 17.12.2026); kleinere örtliche Streiks können fehlen.
+# Unvollständig: gesucht wurden bundesweite, regionale und örtliche Meldungen (Stand 25.12.2026); kleinere örtliche Streiks können fehlen.
+# Verdi-Streiks im Eisenbahn-Tarifvertrag (SWEG, regiobus, AVG): Einigung am 16.11.2026; der SWEG-Streik am 12. und 13.11. war abgesagt.
 # Saarbahn: Zeiten laut GDL-Seite; „Ende“ ist die angekündigte Pause. SWEG und regiobus: ganze Tage auf Kreisebene, nur einzelne Betriebshöfe.
 beginn,ende,gebiet,betreiber,verkehr,name,quelle,vollstaendig
 2026-10-08 15:30,2026-10-08 21:30,10041,Saarbahn,nahverkehr,GDL-Streik bei der Saarbahn,https://www.gdl.de/aktuelles/news/aktuelle-entwicklungen-und-massnahmen-im-tarifkonflikt-mit-der-saarbahn-2026/,ja
@@ -52,3 +53,7 @@ beginn,ende,gebiet,betreiber,verkehr,name,quelle,vollstaendig
 2026-11-02,2026-11-02,03241,regiobus,nahverkehr,Verdi-Warnstreik regiobus (Betriebshöfe Neustadt und Wunstorf),https://hannover.citynews-online.de/aktuelles/warnstreiks-bei-regiobus-busverkehr-im-umland-von-hannover-an-drei-tagen-betroffen/,nein
 2026-11-04,2026-11-04,03241,regiobus,nahverkehr,Verdi-Warnstreik regiobus (Betriebshöfe Mellendorf und Burgdorf),https://hannover.citynews-online.de/aktuelles/warnstreiks-bei-regiobus-busverkehr-im-umland-von-hannover-an-drei-tagen-betroffen/,nein
 2026-11-06,2026-11-06,03241,regiobus,nahverkehr,Verdi-Warnstreik regiobus (Betriebshöfe Eldagsen),https://hannover.citynews-online.de/aktuelles/warnstreiks-bei-regiobus-busverkehr-im-umland-von-hannover-an-drei-tagen-betroffen/,nein
+2026-10-23,2026-10-23,"08336,08315,08317,08437,08126,08128",SWEG Bus,nahverkehr,Verdi-Warnstreik SWEG Bus (neun Betriebshöfe von Weil am Rhein bis Lauda-Königshofen),https://www.mein-hnv.de/news-stories/detail/warnstreik-bei-der-sweg-23102026/,nein
+2026-11-08,2026-11-09,03241,regiobus,nahverkehr,Verdi-Warnstreik regiobus (alle Betriebshöfe),https://www.verdi.de/hannover-heide-weser/nachrichten/etv-tarifrunde-verdi-weitet-warnstreiks-regiobus-zwei-volle-tage,ja
+2026-11-09,2026-11-09,03241001,ÜSTRA,nahverkehr,Verdi-Warnstreik ÜSTRA (nur Betriebshof Mittelfeld),https://www.verdi.de/hannover-heide-weser/nachrichten/etv-tarifrunde-verdi-weitet-warnstreiks-regiobus-zwei-volle-tage,nein
+2026-11-13,2026-11-13,"08212,08215,08121,08125",AVG,nahverkehr,Verdi-Warnstreik Albtal-Verkehrs-Gesellschaft,https://www.avg.info/unternehmen/presse/pressemitteilungen/meldungen/gewerkschaft-verdi-ruft-avg-beschaeftigte-zu-warnstreik-am-morgigen-freitag-auf-1-1.html,nein

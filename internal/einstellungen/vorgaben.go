@@ -1,6 +1,9 @@
 package einstellungen
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Alle Vorgaben des Sammlers stehen in dieser Datei. Der übrige Code liest nur Einstellungen.
 
@@ -16,6 +19,7 @@ const (
 	dwdZehn            = dwdCDC + "observations_germany/climate/10_minutes/"
 	pegelAPI           = "https://www.pegelonline.wsv.de/webservices/rest-api/v2/"
 	openLigaDB         = "https://api.openligadb.de/getmatchdata/"
+	ubaAPI             = "https://luftdaten.umweltbundesamt.de/api/air-data/v4/"
 	rkiGitHub          = "https://raw.githubusercontent.com/robert-koch-institut/"
 )
 
@@ -135,6 +139,31 @@ func umweltQuellen() map[string]Quelle {
 	}
 	m["dwd_pollen"] = gesundheit("pollen", "s31fg.json", "10:30")
 	m["dwd_uv"] = gesundheit("uvindex", "uvi.json", "06:30")
+
+	// Umweltbundesamt, Luftdaten v4: Stundenmittel von PM10, Ozon, NO2 und PM2,5 an allen Stationen und die Stationsliste,
+	// je Tag fünf Dateien. Zwei Tage Verzug: Bis dahin haben die Länder nachgeliefert, und jede Datei kommt nur einmal.
+	uba := basis("zeitreihe", "uba-luft")
+	const ubaTag = "date_from={JJJJ}-{MM}-{TT}&time_from=1&date_to={JJJJ}-{MM}-{TT}&time_to=24&lang=de"
+	uba.URLs = []string{ubaAPI + "meta/json?use=measure&" + ubaTag}
+	for _, stoff := range []string{"1", "3", "5", "9"} {
+		uba.URLs = append(uba.URLs, ubaAPI+"measures/json?component="+stoff+"&scope=2&"+ubaTag)
+	}
+	uba.Intervall = Dauer(time.Hour)
+	uba.Schritt, uba.Verzug, uba.Rueckschau = Dauer(24*time.Hour), Dauer(50*time.Hour), Dauer(72*time.Hour)
+	uba.MaxProMinute = 20
+	uba.Lizenz, uba.Namensnennung, uba.Bedingungen = "Nutzung mit Quellenvermerk nach § 12a EGovG", "Umweltbundesamt mit Daten der Messnetze der Länder und des Bundes",
+		"https://luftdaten.umweltbundesamt.de/datenschutz-haftung-und-urheberrecht"
+	m["uba_luft"] = uba
+
+	// Bundesamt für Strahlenschutz, Ortsdosisleistung (Gammastrahlung) der letzten Stunde an rund 1.700 Messstellen, alle in
+	// einer Datei. Zehn Minuten vor der vollen Stunde haben fast alle Messstellen die vorige Stunde gemeldet.
+	bfs := basis("einfach", "bfs-odl")
+	bfs.URLs = []string{"https://www.imis.bfs.de/ogc/opendata/ows?service=WFS&version=1.1.0&request=GetFeature&typeName=opendata:odlinfo_odl_1h_latest&outputFormat=application/json"}
+	for h := range 24 {
+		bfs.Uhrzeiten = append(bfs.Uhrzeiten, fmt.Sprintf("%02d:50", h))
+	}
+	bfs.Lizenz, bfs.Namensnennung, bfs.Bedingungen = "dl-de/by-2.0", "Bundesamt für Strahlenschutz", "https://www.imis.bfs.de/geoportal/resources/sitepolicy.html"
+	m["bfs_odl"] = bfs
 
 	// OpenLigaDB: Spiele der 1. bis 3. Liga und des DFB-Pokals mit Anstoß in UTC, je Saison eine Datei. Die nächste Saison
 	// steht schon dabei: Bis ihr Spielplan da ist, antwortet der Dienst mit einer leeren Liste (2 Byte)
@@ -1040,7 +1069,7 @@ func Vorgaben() Einstellungen {
 			BezugUmkreis: map[string]int{"dwd_zehn_tu": 30000, "dwd_zehn_rr": 20000, "dwd_zehn_ff": 40000, "dwd_zehn_fx": 40000,
 				"dwd_schnee": 20000, "pegelonline": 10000, "dwd_phaenologie": 25000,
 				// Pollen: Abstand zum Gebiet, null innerhalb
-				"dwd_pollen": 5000, "dwd_uv": 80000},
+				"dwd_pollen": 5000, "dwd_uv": 80000, "uba_luft": 20000, "bfs_odl": 20000},
 		},
 		Quellen: map[string]Quelle{
 			"delfi_gtfs":          zip(true, 6*time.Hour, "", "https://download.gtfs.de/germany/free/latest.zip"),

@@ -161,6 +161,9 @@ WHERE s.da = 1 AND f.da = 1 AND f.auf = 1 AND f.n > 0 AND s.lat != 0`, clickhous
 		return nil, err
 	}
 	for _, x := range d.leih.freie {
+		if d.leih.stumm(x.system, d.jetzt()) {
+			continue
+		}
 		if x.station != 0 && stationen[x.station] {
 			continue // die Station zählt es schon
 		}

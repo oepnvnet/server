@@ -81,6 +81,10 @@ aktiv = true
 aktiv = true
 [quellen.dwd_uv]
 aktiv = true
+[quellen.uba_luft]
+aktiv = true
+[quellen.bfs_odl]
+aktiv = true
 [quellen.openligadb]
 aktiv = true
 [quellen.smard]

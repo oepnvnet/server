@@ -1,32 +1,33 @@
-# Große Messen ab 06.10.2026 (Veranstalter mit mehr als rund 50.000 Besuchern). Format: docs/betrieb.md, „Tabellen von Hand“.
-# Termine laut Messekalender messehostessen.info (Stand 28.09.2026, Angaben der Veranstalter), Spalte quelle: Seite des Veranstalters;
-# nicht jede Seite einzeln geprüft. Orte: Messegelände nach Wikidata (Frankfurt, Hannover, Friedrichshafen, München, Nürnberg, Köln, Berlin) oder
-# OpenStreetMap (Düsseldorf, Karlsruhe, Stuttgart, Essen, Erfurt). Auswahl: Fach- und Publikumsmessen mit großem Andrang; Besucherzahlen leer, keine belegt.
-# beginn, ende: erster und letzter Messetag; besucher: Angabe des Veranstalters zur letzten oder dieser Ausgabe, leer wenn keine.
-beginn,ende,name,ort,lat,lon,besucher,quelle
-2026-10-05,2026-10-07,EXPO REAL,Messe München,48.1356,11.6986,,https://exporeal.net
-2026-10-07,2026-10-11,Frankfurter Buchmesse,Messegelände Frankfurt,50.11139,8.64833,,https://www.buchmesse.de/en
-2026-10-10,2026-10-18,infa,Messegelände Hannover,52.32389,9.80278,,https://www.meine-infa.de
-2026-10-12,2026-10-16,Fakuma,Messe Friedrichshafen,47.67744,9.50634,,https://www.fakuma-messe.de/en/
-2026-10-13,2026-10-15,Chillventa,Messezentrum Nürnberg,49.41722,11.115,,https://www.chillventa.de
-2026-10-20,2026-10-23,EuroBLECH,Messegelände Hannover,52.32389,9.80278,,https://www.euroblech.com/en-gb.html
-2026-10-20,2026-10-23,glasstec,Messe Düsseldorf,51.25941,6.74603,,https://www.glasstec-online.com
-2026-10-24,2026-11-01,offerta,Messe Karlsruhe,48.98087,8.33042,,https://www.offerta.de
-2026-10-27,2026-10-29,it-sa,Messezentrum Nürnberg,49.41722,11.115,,https://www.itsa365.de/de-de/it-sa-expo-congress
-2026-10-27,2026-10-30,ORGATEC,Koelnmesse,50.94383,6.97454,,https://www.orgatec.com
-2026-10-29,2026-11-01,Reisen & Caravan,Messe Erfurt,50.95932,10.98967,,https://www.reisen-caravan.de
-2026-10-31,2026-11-08,CONSUMENTA,Messezentrum Nürnberg,49.41722,11.115,,https://www.consumenta.de
-2026-11-03,2026-11-05,ISPO Munich,Messe München,48.1356,11.6986,,https://ispo.mesago.com/muenchen/de/
-2026-11-04,2026-11-08,Bazaar Berlin,Messe Berlin,52.5039,13.2733,,https://www.bazaar-berlin.de/de
-2026-11-05,2026-11-08,ART COLOGNE,Koelnmesse,50.94383,6.97454,,https://www.artcologne.com
-2026-11-10,2026-11-12,BrauBeviale,Messezentrum Nürnberg,49.41722,11.115,,https://www.braubeviale.com
-2026-11-10,2026-11-13,electronica,Messe München,48.1356,11.6986,,https://www.electronica.de/en/
-2026-11-10,2026-11-13,EuroTier,Messegelände Hannover,52.32389,9.80278,,https://www.eurotier.com/de/
-2026-11-16,2026-11-19,MEDICA,Messe Düsseldorf,51.25941,6.74603,,https://www.medica.de
-2026-11-17,2026-11-20,Formnext,Messegelände Frankfurt,50.11139,8.64833,,https://formnext.mesago.com/frankfurt/en/
-2026-11-20,2026-11-22,Stuttgarter MesseHerbst,Messe Stuttgart,48.69404,9.19225,,https://www.messe-stuttgart.de
-2026-11-24,2026-11-26,SPS,Messezentrum Nürnberg,49.41722,11.115,,https://www.sps-nuernberg.de
-2026-11-25,2026-11-29,HEIM+HANDWERK,Messe München,48.1356,11.6986,,https://www.heim-handwerk.de/en/
-2026-11-26,2026-11-29,BOOT & FUN BERLIN,Messe Berlin,52.5039,13.2733,,https://www.boot-berlin.de
-2026-11-27,2026-12-06,ESSEN MOTOR SHOW,Messe Essen,51.42719,6.99234,,https://www.essen-motorshow.de/automobilmesse/
-2026-12-01,2026-12-03,VALVE WORLD EXPO,Messe Düsseldorf,51.25941,6.74603,,https://www.valveworldexpo.de
+# Große Messen ab 06.10.2026 (Veranstalter mit mehr als rund 50.000 Besuchern, dazu große Fachmessen). Format: docs/betrieb.md, „Tabellen von Hand“.
+# Termine laut Messekalender messehostessen.info (Stand 28.09.2026) und quelle, der Seite des Veranstalters; am 25.12.2026 mit den Abschluss-
+# berichten, Veranstaltern und der AUMA abgeglichen. ESSEN MOTOR SHOW: Der 27.11. ist der Vorschautag. Die ISPO fand 2026 in Amsterdam statt.
+# Orte: Messegelände nach Wikidata (Frankfurt, Hannover, Friedrichshafen, München, Nürnberg, Köln, Berlin) oder OpenStreetMap (Düsseldorf, Karlsruhe,
+# Stuttgart, Essen, Erfurt). besucher: Angabe des Veranstalters, meist gerundet („mehr als“), für die Ausgabe besucher_jahr, belegt durch besucher_quelle.
+# Offerta, Bazaar Berlin und VALVE WORLD EXPO: Zahl der letzten Ausgabe, für 2026 keine gefunden. MesseHerbst, HEIM+HANDWERK und BOOT & FUN: mit den
+# Messen, die zugleich auf dem Gelände liefen.
+beginn,ende,name,ort,lat,lon,besucher,besucher_jahr,besucher_quelle,quelle
+2026-10-05,2026-10-07,EXPO REAL,Messe München,48.1356,11.6986,42000,2026,https://exporeal.net/en/trade-fair/press/press-releases/detail/final-report-expo-real-2026.html,https://exporeal.net
+2026-10-07,2026-10-11,Frankfurter Buchmesse,Messegelände Frankfurt,50.11139,8.64833,236000,2026,https://www.boersenblatt.net/news/zuversichtlich-die-zukunft-445095,https://www.buchmesse.de/en
+2026-10-10,2026-10-18,infa,Messegelände Hannover,52.32389,9.80278,90000,2026,https://www.meine-infa.de/de/news/rueckblick-infa-2026/,https://www.meine-infa.de
+2026-10-12,2026-10-16,Fakuma,Messe Friedrichshafen,47.67744,9.50634,36278,2026,https://www.maschinenmarkt.vogel.de/fakuma-2026-jubilaeum-aussteller-besucher-karriere-freitag-a-08d6c2ebe21c94e90da203add54659d5/,https://www.fakuma-messe.de/en/
+2026-10-13,2026-10-15,Chillventa,Messezentrum Nürnberg,49.41722,11.115,36000,2026,https://www.chillventa.de/de-de/presse/pressemitteilungen/2026/10/abschlussmeldung-chillventa-2026,https://www.chillventa.de
+2026-10-20,2026-10-23,EuroBLECH,Messegelände Hannover,52.32389,9.80278,32336,2026,https://umformtechnik.net/blech/Inhalte/Aus-der-Branche/Technologie-Preistraeger-stehen-fuer-Innovationsschub,https://www.euroblech.com/en-gb.html
+2026-10-20,2026-10-23,glasstec,Messe Düsseldorf,51.25941,6.74603,27000,2026,https://www.metallbau-magazin.de/news/bilanz-zur-glasstec-4444076.html,https://www.glasstec-online.com
+2026-10-24,2026-11-01,offerta,Messe Karlsruhe,48.98087,8.33042,86816,2024,https://www.auma.de/messen-finden/details/?tfd=karlsruhe_offerta_222879,https://www.offerta.de
+2026-10-27,2026-10-29,it-sa,Messezentrum Nürnberg,49.41722,11.115,33000,2026,https://www.kommune21.de/k21-meldungen/messe-vermeldet-neuen-besucherrekord/,https://www.itsa365.de/de-de/it-sa-expo-congress
+2026-10-27,2026-10-30,ORGATEC,Koelnmesse,50.94383,6.97454,40000,2026,https://www.orgatec.com/pressreleases/pm_0271_2026_14_EN(GB).xml,https://www.orgatec.com
+2026-10-29,2026-11-01,Reisen & Caravan,Messe Erfurt,50.95932,10.98967,37000,2026,https://www.reisen-caravan.de/fileadmin/user_upload/Dokumente_RC/Allgemeine_Dokumente/RC26PI_Schlussbericht.pdf,https://www.reisen-caravan.de
+2026-10-31,2026-11-08,CONSUMENTA,Messezentrum Nürnberg,49.41722,11.115,113000,2026,https://www.radio8.de/nuernberg-consumenta-zieht-bilanz-511380/,https://www.consumenta.de
+2026-11-04,2026-11-08,Bazaar Berlin,Messe Berlin,52.5039,13.2733,33378,2025,https://www.auma.de/messen-finden/details/?tfd=berlin_bazaar-berlin_228030,https://www.bazaar-berlin.de/de
+2026-11-05,2026-11-08,ART COLOGNE,Koelnmesse,50.94383,6.97454,47000,2026,https://www.artcologne.com/pressreleases/pm_0570_2026_12_EN(US).xml,https://www.artcologne.com
+2026-11-10,2026-11-12,BrauBeviale,Messezentrum Nürnberg,49.41722,11.115,27000,2026,https://www.braubeviale.com/de-DE/presse/brau-beviale-2026-starker-treffpunkt-der-europaeischen-getraenkewirtschaft/,https://www.braubeviale.com
+2026-11-10,2026-11-13,electronica,Messe München,48.1356,11.6986,86000,2026,https://www.reporters.de/wirtschaft/electronica_2026_mit_besucherrekord-1628/,https://www.electronica.de/en/
+2026-11-10,2026-11-13,EuroTier,Messegelände Hannover,52.32389,9.80278,118000,2026,https://www.dlg.org/en/magazine/eurotier-2026-impulse-fuer-eine-zukunftsweisende-tierhaltung,https://www.eurotier.com/de/
+2026-11-16,2026-11-19,MEDICA,Messe Düsseldorf,51.25941,6.74603,70000,2026,https://www.arzt-wirtschaft.de/praxis/medica-neuheiten-von-der-weltgroessten-medizintechnik-messe,https://www.medica.de
+2026-11-17,2026-11-20,Formnext,Messegelände Frankfurt,50.11139,8.64833,38477,2026,https://www.fertigungstechnik.de/2026/12/01/so-war-die-formnext-2026/,https://formnext.mesago.com/frankfurt/en/
+2026-11-19,2026-11-22,Stuttgarter MesseHerbst,Messe Stuttgart,48.69404,9.19225,115000,2026,https://www.messe-stuttgart.de/kreativ/messe/rueckblick/kreativ-2026/,https://www.messe-stuttgart.de
+2026-11-24,2026-11-26,SPS,Messezentrum Nürnberg,49.41722,11.115,54901,2026,https://sps.mesago.com/nuernberg/en/expo.html,https://www.sps-nuernberg.de
+2026-11-25,2026-11-29,HEIM+HANDWERK,Messe München,48.1356,11.6986,82000,2026,https://aktuell.ganz-muenchen.de/heimhandwerk-und-food-life-2026-handwerk-zum-anfassen-und-genuss-zum-probieren/17509/,https://www.heim-handwerk.de/en/
+2026-11-26,2026-11-29,BOOT & FUN BERLIN,Messe Berlin,52.5039,13.2733,60000,2026,https://boatsinside.de/boot-und-fun-berlin-2026-bilanz,https://www.boot-berlin.de
+2026-11-27,2026-12-06,ESSEN MOTOR SHOW,Messe Essen,51.42719,6.99234,200000,2026,https://www.essen-motorshow.de/press/press-texts/detail-ems/essen-motor-show-2026-ten-days-celebrating-the-love-of-cars-2330,https://www.essen-motorshow.de/automobilmesse/
+2026-12-01,2026-12-03,VALVE WORLD EXPO,Messe Düsseldorf,51.25941,6.74603,8578,2024,https://www.valveworldexpo.de/de/Ausstellen/Informationen/Daten_Fakten,https://www.valveworldexpo.de

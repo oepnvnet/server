@@ -235,3 +235,58 @@ func TestUVIndex(t *testing.T) {
 		t.Fatalf("Freiburg: %v", werte)
 	}
 }
+
+// Echte Ozonwerte von Neuruppin und Berlin-Wedding über das Ende der Sommerzeit am 25.10.2026: Das UBA rechnet durchgehend in
+// MEZ. Die Erwartung stammt vom Berliner Messnetz: Es stempelt das Ende der Stunde mit Abstand zu UTC,
+// 69 µg/m³ um 14:00 UTC gehören also zur Stunde ab 13:00 UTC, beim UBA „14:00“.
+func TestUBALuftZeitIstMEZ(t *testing.T) {
+	p := NeuUBALuft()
+	p.setzeUmwelt(umweltAb)
+	a := verarbeite(t, p, antwort("uba_luft", "x/measures/json?component=3&scope=2", testZeit, testdatei(t, "uba_o3_zeitumstellung.json")))
+	werte := map[time.Time]float32{}
+	for _, z := range a.z["umwelt_punkt"] {
+		if z[1] != "o3_ug_m3" || z[4] != uint32(3600) {
+			t.Fatalf("Zeile: %v", z)
+		}
+		if z[2] == "121" {
+			werte[z[3].(time.Time)] = z[5].(float32)
+		}
+	}
+	// 33 Stunden ohne Lücke; fehlende Werte (null) bei Neuruppin bleiben weg
+	if len(werte) != 33 || len(a.z["umwelt_punkt"]) != 33+32 {
+		t.Fatalf("%d Werte in Wedding, %d zusammen", len(werte), len(a.z["umwelt_punkt"]))
+	}
+	for s, w := range map[string]float32{"2026-10-24 18:00": 39, "2026-10-24 19:00": 46, "2026-10-25 13:00": 69, "2026-10-26 02:00": 57} {
+		zeit, _ := time.Parse("2006-01-02 15:04", s)
+		if x, ok := werte[zeit]; !ok || x != w {
+			t.Errorf("%s UTC: %v (%v), erwartet %v", s, x, ok, w)
+		}
+	}
+	a = verarbeite(t, p, antwort("uba_luft", "x/meta/json?use=measure", testZeit, testdatei(t, "uba_stationen.json")))
+	o := a.z["umwelt_ort"]
+	if len(o) != 3 || o[0][1] != "121" || o[0][3] != float32(52.543) || o[0][4] != float32(13.3493) || o[0][7].(map[string]string)["art"] != "Hintergrund" ||
+		o[1][7].(map[string]string)["art"] != "Verkehr" {
+		t.Fatalf("Stationen: %v", o)
+	}
+}
+
+// Echte Datei vom 25.12.2026, vier Messstellen, eine davon ohne Wert.
+func TestBfSODL(t *testing.T) {
+	p := NeuBfSODL()
+	p.setzeUmwelt(umweltAb)
+	roh := testdatei(t, "bfs_odl.json")
+	a := verarbeite(t, p, antwort("bfs_odl", "x", testZeit, roh))
+	w, o := a.z["umwelt_punkt"], a.z["umwelt_ort"]
+	if len(w) != 3 || len(o) != 4 {
+		t.Fatalf("%d Werte und %d Messstellen, erwartet 3 und 4", len(w), len(o))
+	}
+	// Weilburg, Stunde von 22 bis 23 Uhr UTC
+	if w[0][2] != "065330171" || !w[0][3].(time.Time).Equal(time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)) || w[0][5] != float32(0.118) ||
+		o[0][2] != "Weilburg" || o[0][3] != float32(50.48) || o[0][4] != float32(8.24) || *o[0][5].(*float32) != 189 {
+		t.Fatalf("Weilburg: %v %v", w[0], o[0])
+	}
+	// eine andere Einheit darf nicht als µSv/h in die Tabelle
+	if err := p.Verarbeite(antwort("bfs_odl", "x", testZeit, []byte(strings.Replace(string(roh), "µSv/h", "nSv/h", 1))), &sammler{}); err == nil {
+		t.Error("andere Einheit ohne Fehler")
+	}
+}

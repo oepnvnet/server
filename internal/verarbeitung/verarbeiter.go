@@ -291,6 +291,10 @@ func parserFuer(format string) Parser {
 		return NeuPollen()
 	case "uvindex":
 		return NeuUVIndex()
+	case "uba-luft":
+		return NeuUBALuft()
+	case "bfs-odl":
+		return NeuBfSODL()
 	}
 	return nil
 }

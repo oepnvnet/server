@@ -116,11 +116,20 @@ func TestGleiswechselAusTageswertenEcht(t *testing.T) {
 		b, _ := json.Marshal(g)
 		return string(b)
 	}
+	fuelleGleise := func() (tage []time.Time, err error) {
+		_, err = ch.FuelleNach(ctx, e.Zeitzone, true, func(s datenbank.Nachschritt) error {
+			if s.Tabelle == "gleis_tag" {
+				tage = append(tage, s.Tag)
+			}
+			return nil
+		})
+		return tage, err
+	}
 	for i := range 3 {
 		schreibe(erster.AddDate(0, 0, i), "a", 300)
 	}
 	roh, rohOrt := frage(2, ""), frage(2, "Bdorf Hbf")
-	tage, err := ch.VerdichteGleise(ctx, e.Zeitzone)
+	tage, err := fuelleGleise()
 	if err != nil || len(tage) != 3 || !tage[0].Equal(erster.AddDate(0, 0, 2)) {
 		t.Fatalf("erster Lauf: %v %v", tage, err)
 	}
@@ -130,14 +139,14 @@ func TestGleiswechselAusTageswertenEcht(t *testing.T) {
 	if s := frage(2, "Bdorf Hbf"); s != rohOrt {
 		t.Errorf("am Bahnhof:\nroh      %s\nverdichtet %s", rohOrt, s)
 	}
-	if tage, err = ch.VerdichteGleise(ctx, e.Zeitzone); err != nil || len(tage) != 0 {
+	if tage, err = fuelleGleise(); err != nil || len(tage) != 0 {
 		t.Fatalf("ohne neue Zeilen: %v %v", tage, err)
 	}
 	// ein Tag kommt dazu und einer bekommt neue Zeilen; die Antwort kennt den neuen Tag schon vorher
 	schreibe(erster.AddDate(0, 0, 3), "a", 300)
 	roh = frage(3, "")
 	schreibe(erster, "b", 50)
-	if tage, err = ch.VerdichteGleise(ctx, e.Zeitzone); err != nil || len(tage) != 2 || !tage[1].Equal(erster) {
+	if tage, err = fuelleGleise(); err != nil || len(tage) != 2 || !tage[1].Equal(erster) {
 		t.Fatalf("zweiter Lauf: %v %v", tage, err)
 	}
 	if s := frage(3, ""); s == roh {

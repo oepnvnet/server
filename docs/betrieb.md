@@ -259,7 +259,7 @@ feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
 - datenbank: `ankunft_lauf_stand`, `ankunft_partition`, `ankunft_tag_loeschen`, `ankunft_umbau`, `datenbank_anlegen`,
   `datenstand`, `gtfs_inhalte`, `gtfs_versionen`, `leser_einrichten`, `loeschen`, `schema`, `verarbeitung_stand`,
   `verdichten`, `verdichten_runde`, `verdichten_zusammenfassen`, `verdichtung_abweichend`, `verdichtung_bautabellen`,
-  `verdichtung_doppelte`, `verdichtung_stand`
+  `verdichtung_doppelte`, `verdichtung_stand`, `nachfuellen_bauen`, `nachfuellen_offen`, `nachfuellen_stand`, `gleistage_bauen`, `gleistage_leeren`, `gleistage_stand`
 - Auskunft (rekonstruktion): `aufzeichnungsbeginn`, `baustellen`, `fahrplan_fahrten`, `fahrplan_fahrtinhalte`,
   `fahrplan_haltestellen`, `fahrplan_kalender`, `fahrplan_kalender_ausnahmen`, `fahrplan_linien`, `fakten_stand`,
   `fremde_fahrten`, `fremde_halte`, `fremde_linien`, `fremde_zeilen`, `gefragte_reisen`, `iris_gattungen`,
@@ -271,7 +271,7 @@ feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
   `anlagen_verlauf`, `bahnhoefe_im_netz`, `bahnhof_lage`, `bahnsteige_am`, `editor_datenstand`, `editor_frage`,
   `editor_werte`, `editor_zusatz`, `entstehung`, `erkunden_karte`, `erkunden_kennzahlen`, `erkunden_pivot`,
   `erkunden_rangliste`, `erkunden_verlauf`, `evas_fuer`, `gleiswechsel`, `gleiswechsel_luecke`, `gleiswechsel_namen`,
-  `karte_leih_erste`, `karte_leih_neue`, `karte_leih_stationen`, `karte_leih_systeme`, `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
+  `karte_leih_erste`, `karte_leih_neue`, `karte_leih_stationen`, `karte_leih_stunden`, `karte_leih_systeme`, `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
   `nutzung_rangliste`, `nutzung_suchen`, `nutzung_verteilt`, `orte_gemeinden`, `orte_standort`, `plan_netz`,
   `plan_version`, `puffer_am`, `suche_orte`, `ursachen`, `verbindungen_plan`, `verbindungen_werte`, `wetter_zu`,
   `zahlen_drittel`, `zahlen_fahrten`, `zahlen_gattungen`, `zahlen_spitze`, `zahlen_stufen`, `zahlen_tag`, `zahlen_verlauf`, `zusaetze`, `zusammenhang_land`,
@@ -1778,9 +1778,10 @@ damit viele Ausschnitte keine Abfragen kosten:
 - **Baustellen** liest die Auskunft höchstens alle 5 Minuten, wenn jemand die Ebene zeigt.
 - **Leihfahrzeuge** ebenso: Stationen aus `gbfs_station_status`, dazu freie Fahrzeuge, die sich in `editor.leih_rueckblick`
   (14 Tage) gemeldet haben; `gbfs_fahrzeug` bekommt nur bei Änderungen eine Zeile. Den Rückblick liest die Auskunft einmal
-  nach dem Start, je System und in Scheiben von 2 Mio. Zeilen, danach alle 5 Minuten nur neue Zeilen je Quelle. Meldet ein
-  Feed 24 Stunden nichts, zählen seine Fahrzeuge nicht. Am 24.12.2026 standen 23.879 von 75.706 freien Fahrzeugen länger
-  als 24 Stunden still und fehlten bis dahin. Nach einem Neuaufbau von `gbfs_fahrzeug` die Auskunft neu starten.
+  nach dem Start, je System und in Scheiben von 2 Mio. Zeilen, danach alle 5 Minuten ab der ersten
+  Stunde, deren Zeilenzahl sich geändert hat, auch wenn verspätete Zeilen dazukommen. Liegt sie über einen Tag zurück oder
+  sind Zeilen verschwunden, liest sie alles neu. Meldet ein Feed 24 Stunden nichts, zählen seine Fahrzeuge nicht. Am 24.12.2026 standen 23.879 von 75.706 freien Fahrzeugen länger
+  als 24 Stunden still und fehlten bis dahin.
 
 Namensnennung auf der Karte: Warnungen BBK (NINA) und Deutscher Wetterdienst, Baustellen Die Autobahn GmbH des Bundes, Aufzüge DB
 InfraGO, Leihfahrzeuge MobiData BW und die Anbieter.
@@ -2681,7 +2682,8 @@ Das Skript hängt die am 17.12.2026 gesicherten Nachträge (06.10. bis 16.12.202
 `/daten/oepnv/umwelt-nachtrag/roh/`) in den eigenen Rohspeicher ein und holt die Tage ab dem 17.12. nach (rund 90
 Minuten, ein Abruf je Sekunde); ein zweiter Aufruf setzt fort. Schlägt ein Abruf fehl, endet es mit Fehler und nennt die
 Quelle. Der Verarbeiter nimmt die Ordner von selbst auf, der eines Neuaufbaus ebenso.
-Pollenflug und UV-Index haben kein Archiv, der Nachtrag holt für sie nichts: Sie beginnen mit dem Ausrollen.
+Für `uba_luft` gibt es keine Sicherung, das Skript holt sie ganz ab dem 06.10.2026 (rund 400 Abrufe, 20 Minuten).
+Pollenflug, UV-Index und Gammadosis haben kein Archiv, der Nachtrag holt für sie nichts: Sie beginnen mit dem Ausrollen.
 Pegelonline (16.11. bis 17.12.2026 gesichert, 28,8 MB) braucht keinen Nachtrag: Der erste eigene Abruf holt 31 Tage.
 Liegen zwischen Sicherung und Einschalten mehr als 31 Tage (ab dem 17.01.2027), fehlen die Tage dazwischen für immer.
 
@@ -2711,9 +2713,12 @@ einmal je Takt (etwa die Stationsliste eines DWD-Verzeichnisses).
 | `dwd_phaenologie` | Blattverfärbung und Blattfall von Rotbuche und Stiel-Eiche je Meldestation | 06.10.2026 | täglich 07:00 | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `dwd_pollen` | Pollenflug-Gefahrenindex, acht Pollenarten in 27 Gebieten, Vorhersage für heute, morgen und übermorgen | ab dem Einschalten, kein Archiv | täglich 10:30 und 16:30 mit ETag, neu um 11 Uhr Ortszeit | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `dwd_uv` | UV-Index an 38 Stationen, Höchstwert für heute, morgen und übermorgen | ab dem Einschalten, kein Archiv | täglich 06:30 und 16:30 mit ETag | CC BY 4.0, „Deutscher Wetterdienst“ |
+| `uba_luft` | PM10, PM2,5, NO2 und Ozon, Stundenmittel an rund 420 Stationen (µg/m³) | 06.10.2026 | je Tag fünf Dateien, zwei Tage später um 02 Uhr UTC; Archiv ab 2016 | Quellenvermerk nach § 12a EGovG: „Umweltbundesamt mit Daten der Messnetze der Länder und des Bundes“, Änderungen kenntlich machen |
+| `bfs_odl` | Ortsdosisleistung (Gammastrahlung) je Stunde an rund 1.700 Messstellen; steigt bei Regen | ab dem Einschalten, kein Archiv | stündlich um :50 eine Datei mit der letzten Stunde aller Messstellen | dl-de/by-2.0, „Bundesamt für Strahlenschutz“ |
 | `openligadb` | Spiele der 1. bis 3. Liga und des DFB-Pokals 2026/27 und 2027/28 vom Anstoß bis zwei Stunden danach im Heimstadion (Tabelle `stadien`) | 06.10.2026 | täglich 04:10, acht Dateien (2027/28 leer, bis der Spielplan steht); zur Saison 2028/29 die Adressen ergänzen | ODbL 1.0, „OpenLigaDB (ODbL)“; Stadien Wikidata (CC0) |
 | `rki` | Viruslast im Abwasser je Kläranlage und Tag (AMELAG); Influenzafälle und Arztbesuche wegen Atemwegserkrankungen je Land und Woche | 06.10.2026 | täglich 06:20 mit ETag, neu meist einmal die Woche | CC BY 4.0, „Robert Koch-Institut“; keine Seite zeigt es (`umwelt_quelle.oeffentlich = 0`), bis der Betreiber das Ergebnis gesehen hat |
 | `kalender` (gerechnet) | Zeitumstellung, Fahrplanwechsel, Zahltag (letzter Bankarbeitstag: Gehälter und Renten), Black Friday, Adventszeit und -samstage, Karneval; je Land Feiertage, Schulferien, Brückentage; je Kreis Sonnenaufgang, -untergang, Ende der Dämmerung und Tageslicht in Minuten | 06.10.2026 bis heute + `kalender_vorlauf_tage` (400) | Umweltlauf einmal am Tag; Feiertage und Ferien zwei Abrufe je Jahr bei der OpenHolidays API | gerechnet; „OpenHolidays API“ |
+| `inkar` | je Kreis Pkw je 1.000 Einwohner, Haushaltseinkommen je Einwohner und Monat, Anteil der Ein- und Auspendler, Weg zur nächsten Haltestelle, Fahrzeit mit dem Pkw zum nächsten Fernbahnhof (Profil) | Stand 2022 bis 2024, Ausgabe 07/2025 | Umweltlauf, aus der eingebauten Tabelle `inkar.csv` | dl-de/by-2.0, „BBSR Bonn 2025“; Auswahl, gerundet |
 | `hand_streiks`, `hand_messen`, `hand_konzerte`, `hand_semester` | Tabellen von Hand, siehe unten | 06.10.2026 | Umweltlauf | eigene Zusammenstellung, Quelle je Zeile |
 
 Jede Seite, die Werte zeigt, nennt die Namensnennung aus `umwelt_quelle` (`namensnennung`, `lizenz`, `bedingungen`).
@@ -2722,7 +2727,12 @@ WSV ([Nutzungsbedingungen](https://www.pegelonline.wsv.de/gast/nutzungsbedingung
 ([openligadb.de](https://www.openligadb.de/); eine veröffentlichte abgeleitete Datenbank bleibt ODbL, Zahlen auf einer
 Seite zu zeigen ist frei), RKI (CC BY 4.0, je Repository in `LIZENZ`), Wikidata (CC0). Am 25.12.2026: Pollenflug und UV-Index liegen außerhalb des
 CDC-Bereichs, für sie gilt der [Copyright-Hinweis des DWD](https://www.dwd.de/copyright) (Geodaten unter CC BY 4.0 mit
-Quellenvermerk). Alle Abrufe senden
+Quellenvermerk). Die [Bedingungen der Luftdaten](https://luftdaten.umweltbundesamt.de/datenschutz-haftung-und-urheberrecht)
+erlauben, die Daten kommerziell und nicht kommerziell zu vervielfältigen, zu verändern, zu verbinden und weiterzugeben; das
+Umweltbundesamt steht im Quellenvermerk, Änderungen auch. Die Lizenz CC BY-NC-ND dort gilt für Texte und Grafiken, nicht für
+die Daten. Das BfS gibt seine Messdaten nach den [Nutzungsbedingungen](https://www.imis.bfs.de/geoportal/resources/sitepolicy.html)
+des Geoportals unter „freien Datenlizenzen“ heraus (GeoNutzV oder dl-de/by-2.0, „auch für die ODL-Datenschnittstelle“); die
+Metadaten der Messstellen auf [GovData](https://www.govdata.de/) nennen dl-de/by-2.0. Alle Abrufe senden
 `abruf.nutzeragent` (Name des Projekts und Adresse des Quellcodes, keine Person).
 
 ### Platz und Abrufe je Tag
@@ -2743,6 +2753,8 @@ DWD-ZIPs, die sich nicht weiter packen lassen. Der Nachtrag vom 17.12.2026 liegt
 | `dwd_warnwetter` | 1 | 35 KB | 35 KB | 47 KB | 1.600 |
 | `dwd_phaenologie` | 3 | 2 MB | nur bei Änderung, 0,1 MB | unter 1 KB | 10 |
 | `dwd_pollen`, `dwd_uv` | 4 (ETag) | 19 KB | unter 5 KB | unter 5 KB (geschätzt) | 830 |
+| `uba_luft` | 5 | 2,7 MB | rund 0,2 MB (geschätzt) | rund 60 KB (geschätzt) | 33.000 |
+| `bfs_odl` | 24 | 21 MB | rund 1,5 MB (geschätzt) | rund 80 KB (geschätzt) | 38.000 |
 | `openligadb` | 4 | 1,5 MB | nur bei Änderung, 0,1 MB | 1 KB | 12 |
 | `rki` | 3 (ETag) | neu meist einmal die Woche 62 MB | im Mittel 2,6 MB (18 MB je Fassung) | 2 KB | 520 |
 | `smard` | 12 | 0,1 MB | 20 KB | unter 1 KB | 96 |
@@ -2775,13 +2787,15 @@ Stellen), `substring(ags, 1, 5)` (Kreis), `substring(ags, 1, 2)` (Land; `'00'` i
 
 Merkmale in `umwelt_profil`: `flaeche_km2`, `einwohner`, `einwohner_je_km2`, `verstaedterung` (1 dicht, 2 mittel, 3
 gering besiedelt), `mitte_lat`, `mitte_lon` (Destatis, je Gemeinde); `gisd_wert`, `gisd_quintil` (RKI, je Gemeinde und
-Kreis). Größen in `umwelt_gebiet`: `netzlast_mwh`, `wind_land_mwh`, `wind_see_mwh`, `photovoltaik_mwh` (SMARD),
+Kreis); `pkw_je_1000`, `haushaltseinkommen_euro`, `einpendler_prozent`, `auspendler_prozent`, `haltestelle_entfernung_m` (zur
+nächsten Haltestelle mit mindestens 20 Abfahrten am Tag), `pkw_min_fernbahnhof` (INKAR, je Kreis). Größen in `umwelt_gebiet`: `netzlast_mwh`, `wind_land_mwh`, `wind_see_mwh`, `photovoltaik_mwh` (SMARD),
 `influenza_faelle`, `influenza_inzidenz`, `are_konsultationen_je_100000` (RKI, je Land und Woche), `sonnenaufgang_min`,
 `sonnenuntergang_min`, `daemmerung_ende_min`, `tageslicht_min` (Kalender, je Kreis). Größen in `umwelt_punkt`: `sichtweite_m` (DWD Stunde, `zeit` = MESS_DATUM minus eine Stunde), `temperatur_c`, `temperatur_boden_c`, `feuchte_prozent`, `niederschlag_mm`, `wind_ms`,
 `boe_ms` (DWD 10 Minuten, `zeit` = MESS_DATUM minus 10 Minuten); `niederschlag_mm`, `schneehoehe_cm`, `neuschnee_cm`
 (DWD Tag, `zeit` = MESS_DATUM, Messzeitraum nach der Beschreibung des DWD); `wasserstand_cm`, `abfluss_m3s`
 (Pegelonline); `pollen_<art>` (DWD, `ort` = Nummer des Gebiets, Stufe 0 bis 3 in halben Schritten: „1-2“ ist 1,5) und
 `uv_index` (DWD), beide Vorhersagen: Der neueste Abruf gilt, und fällt ein Tag aus, bleibt die Vorhersage vom Tag davor;
+`no2_ug_m3`, `o3_ug_m3`, `pm10_ug_m3`, `pm25_ug_m3` (UBA, siehe unten); `gammadosis_usv_h` (BfS);
 `niederschlag_mm` je Rasterzelle, dazu `zellen_gemessen` und `zellen_mit_niederschlag` unter
 `ort = 'gesamt'` (RADOLAN: fehlt eine Zelle in einer Stunde mit Summenzeile, fiel dort nichts); `abwasser_<erreger>_messung`
 und `_kurve` (RKI, `ort` = `<Land>:<Standort>`, etwa `05:Aachen`, passt auf `concat(substring(ags, 1, 2), ':',
@@ -2789,10 +2803,21 @@ gemeinde)`). Arten in `umwelt_ereignis`: `spiel`, `laubfaerbung`, `laubfall`, di
 (`glaette`, `nebel`, `regen`, `schneedecke`, `wind`, `gewitter` …), `streik`, `messe`, `konzert`, `vorlesungszeit`,
 `vorlesungsfrei`.
 
+**Zeiten der Luftdaten.** Das UBA rechnet das ganze Jahr in MEZ (UTC+1), der Schlüssel eines Werts ist der Beginn der
+Stunde. Der Hinweis in den Antworten der API („in der jeweils zum Messzeitpunkt gültigen Zeit (MEZ bzw. MESZ)“) stimmt nicht:
+Am 29.03.2026 liefert sie die Stunde 02:00, die es in der Sommerzeit nicht gibt, und die Werte der Station Berlin-Wedding
+sind im Juli, Oktober und Dezember 2026 mit demselben festen Abstand gleich denen des
+[Berliner Messnetzes](https://luftdaten.berlin.de/api/doc), das UTC-Abstände mitschreibt (geprüft am 25.12.2026, 123
+Stunden, keine Abweichung). Die Stationen einer Punktreihe trägt `umwelt_ort.daten` mit `art` (`Hintergrund`, `Verkehr`,
+`Industrie`) und `umgebung`.
+
 `umwelt_bezug` baut der Umweltlauf einmal am Tag: Mitte jeder Gemeinde = Mittel der Halte der letzten zwei Tage in
 `ankunft`, dazu je Quelle aus `umwelt.bezug_umkreis` der nächste Ort (Meter; Vorgabe Temperatur 30 km, Niederschlag
-20 km, Wind 40 km, Schnee 20 km, Pegel 10 km, Phänologie 25 km, UV-Index 80 km ohne Stationen ab 1.000 m Höhe); weiter
-entfernte Gemeinden bekommen keine Zeile. Beim Pollenflug zählt statt des nächsten Orts das Gebiet, in dem die Gemeinde liegt
+20 km, Wind 40 km, Schnee 20 km, Pegel 10 km, Phänologie 25 km, UV-Index 80 km ohne Stationen ab 1.000 m Höhe, Luftdaten
+20 km und nur Stationen der Art „Hintergrund“ mit NO2, weil Stationen an Hauptstraßen und Fabriken nur ihre Umgebung messen,
+Gammadosis 20 km); weiter entfernte Gemeinden bekommen keine Zeile. Eine Gemeinde behält ihren Ort, bis ein anderer mehr als 2 km näher liegt oder er 30
+Tage nichts gemeldet hat: Jeder Wechsel rechnet die Zusammenhänge aller Tage neu. Beim Pollenflug zählt statt des nächsten Orts
+das Gebiet, in dem die Gemeinde liegt
 (Umrisse des DWD in `internal/umwelt/tabellen/pollengebiete.csv`, auf rund 1 km vereinfacht).
 
 ### Tabellen von Hand
@@ -2800,16 +2825,26 @@ entfernte Gemeinden bekommen keine Zeile. Beim Pollenflug zählt statt des näch
 CSV in `internal/umwelt/tabellen/` (eingebaut; `umwelt.tabellen` nennt stattdessen einen Ordner): UTF-8, Komma,
 Zeilen mit `#` am Anfang sind Bemerkungen, die erste andere Zeile nennt die Spalten. Jede Zeile braucht in `quelle`
 die Adresse, die sie belegt. Der Umweltlauf weist eine Tabelle mit einer Zeile ohne Adresse, mit Ende vor Beginn oder
-mit einem Gebiet, das kein AGS-Präfix ist, ganz ab (Log „Umweltlauf unterbrochen“). Zeiten: `JJJJ-MM-TT` (ganzer Tag)
+mit einem Gebiet, das kein AGS-Präfix ist, ganz ab (Log „Umweltlauf unterbrochen“). Eine gestrichene oder verschobene Zeile
+verschwindet beim nächsten Umweltlauf auch aus `umwelt_ereignis`. Zeiten: `JJJJ-MM-TT` (ganzer Tag)
 oder `JJJJ-MM-TT HH:MM` (Ortszeit).
 
-| Tabelle | Spalten | Stand 17.12.2026 |
+| Tabelle | Spalten | Stand 25.12.2026 |
 |---|---|---|
-| `streiks` | `beginn`, `ende`, `gebiet` (AGS-Präfixe mit Komma, `00` bundesweit), `betreiber`, `verkehr` (`bahn`, `nahverkehr`, `beides`), `name`, `quelle`, `vollstaendig` | GDL bei der Saarbahn (43 Abschnitte, 8.10. bis 16.12.), Verdi bei SWEG Bus (2. bis 6.11.) und regiobus Hannover (2., 4., 6.11.); bei der DB kein Streik (Friedenspflicht). Unvollständig: örtliche Streiks können fehlen |
-| `messen` | `beginn`, `ende`, `name`, `ort`, `lat`, `lon`, `besucher`, `quelle` | 26 große Messen von EXPO REAL bis VALVE WORLD EXPO; Termine laut Messekalender und Seite des Veranstalters, nicht jede einzeln geprüft; ohne Besucherzahlen |
+| `streiks` | `beginn`, `ende`, `gebiet` (AGS-Präfixe mit Komma, `00` bundesweit), `betreiber`, `verkehr` (`bahn`, `nahverkehr`, `beides`), `name`, `quelle`, `vollstaendig` | GDL bei der Saarbahn (43 Abschnitte, 8.10. bis 16.12.), Verdi bei SWEG Bus (23.10., 2. bis 6.11.), regiobus Hannover (2., 4., 6., 8. und 9.11.), ÜSTRA (9.11., ein Betriebshof) und AVG Karlsruhe (13.11.); bei der DB kein Streik (Friedenspflicht). Unvollständig: örtliche Streiks können fehlen |
+| `messen` | `beginn`, `ende`, `name`, `ort`, `lat`, `lon`, `besucher`, `besucher_jahr`, `besucher_quelle`, `quelle` | 25 große Messen von EXPO REAL bis VALVE WORLD EXPO, Termine geprüft; Besucher laut Veranstalter, bei drei Messen von der letzten Ausgabe |
 | `konzerte` | wie `messen` | keine Stadionkonzerte in diesem Zeitraum; NFL-Spiel in München (15.11.) und elf Konzerte der Festhalle Frankfurt. Unvollständig: Hallen in Berlin, Hamburg, Köln, Düsseldorf, München |
-| `semester` | `hochschule`, `ort`, `lat`, `lon`, `studierende`, `art` (`vorlesungszeit`, `vorlesungsfrei`), `beginn`, `ende`, `quelle` | LMU, TUM, FU Berlin, Universität Hamburg, Universität zu Köln. Unvollständig: weitere große Hochschulen |
-| `stadien` | `verein`, `wikidata_verein`, `stadion`, `wikidata_stadion`, `lat`, `lon`, `quelle` | 72 Gastgeber der Saison 2026/27, 62 mit Stadion aus Wikidata; ohne Ort zehn Amateurvereine im Pokal (sie spielen oft woanders) |
+| `semester` | `hochschule`, `ort`, `lat`, `lon`, `studierende`, `art` (`vorlesungszeit`, `vorlesungsfrei`), `beginn`, `ende`, `quelle` | 23 der 24 Universitäten mit mehr als 25.000 Studierenden vor Ort (Hochschulkompass der HRK), es fehlt Erlangen-Nürnberg; bei sechs ist keine Weihnachtspause belegt |
+| `stadien` | `verein`, `wikidata_verein`, `stadion`, `wikidata_stadion`, `lat`, `lon`, `quelle` | 72 Gastgeber der Saison 2026/27, 63 mit Stadion; ohne Ort neun Amateurvereine, die in der ersten Pokalrunde vor der Aufzeichnung ausschieden |
+
+### INKAR
+
+`internal/umwelt/tabellen/inkar.csv` hält sechs Kennzahlen je Kreis aus dem Atlas INKAR des BBSR. Sie kommt nicht über den
+Sammler: Die Gesamtdatei hat 434 MB, entpackt 6,8 GB, und erscheint einmal im Jahr. Für eine neue Ausgabe die Kennzahlen in
+der Anwendung auf [inkar.de](https://www.inkar.de/) für die Ebene Kreise mit dem neuesten Jahr abrufen (Kennungen 13201, 6011,
+13301, 13302, 13114, 13103) und die Tabelle ersetzen, danach Ausgabe und Jahr der Namensnennung in `internal/umwelt/lauf.go`.
+Lizenz laut der [Seite des BBSR](https://www.bbsr.bund.de/BBSR/DE/daten-karten/raumentwicklung/2025/inkar.html), geprüft am
+25.12.2026: Datenlizenz Deutschland, Namensnennung, Version 2.0.
 
 ### Abfragen je Form
 
@@ -3021,8 +3056,9 @@ Ergebnis.
 1. **Tageswerte** (`zusammenhang_tag`): je Frage, Verkehrsmittel, Ort (Kreis, bei Spielen Entfernung, Stadion und
    Haltestelle), Tageszeit, Art des Tages und Tag die Halte mit und ohne das Ereignis. Eine Abfrage je Frage und Tag mit zwei
    Threads und höchstens 1,5 GB, zusammen rund 0,9 MB am Tag. `zusammenhang_lauf` merkt sich je Tag, woraus er gerechnet ist: Fassung der Frage, Stand der
-   Fakten und Fingerabdruck der Umweltdaten. Ändert sich eines davon (`fakten-neu`, ein Nachtrag, ein berichtigter Messwert,
-   ein verlegtes Spiel), rechnet der Tag neu. Ein neuer Abruf mit denselben Werten ändert nichts.
+   Fakten, Fingerabdruck der Umweltdaten und der Zuordnung von Gemeinden zu Stationen. Ändert sich eines davon (`fakten-neu`, ein Nachtrag, ein berichtigter Messwert,
+   ein verlegtes Spiel, eine andere Station), rechnet der Tag neu. Ein neuer Abruf mit denselben Werten ändert nichts. Zeilen
+   einer älteren Fassung zählen nie, auch solange ihr Tag noch auf Umweltdaten wartet.
 2. **Aussagen** (`zusammenhang_aussage`): eine je Frage und Verkehrsmittel, als JSON mit Zahl der Tage, Vergleich,
    Unsicherheit und Quellen. Mit 79 Tagen (11,6 Mio. Zeilen) dauert das auf dem Server rund 35 s.
 
@@ -3139,7 +3175,14 @@ nach 14 s, in `system.query_log` am 17. und 19.11.2026 mehrfach. „Zusammenhän
   die Fahrten mit ihrer Länge, die größte Verspätung und die Ausreißer je Quelle. Die Abfragen eines Tages brauchen am Server
   nacheinander 1,0 statt 7 bis 8 s und laufen nebeneinander. Verspätungen über 9 Stunden speichert die Auskunft als
   32.767 Sekunden; dieser Wert zählt nicht mehr als größte Verspätung.
-- **Gleiswechsel** liest `gleis_tag`: je Tag, Station und Stunde die Halte mit Gleisangabe und die mit anderem Gleis. Die
-  Auskunft, die Fakten schreibt, baut alle 10 Minuten die Tage neu, zu denen `iris_plan` oder `iris_aenderung` Zeilen bekam, und
-  holt nach dem ersten Start alle nach (Log „Gleiswechsel je Tag gezählt“). Fehlt ein Tag noch, rechnet die Antwort mit den
-  Angaben je Halt. Die letzten Stunden (`stunden`) rechnet sie immer so.
+- **Gleiswechsel** liest `gleis_tag`: je Tag, Station und Stunde die Halte mit Gleisangabe und die mit anderem Gleis. Fehlt ein
+  Tag noch, rechnet die Antwort mit den Angaben je Halt. Die letzten Stunden (`stunden`) rechnet sie immer so.
+- **Nachfüllen** (`datenbank.FuelleNach`): Die Auskunft, die Fakten schreibt, hält `ankunft_drittel` und `gleis_tag` alle
+  10 Minuten auf dem Stand. Ein Tag entsteht neu, wenn `ankunft_drittel` andere Summen hat als `ankunft_tag` (auch nach einem
+  Rückweg auf eine Version, die die Tabelle nicht kennt) oder wenn sich der Inhalt von `iris_plan` oder `iris_aenderung` geändert
+  hat: die letzten drei Tage bei jedem Lauf, alle übrigen einmal am Tag. Bis dahin rechnet „Zahlen“ den Tag über `ankunft`.
+- Nach dem ersten Ausrollen fehlen alle Tage. Das Nachfüllen beginnt, wenn die erste Runde der laufenden Fakten steht (spätestens
+  nach 15 Minuten), baut einen Tag nach dem anderen auf einem Kern und pausiert nach jedem so lang, wie er brauchte. Am
+  25.12.2026 dauerte ein Tag mit 15 Mio. Halten am Server 4,7 s für die Drittel (308 MB) und 1,8 s für die Gleise (580 MB). Bei
+  80 Tagen sind das 9 Minuten Rechenzeit, mit den Pausen rund 18. Log am Ende: „Drittel der Fahrt und Gleiswechsel
+  nachgefüllt“. Die Zusammenhänge im Verarbeiter warten darauf, höchstens 45 Minuten.

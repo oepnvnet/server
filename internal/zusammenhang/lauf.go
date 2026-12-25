@@ -137,9 +137,9 @@ func (l *Lauf) Runde(ctx context.Context) error {
 		}
 		var da map[time.Time]bool
 		for _, t := range tage {
-			faktenNeu := !t.gerechnet || !t.faktenAlt.Equal(t.fakten)
+			neuRechnen := !t.gerechnet || !t.faktenAlt.Equal(t.fakten) || t.bezug != u.bezug
 			geaendert := u.geaendert(t.tag)
-			if !faktenNeu && !geaendert.After(t.geprueft) {
+			if !neuRechnen && !geaendert.After(t.geprueft) {
 				continue
 			}
 			stand, vollstaendig, err := u.stand(ctx, t.tag)
@@ -149,7 +149,7 @@ func (l *Lauf) Runde(ctx context.Context) error {
 			if !vollstaendig {
 				continue
 			}
-			if faktenNeu || stand != t.umwelt {
+			if neuRechnen || stand != t.umwelt {
 				if da == nil {
 					if da, err = l.vorhanden(ctx, f); err != nil {
 						return err
@@ -160,7 +160,7 @@ func (l *Lauf) Runde(ctx context.Context) error {
 				}
 				neu++
 			}
-			if err := l.db.Schreibe(ctx, "zusammenhang_lauf", [][]any{{f.name, t.tag, l.fassung(f), t.fakten, sekunde(l.jetzt()), stand, sekunde(geaendert)}}); err != nil {
+			if err := l.db.Schreibe(ctx, "zusammenhang_lauf", [][]any{{f.name, t.tag, l.fassung(f), t.fakten, sekunde(l.jetzt()), stand, sekunde(geaendert), u.bezug}}); err != nil {
 				return err
 			}
 		}
@@ -199,11 +199,12 @@ type tagesstand struct {
 	faktenAlt   time.Time // Stand der Fakten bei der letzten Rechnung
 	umwelt      uint64    // Fingerabdruck der Umweltdaten bei der letzten Rechnung
 	geprueft    time.Time // neuester Abruf, der darin steckt
+	bezug       uint64    // Zuordnung der Gemeinden bei der letzten Rechnung
 }
 
 // tage liefert die abgeschlossenen Tage in ihrer Reihenfolge.
 func (l *Lauf) tage(ctx context.Context, f frage) ([]tagesstand, error) {
-	rows, err := l.db.Zeilen(ctx, abfrageOffen, "SELECT a.tag, a.geschrieben, z.fassung = ?, z.fakten, z.umwelt, z.geprueft FROM (SELECT tag, geschrieben FROM ankunft_lauf FINAL WHERE abgeschlossen = 1 AND tag >= toDate(?)) AS a"+
+	rows, err := l.db.Zeilen(ctx, abfrageOffen, "SELECT a.tag, a.geschrieben, z.fassung = ?, z.fakten, z.umwelt, z.geprueft, z.bezug FROM (SELECT tag, geschrieben FROM ankunft_lauf FINAL WHERE abgeschlossen = 1 AND tag >= toDate(?)) AS a"+
 		" LEFT JOIN (SELECT * FROM zusammenhang_lauf FINAL WHERE frage = ?) AS z ON z.tag = a.tag ORDER BY a.tag", l.fassung(f), l.e.Umwelt.Ab, f.name)
 	if err != nil {
 		return nil, fmt.Errorf("Tage der Frage %s lassen sich nicht lesen: %w", f.name, err)
@@ -213,7 +214,7 @@ func (l *Lauf) tage(ctx context.Context, f frage) ([]tagesstand, error) {
 	for rows.Next() {
 		var t tagesstand
 		var gleich uint8
-		if err := rows.Scan(&t.tag, &t.fakten, &gleich, &t.faktenAlt, &t.umwelt, &t.geprueft); err != nil {
+		if err := rows.Scan(&t.tag, &t.fakten, &gleich, &t.faktenAlt, &t.umwelt, &t.geprueft, &t.bezug); err != nil {
 			return nil, err
 		}
 		t.gerechnet = gleich == 1
@@ -363,10 +364,12 @@ func (l *Lauf) quellen(ctx context.Context) (map[string]Quelle, error) {
 	return m, rows.Err()
 }
 
-// lies gibt die Tageswerte einer Frage und eines Verkehrsmittels in der Reihenfolge der Schichten an nimm.
+// lies gibt die Tageswerte einer Frage und eines Verkehrsmittels in der Reihenfolge der Schichten an nimm. Es zählen nur Tage,
+// die mit der heutigen Fassung gerechnet sind: Ein Tag, der auf Umweltdaten wartet, hat noch Zeilen der älteren.
 func (l *Lauf) lies(ctx context.Context, f frage, art string, nimm func(zeile)) error {
 	rows, err := l.db.Zeilen(ctx, abfrageTageswert, "SELECT toString(ort), band, tagart, tag, teil, alle, echt, halte, spaet, stationen FROM zusammenhang_tag"+
-		" WHERE frage = ? AND art = ? ORDER BY ort, band, tagart, tag, teil"+sparsam, f.name, art)
+		" WHERE frage = ? AND art = ? AND tag IN (SELECT tag FROM zusammenhang_lauf FINAL WHERE frage = ? AND fassung = ?) ORDER BY ort, band, tagart, tag, teil"+sparsam,
+		f.name, art, f.name, l.fassung(f))
 	if err != nil {
 		return fmt.Errorf("Tageswerte der Frage %s lassen sich nicht lesen: %w", f.name, err)
 	}

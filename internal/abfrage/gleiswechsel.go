@@ -55,14 +55,14 @@ var (
 )
 
 // gleisQuelle wählt, woraus die Zahlen kommen: ganze Tage aus gleis_tag, die letzten Stunden aus den Angaben je Halt. Fehlt
-// in gleis_tag ein Tag, den IRIS hat (nach dem ersten Start holt ihn datenbank.VerdichteGleise nach), rechnet die Abfrage
+// in gleis_tag ein Tag, den IRIS hat (nach dem ersten Start holt ihn datenbank.FuelleNach nach), rechnet die Abfrage
 // ebenfalls je Halt; der heutige fehlt kurz nach Mitternacht und zählt dann noch nicht.
 func (d *Dienst) gleisQuelle(ctx context.Context, fenster musterFenster, bahnhof bool, par []any) (string, error) {
 	eva := ""
 	if bahnhof {
 		eva = " AND eva IN (@evas)"
 	}
-	if fenster.stunden == 0 {
+	if fenster.stunden == 0 && d.e.Verdichten { // ohne editor.verdichten hält niemand gleis_tag frisch
 		var fehlen uint64
 		if err := d.zeilen(ctx, abfrageGleiswechselLuecke, "SELECT uniqExact(betriebstag) FROM iris_plan WHERE betriebstag BETWEEN toDate(@von) AND toDate(@bis) AND (betriebstag < toDate(@heute) OR @von = @heute)"+
 			" AND betriebstag NOT IN (SELECT tag FROM gleis_tag GROUP BY tag)", append(par, clickhouse.Named("heute", d.ortsTag(d.jetzt()))), func(rows driver.Rows) error { return rows.Scan(&fehlen) }); err != nil {
