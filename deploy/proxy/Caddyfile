@@ -6,9 +6,15 @@
 	#   docker compose exec proxy caddy reload --config /etc/caddy/Caddyfile
 	admin localhost:2019
 	servers {
-		# Der vorgeschaltete Proxy nennt die Adresse des Besuchers in X-Forwarded-For. Nur wenn die Gegenstelle als
-		# vertraut gilt, reicht Caddy die Kopfzeile unverändert weiter; die Auskunft liest daraus die erste Adresse.
+		# Der vorgeschaltete Proxy nennt die Adresse des Besuchers in X-Forwarded-For. Mit strict zählt die letzte
+		# Adresse, die nicht zu einem vertrauten Proxy gehört: eine vom Besucher selbst vorangestellte gilt nicht.
 		trusted_proxies static private_ranges 100.64.0.0/10
+		trusted_proxies_strict
+		# Wer den Inhalt seiner Anfrage nicht in dieser Zeit schickt, wird getrennt. Ohne Grenze hielten langsame
+		# Anfragen ihre Verbindungen beliebig lange offen und füllten den Speicher. Antworten dürfen länger dauern.
+		timeouts {
+			read_body 10s
+		}
 	}
 	# Kennzahlen der Anfragen (caddy_http_*) für Prometheus, ohne Aufteilung nach Namen: per_host würde jeden
 	# erfundenen Namen unter *.oepnv.net als eigene Reihe zählen
@@ -142,6 +148,9 @@
 		# Beim Ausrollen hören zwei Auskünfte auf diesen Namen (auskunft-b in deploy/zweit/compose.yml). Nimmt eine keine
 		# Verbindung an, weil sie noch lädt oder sich beendet, nimmt Caddy beim selben Versuch die andere.
 		reverse_proxy oepnv-zweit-auskunft-1:8083 {
+			# Die Auskunft zählt und sperrt nach diesen Kopfzeilen, deshalb nur die geprüfte Adresse, nicht die mitgeschickte
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Real-Ip {client_ip}
 			# Ist gar keine offen, wartet die Anfrage so lange, statt zu scheitern
 			lb_try_duration 20s
 			# Antworten mit Fortschritt (/reise/zeiten) sofort weiterreichen

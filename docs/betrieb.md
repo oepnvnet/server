@@ -345,7 +345,10 @@ nennt (sonst ginge `X-Forwarded-For` verloren), und jede Zeile aus `deploy/proxy
 https://oepnv.net und ein Text, der in der Antwort stehen muss. Misslingt eine Prüfung, schreibt es die gesicherte
 Datei zurück und lädt erneut. Die letzten zehn Stände liegen als `Caddyfile.<Zeitstempel>` daneben. Den Container des
 Eingangs nie neu starten oder neu erstellen und `oepnv-proxy-eingang` nicht anfassen: beides trennt laufende
-Verbindungen.
+Verbindungen. Mehr Speicher bekommt er im Betrieb mit `docker update --memory 1g --memory-swap 1g oepnv-proxy-proxy-1`.
+
+Der Inhalt einer Anfrage muss binnen zehn Sekunden da sein (`read_body`), sonst trennt der Eingang. Antworten dürfen
+länger dauern. An die Auskunft gibt er in `X-Forwarded-For` und `X-Real-Ip` nur die geprüfte Adresse des Besuchers.
 
 ```bash
 WAECHTER_STUNDEN=48 bash deploy/anmeldung/eingang-neu-laden.sh   # nach dem Neuladen 48 Stunden wachen
