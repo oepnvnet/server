@@ -14,6 +14,9 @@ in Konfiguration, Datenformat oder API.
 - Fällt auch der Ersatz eines Zugs aus, erfährt es, wer am Bahnsteig wartet. Der Vorlauf beginnt nicht mehr mit einer Prognose,
   die nicht galt, und Züge dreier Unternehmen gelten nur als derselbe, wenn jeder Halt nah genug liegt.
   (`auskunft.reise_zeiten_stand` 14)
+
+## 0.18.11 (25.12.2026)
+
 - Gleiswechsel zählen richtig, wenn der Plan der Bahn nachträglich das neue Gleis nennt.
 - „Zahlen“ zeigt die Pünktlichkeit am Anfang und Ende einer Fahrt auch dann richtig, wenn die neue Tabelle erst zum Teil gefüllt
   ist oder zwischendurch eine ältere Version lief; betroffene Tage heilen von selbst.
