@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.7 (25.12.2026)
+
 - Zusammenhänge: Bekommt eine Gemeinde eine andere Wetterstation, rechnen ihre Tage neu, und Zeilen einer älteren Rechnung
   zählen nie mehr mit. Gemeinden wechseln die Station nur noch, wenn eine andere mehr als 2 km näher liegt.
 
