@@ -82,6 +82,77 @@ func TestZaehlerBleibtKlein(t *testing.T) {
 	}
 }
 
+// Eine Reise gilt, bis ihr Ende gemeldet ist, auch weit über ihre Frist und wenn viele andere Besucher Konten brauchen. Erst dann
+// beginnt die Pause.
+func TestReiseLaeuftBisZumEnde(t *testing.T) {
+	z := neuerZaehler(testGrenzen())
+	jetzt := time.Unix(1_800_000_000, 0)
+	z.reiseBeginnt(1, jetzt, 5*time.Minute)
+	jetzt = jetzt.Add(time.Hour)
+	for i := range 5000 {
+		z.nimm(besucher(i+2), klasseAlle, jetzt)
+	}
+	if p := z.reisePause(1, jetzt); p != reisePauseMindestens || len(z.konten) > 100 {
+		t.Errorf("während sie rechnet: noch %v, %d Konten", p, len(z.konten))
+	}
+	z.reiseEndet(1, jetzt, 90*time.Second)
+	if p, danach := z.reisePause(1, jetzt), z.reisePause(1, jetzt.Add(90*time.Second)); p != 90*time.Second || danach != 0 {
+		t.Errorf("nach dem Ende: noch %v, später %v", p, danach)
+	}
+}
+
+// Wer seine Anfrage schon abgebrochen hat, verliert keine Marke und bekommt keinen Platz.
+func TestAbgebrochenKostetNichts(t *testing.T) {
+	a := Neu(testGrenzen(), "", &testFahrplan{}, &testZahlen{}, slog.New(slog.DiscardHandler)) // 6 je Minute, davon 2 teuer, 1 Reise, je ein Platz
+	weg, abbruch := context.WithCancel(context.Background())
+	abbruch()
+	for range 10 {
+		if x := a.Frage(weg, 1, vertrag.Finde("daten"), nil); x.Status == 200 {
+			t.Fatalf("beantwortet: %s", x.Roh)
+		}
+		if _, err := a.teuer(weg, 1); !errors.Is(err, context.Canceled) {
+			t.Fatalf("teuer: %v", err)
+		}
+		if _, ok := a.alle.belege(weg, 0); ok {
+			t.Fatal("ein Platz für niemanden")
+		}
+		if err := a.zahle(weg, 1, klasseReise); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Reise: %v", err)
+		}
+	}
+	for klasse, soll := range map[int]int{klasseAlle: 6, klasseTeuer: 2, klasseReise: 1} {
+		n := 0
+		for ; a.zahle(context.Background(), 1, klasse) == nil; n++ {
+		}
+		if n != soll {
+			t.Errorf("Klasse %d: noch %d Marken statt %d", klasse, n, soll)
+		}
+	}
+}
+
+// brichtAb gilt erst als abgebrochen, wenn ihn zum zweiten Mal jemand fragt: nach dem Warten.
+type brichtAb struct {
+	context.Context
+	gefragt int
+}
+
+func (c *brichtAb) Err() error {
+	if c.gefragt++; c.gefragt > 1 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// Wird ein Platz im selben Augenblick frei, in dem die Anfrage endet, bekommt ihn der Nächste.
+func TestPlatzZurueckBeimAbbruch(t *testing.T) {
+	reihe := make(chan struct{}, 1)
+	reihe <- struct{}{}
+	time.AfterFunc(10*time.Millisecond, func() { <-reihe })
+	if stelleAn(&brichtAb{Context: context.Background()}, reihe, 5*time.Second) || len(reihe) != 0 {
+		t.Errorf("belegt für eine beendete Anfrage: %d", len(reihe))
+	}
+}
+
 func TestPlaetze(t *testing.T) {
 	p := neuePlaetze(1)
 	x, ok := p.belege(context.Background(), 0)
@@ -117,6 +188,9 @@ func TestTeureFragenGerecht(t *testing.T) {
 						abgewiesen[b]++
 						time.Sleep(pause(f))
 						continue
+					}
+					if err != nil { // der Test ist um
+						return
 					}
 					time.Sleep(rechnet)
 					frei()

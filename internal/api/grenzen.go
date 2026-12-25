@@ -35,7 +35,9 @@ type topf struct {
 type konto struct {
 	topf    [klassen]topf
 	zuletzt time.Time
-	reiseAb time.Time // davor beginnt keine neue Reise
+
+	reiseLaeuft bool      // seine Reise rechnet noch; so lange beginnt keine zweite, und das Konto bleibt
+	reiseAb     time.Time // davor beginnt keine neue; rechnet noch eine: dann ist sie spätestens fertig
 }
 
 // zaehler begrenzt die Fragen je Besucher. Er hält höchstens e.Besucher Konten im Speicher.
@@ -98,20 +100,40 @@ func (z *zaehler) konto(b besucher, jetzt time.Time) *konto {
 	return k
 }
 
-// reisePause sagt, wie lange der Besucher noch auf seine nächste Reise wartet.
+// Nach einer Reise wartet ein Besucher auf die nächste so lange, wie sie rechnete, mindestens und höchstens aber so lange. Alle
+// anderen kommen nach 15 Sekunden wieder (ErrAusgelastet) und sind so vorher dran.
+const (
+	reisePauseMindestens = 20 * time.Second
+	reisePauseHoechstens = 5 * time.Minute
+)
+
+// reisePause sagt, wie lange der Besucher noch auf seine nächste Reise wartet, 0: er darf. Rechnet noch eine, ist es geschätzt.
 func (z *zaehler) reisePause(b besucher, jetzt time.Time) time.Duration {
 	z.mu.Lock()
 	defer z.mu.Unlock()
-	if k := z.konten[b]; k != nil {
-		return max(0, k.reiseAb.Sub(jetzt))
+	k := z.konten[b]
+	if k == nil {
+		return 0
 	}
-	return 0
+	if k.reiseLaeuft {
+		return max(reisePauseMindestens, k.reiseAb.Sub(jetzt))
+	}
+	return max(0, k.reiseAb.Sub(jetzt))
 }
 
-func (z *zaehler) setzeReiseAb(b besucher, jetzt, ab time.Time) {
+// reiseBeginnt und reiseEndet umschließen jede Rechnung einer Reise; die Pause beginnt mit ihrem Ende.
+func (z *zaehler) reiseBeginnt(b besucher, jetzt time.Time, frist time.Duration) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
-	z.konto(b, jetzt).reiseAb = ab
+	k := z.konto(b, jetzt)
+	k.reiseLaeuft, k.reiseAb = true, jetzt.Add(frist)
+}
+
+func (z *zaehler) reiseEndet(b besucher, jetzt time.Time, dauer time.Duration) {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	k := z.konto(b, jetzt)
+	k.reiseLaeuft, k.reiseAb = false, jetzt.Add(min(max(dauer, reisePauseMindestens), reisePauseHoechstens))
 }
 
 // nimm zieht eine Marke der Klasse. Ist keine da, sagt warte, wann es wieder geht.
@@ -139,21 +161,24 @@ func (z *zaehler) gibZurueck(b besucher, klasse int) {
 	}
 }
 
-// raeume schafft Platz: erst Konten, die eine Minute still sind und keine Pause mehr haben, und wenn das nicht reicht, ein Zehntel nach Zufall. Wer so
-// herausfällt, beginnt mit vollen Töpfen; dann schützen die Plätze (plaetze), die für alle zusammen gelten.
+// raeume schafft Platz: erst Konten, die eine Minute still sind und keine Pause mehr haben, und wenn das nicht reicht, ein
+// Zehntel nach Zufall. Wer so herausfällt, beginnt mit vollen Töpfen; dann schützen die Plätze (plaetze), die für alle zusammen
+// gelten. Wessen Reise noch rechnet, der bleibt; das sind höchstens api.reisen_gleichzeitig.
 func (z *zaehler) raeume(jetzt time.Time) {
 	for b, k := range z.konten {
-		if jetzt.Sub(k.zuletzt) > time.Minute && !jetzt.Before(k.reiseAb) {
+		if jetzt.Sub(k.zuletzt) > time.Minute && !jetzt.Before(k.reiseAb) && !k.reiseLaeuft {
 			delete(z.konten, b)
 		}
 	}
 	weg := len(z.konten) - z.max + max(1, z.max/10)
-	for b := range z.konten {
+	for b, k := range z.konten {
 		if weg <= 0 {
 			return
 		}
-		delete(z.konten, b)
-		weg--
+		if !k.reiseLaeuft {
+			delete(z.konten, b)
+			weg--
+		}
 	}
 }
 
@@ -175,29 +200,43 @@ type platz struct {
 	einmal    sync.Once
 }
 
-// belege wartet höchstens frist auf einen Platz.
-func (p *plaetze) belege(ctx context.Context, frist time.Duration) (*platz, bool) {
-	nimm := func() (*platz, bool) {
-		x := &platz{p: p, seit: time.Now()}
-		p.mu.Lock()
-		p.da[x] = struct{}{}
-		p.mu.Unlock()
-		return x, true
+// stelleAn wartet höchstens frist, bis in reihe etwas frei ist, und belegt es. Wer nicht mehr fragt, belegt nichts, auch wenn er
+// im selben Augenblick dran war.
+func stelleAn(ctx context.Context, reihe chan struct{}, frist time.Duration) bool {
+	if ctx.Err() != nil {
+		return false
 	}
 	select {
-	case p.frei <- struct{}{}:
-		return nimm()
+	case reihe <- struct{}{}:
+		return true
 	default:
 	}
 	t := time.NewTimer(frist)
 	defer t.Stop()
 	select {
-	case p.frei <- struct{}{}:
-		return nimm()
+	case reihe <- struct{}{}:
 	case <-t.C:
+		return false
 	case <-ctx.Done():
+		return false
 	}
-	return nil, false
+	if ctx.Err() != nil {
+		<-reihe
+		return false
+	}
+	return true
+}
+
+// belege wartet höchstens frist auf einen Platz.
+func (p *plaetze) belege(ctx context.Context, frist time.Duration) (*platz, bool) {
+	if !stelleAn(ctx, p.frei, frist) {
+		return nil, false
+	}
+	x := &platz{p: p, seit: time.Now()}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.da[x] = struct{}{}
+	return x, true
 }
 
 // Ein Platz, der eine Antwort gerechnet hat, ruht ebenso lange: Auch wenn Programme ohne Pause fragen, bleibt der Seite je
@@ -282,19 +321,9 @@ func (x *jeBesucher) belege(ctx context.Context, b besucher, frist time.Duration
 			delete(x.m, b)
 		}
 	}
-	t := time.NewTimer(frist)
-	defer t.Stop()
-	select {
-	case e.dran <- struct{}{}:
-		return func() { <-e.dran; weg() }, true
-	default:
+	if !stelleAn(ctx, e.dran, frist) {
+		weg()
+		return nil, false
 	}
-	select {
-	case e.dran <- struct{}{}:
-		return func() { <-e.dran; weg() }, true
-	case <-t.C:
-	case <-ctx.Done():
-	}
-	weg()
-	return nil, false
+	return func() { <-e.dran; weg() }, true
 }

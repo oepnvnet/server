@@ -574,11 +574,12 @@ func TestMCPLesefrist(t *testing.T) {
 	}
 }
 
-// Nach einer Reise wartet derselbe Besucher so lange, wie sie rechnete, mindestens 20 Sekunden. Ein anderer ist gleich dran.
+// Nach einer Reise wartet derselbe Besucher so lange, wie sie rechnete, mindestens 20 Sekunden, höchstens
+// 5 Minuten. Ein anderer ist gleich dran.
 func TestPauseNachReise(t *testing.T) {
 	for dauer, soll := range map[time.Duration]string{time.Second: "20", 90 * time.Second: "90", time.Hour: "300"} {
 		e := testGrenzen()
-		e.ReisenJeStunde = 10
+		e.ReisenJeStunde, e.ReiseFrist = 10, einstellungen.Dauer(time.Hour) // die Pause hat ihre eigene Grenze
 		f, _, h := testAPI(e)
 		f.dauer = dauer
 		reise := func(ziel, von string) *httptest.ResponseRecorder {

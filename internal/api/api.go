@@ -150,8 +150,11 @@ func (a *API) zuViele(grund string, warten time.Duration, text, hilfe string) *v
 
 const hilfeWarten = "Warte %d Sekunden und frag dann noch einmal (Retry-After nennt die Zeit)."
 
-// zahle zieht eine Marke des Besuchers.
-func (a *API) zahle(b besucher, klasse int) error {
+// zahle zieht eine Marke des Besuchers, außer seine Anfrage ist schon abgebrochen.
+func (a *API) zahle(ctx context.Context, b besucher, klasse int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	warte, ok := a.zaehler.nimm(b, klasse, time.Now())
 	if ok {
 		return nil
@@ -168,7 +171,7 @@ func (a *API) zahle(b besucher, klasse int) error {
 // Je Besucher läuft eine zugleich. Seine nächste reiht sich erst ein, wenn der Platz der vorigen ausgeruht hat; bis dahin ist
 // dran, wer sonst wartet. Wer keinen Platz bekommt, bekommt seine Marke zurück.
 func (a *API) teuer(ctx context.Context, b besucher) (frei func(), err error) {
-	if err := a.zahle(b, klasseTeuer); err != nil {
+	if err := a.zahle(ctx, b, klasseTeuer); err != nil {
 		return nil, err
 	}
 	gibPlatzFrei(ctx)
@@ -176,13 +179,16 @@ func (a *API) teuer(ctx context.Context, b besucher) (frei func(), err error) {
 	eigenerFrei, ok := a.eigene.belege(ctx, b, a.e.Warten.D())
 	if !ok {
 		a.zaehler.gibZurueck(b, klasseTeuer)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return nil, a.zuViele("besucher", a.wieder(a.teure), "Deine vorigen Auswertungen laufen noch, sie kommen nacheinander dran.", hilfeWarten)
 	}
 	p, ok := a.teure.belege(ctx, time.Until(ende))
 	if !ok {
 		eigenerFrei()
 		a.zaehler.gibZurueck(b, klasseTeuer)
-		return nil, a.belegt(a.teure)
+		return nil, a.belegt(ctx, a.teure)
 	}
 	return func() { p.gibFrei(eigenerFrei) }, nil
 }
@@ -191,7 +197,10 @@ func (a *API) teuer(ctx context.Context, b besucher) (frei func(), err error) {
 // Schlange. Käme er genau dann, wäre jedes Mal schon dran, wer ohne Pause fragt.
 func (a *API) wieder(p *plaetze) time.Duration { return p.rest() - min(2*time.Second, a.e.Warten.D()) }
 
-func (a *API) belegt(p *plaetze) error {
+func (a *API) belegt(ctx context.Context, p *plaetze) error {
+	if err := ctx.Err(); err != nil { // er bekam keinen, weil er nicht mehr fragt
+		return err
+	}
 	return a.zuViele("platz", a.wieder(p), "Gerade fragen viele Programme zugleich.", hilfeWarten)
 }
 
@@ -200,7 +209,7 @@ func (a *API) Besucher(r *http.Request) besucher { return a.zaehler.besucher(r) 
 
 // Frage beantwortet eine Frage an den Endpunkt e im Namen des Besuchers b, mit allen Grenzen.
 func (a *API) Frage(ctx context.Context, b besucher, e *vertrag.Endpunkt, q url.Values) Ergebnis {
-	if err := a.zahle(b, klasseAlle); err != nil {
+	if err := a.zahle(ctx, b, klasseAlle); err != nil {
 		return a.ausFehler(ctx, e, err)
 	}
 	return a.beantworte(ctx, b, e, q, func() { a.zaehler.gibZurueck(b, klasseAlle) })
@@ -221,7 +230,7 @@ func (a *API) beantworte(ctx context.Context, b besucher, e *vertrag.Endpunkt, q
 	p, ok := a.alle.belege(ctx, a.e.Warten.D())
 	if !ok {
 		ohnePlatz()
-		return a.ausFehler(ctx, e, a.belegt(a.alle))
+		return a.ausFehler(ctx, e, a.belegt(ctx, a.alle))
 	}
 	platzFrei := func() { p.gibFrei(func() {}) }
 	defer platzFrei()
@@ -284,7 +293,7 @@ func (a *API) ausFehler(ctx context.Context, e *vertrag.Endpunkt, err error) Erg
 	case errors.As(err, &eingabe):
 		return fehlerErgebnis(&vertrag.Fehler{Fehler: err.Error(), Hilfe: beispiel, Art: "eingabe"})
 	case errors.As(err, &zahlen) && zahlen.Art == "belegt":
-		return a.ausFehler(ctx, e, a.belegt(a.teure))
+		return a.ausFehler(ctx, e, a.belegt(ctx, a.teure))
 	case errors.As(err, &zahlen) && zahlen.Art == "grenze":
 		return fehlerErgebnis(&vertrag.Fehler{Fehler: "Das sind zu viele Daten auf einmal.", Hilfe: "Nimm einen kürzeren Zeitraum oder grenze die Frage ein, etwa mit linie oder halt.", Art: "eingabe"})
 	case errors.As(err, &zahlen) && zahlen.Art == "eingabe":

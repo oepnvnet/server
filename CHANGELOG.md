@@ -15,8 +15,10 @@ in Konfiguration, Datenformat oder API.
 - API: Die teuren Fragen eines Besuchers laufen nacheinander, damit andere drankommen. Ein Platz ruht so lange, wie er gerechnet hat,
   höchstens 20 statt 2 Sekunden. Eine Frage wartet bis zu 30 statt 3 Sekunden auf ihn (`api.warten`), und wer keinen bekommt, verliert dafür
   keine Frage. `api.kerne` ist jetzt 1 und gilt auch für die Gleise.
-- API: Nach einer Reise wartet derselbe Besucher so lange, wie sie rechnete, mindestens 20 Sekunden. Am Stück rechnet die API höchstens
-  5 Minuten an einer Reise (`api.reise_frist`), fertige Tage bleiben gespeichert.
+- API: Nach einer Reise wartet derselbe Besucher so lange, wie sie rechnete, mindestens 20 Sekunden und höchstens 5 Minuten. Am
+  Stück rechnet die API höchstens 5 Minuten an einer Reise (`api.reise_frist`), fertige Tage bleiben gespeichert. Seite und API rechnen
+  ihre Reisen getrennt, auch dieselbe zur gleichen Zeit.
+- Wer nach einer Reise fragt, deren Rechnung gerade abläuft oder abgebrochen wird, bekommt eine neue statt eines Fehlers.
 - API: Fragen nach gestern gelten in Zwischenspeichern nur noch bis Mitternacht. Vorher konnte dort einen Tag lang der falsche Tag stehen.
 - `oepnv` und die Antworten des MCP-Servers geben keine Steuerzeichen aus Namen weiter, und `oepnv` folgt keiner Weiterleitung von
   https auf http.
