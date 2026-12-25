@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// Dauerhafter Speicher der Reisezeiten: Ergebnisse abgeschlossener Tage überstehen Neustarts der Auskunft und
-// wachsen nachts um den neuen Tag. Der Schlüssel trägt den Stand der Rechenweise (auskunft.reise_zeiten_stand);
+// Dauerhafter Speicher der Reisezeiten: Ergebnisse endgültiger Tage (Zeitleiste.endgueltig, samt der Nachbartage, die eine Reise
+// braucht) überstehen Neustarts der Auskunft und wachsen nachts um den Tag, der es neu wurde. Der Schlüssel trägt den Stand der Rechenweise (auskunft.reise_zeiten_stand);
 // ein höherer Stand macht ältere Ergebnisse ungültig, der nächtliche Lauf räumt sie und alles über
 // auskunft.reise_zeiten_aufbewahrung ab.
 
@@ -111,7 +111,7 @@ func (q CHQuelle) RaeumeReisenAuf(ctx context.Context, stand int, vor time.Time)
 }
 
 // reiseNachts ergänzt einmal am Tag zur Stunde auskunft.reise_zeiten_nacht_stunde (Ortszeit; -1: aus) jede
-// Strecke, die in der Aufbewahrungszeit gefragt wurde, um die neu abgeschlossenen Tage, und räumt ab.
+// Strecke, die in der Aufbewahrungszeit gefragt wurde, um die Tage, die seither endgültig sind, und räumt ab.
 func (a *Auskunft) reiseNachts(ctx context.Context) {
 	if a.e.ReiseZeitenNachtStunde < 0 {
 		return
@@ -157,7 +157,7 @@ func (a *Auskunft) reiseNachrechnen(ctx context.Context) {
 		if r.Raster != a.e.ReiseZeitenRasterMin {
 			continue // anderes Raster als heute eingestellt: wird bei der nächsten Anfrage neu gerechnet
 		}
-		if _, err := a.reisezeiten(ctx, r.Von, r.Nach, r.VonH, r.BisH, "alle", nil, false); err != nil {
+		if _, err := a.reisezeiten(ctx, r.Von, r.Nach, r.VonH, r.BisH, "alle", nil, false, true); err != nil {
 			a.log.Warn("Reisezeiten einer gefragten Strecke nicht ergänzt", "von", r.Von, "nach", r.Nach, "fehler", err)
 			continue
 		}

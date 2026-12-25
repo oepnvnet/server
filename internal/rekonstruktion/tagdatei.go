@@ -470,6 +470,7 @@ func (a *Auskunft) ladeTagDatei(p *Fahrplan, d Datum) (*Zeitleiste, bool) {
 	}
 	a.log.Info("Echtzeit eines Tages aus der Tagesdatei geladen", "tag", d.String(), "aenderungen", len(z.flach.werte),
 		"fahrten_ohne_echtzeit_wegen_geaenderter_sollzeiten", abweichend, "millisekunden", time.Since(start).Milliseconds())
+	z.endgueltig.Store(abweichend == 0)
 	return z, true
 }
 
