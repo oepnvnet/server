@@ -35,9 +35,22 @@ func main() {
 	os.Exit(lauf(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 }
 
+// neuerClient folgt Weiterleitungen, aber nie von https auf http: Dort könnte jeder unterwegs die Antwort ändern.
+func neuerClient() *http.Client {
+	return &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(r *http.Request, davor []*http.Request) error {
+		if len(davor) >= 10 {
+			return errors.New("zu viele Weiterleitungen")
+		}
+		if davor[len(davor)-1].URL.Scheme == "https" && r.URL.Scheme != "https" {
+			return errors.New("Weiterleitung auf eine Adresse ohne Verschlüsselung")
+		}
+		return nil
+	}}
+}
+
 // lauf führt einen Befehl aus und liefert den Endestatus.
 func lauf(ctx context.Context, args []string, ein io.Reader, aus, fehler io.Writer, getenv func(string) string) int {
-	d := dienst{adresse: strings.TrimSuffix(getenv("OEPNV_ADRESSE"), "/"), client: &http.Client{Timeout: 2 * time.Minute}, melde: fehler}
+	d := dienst{adresse: strings.TrimSuffix(getenv("OEPNV_ADRESSE"), "/"), client: neuerClient(), melde: fehler}
 	if d.adresse == "" {
 		d.adresse = vertrag.Seite
 	}
@@ -86,11 +99,11 @@ func lauf(ctx context.Context, args []string, ein io.Reader, aus, fehler io.Writ
 	}
 	roh, err := d.frage(ctx, e, b.werte)
 	if err != nil {
-		fmt.Fprintln(fehler, err)
+		fmt.Fprintln(fehler, vertrag.Sauber(err.Error()))
 		return endeFehler
 	}
 	if b.json {
-		aus.Write(append(roh, '\n'))
+		aus.Write(append(vertrag.SauberJSON(roh), '\n'))
 		return 0
 	}
 	if err := drucke(aus, e, roh); err != nil {

@@ -120,6 +120,7 @@ func drucke(w io.Writer, e *vertrag.Endpunkt, roh []byte) error {
 	if err := json.Unmarshal(roh, ziel); err != nil {
 		return err
 	}
+	vertrag.SaubereTexte(ziel)
 	var hinweise []string
 	var weiter *string
 	switch a := ziel.(type) {

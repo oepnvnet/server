@@ -71,7 +71,7 @@ func (q CHQuelle) TafelGleise(ctx context.Context, von, bis Datum, zuege []strin
 	if len(zuege) == 0 {
 		return aus, nil
 	}
-	rows, err := q.CH.Zeilen(ctx, abfrageTafelGleise, `WITH p AS (SELECT eva, iris_id, argMax(zugnummer, abgerufen) AS zug,
+	rows, err := q.CH.Zeilen(datenbank.BegrenzeKerne(ctx), abfrageTafelGleise, `WITH p AS (SELECT eva, iris_id, argMax(zugnummer, abgerufen) AS zug,
     ifNull(toInt64(toUnixTimestamp(argMax(soll_ab, abgerufen))), 0) AS sab, ifNull(toInt64(toUnixTimestamp(argMax(soll_an, abgerufen))), 0) AS san,
     argMax(gleis_ab, abgerufen) AS gab, argMax(gleis_an, abgerufen) AS gan
   FROM iris_plan WHERE betriebstag BETWEEN ? AND ? AND zugnummer IN (?) GROUP BY eva, iris_id),

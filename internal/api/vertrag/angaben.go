@@ -146,6 +146,15 @@ func (a Angaben) Tag(name string, jetzt time.Time) string {
 	}
 }
 
+// Relativ meldet, ob die Frage heute, gestern oder jetzt meint, auch durch eine Vorgabe: Dann ändert sich ihre Antwort mit
+// dem Tag, obwohl die Adresse gleich bleibt.
+func (a Angaben) Relativ() bool {
+	return slices.ContainsFunc(a.e.Parameter, func(p Parameter) bool {
+		w := a.w[p.Name]
+		return p.Typ == Tag && (w == "heute" || w == "gestern") || p.Typ == Moment && w == "jetzt"
+	})
+}
+
 // Zeit liefert einen Zeitpunkt; Angaben ohne Zeitzone gelten in der Zone von jetzt.
 func (a Angaben) Zeit(name string, jetzt time.Time) time.Time {
 	t, err := liesZeit(a.w[name], jetzt.Location())

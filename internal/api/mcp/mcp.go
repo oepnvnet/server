@@ -33,6 +33,7 @@ const (
 	falscheAngaben    = -32602
 	kopfPasstNicht    = -32020
 	fremdeFassung     = -32022
+	abgewiesen        = -32000
 	metaVersion       = "io.modelcontextprotocol/protocolVersion"
 	metaFaehigkeiten  = "io.modelcontextprotocol/clientCapabilities"
 	metaServer        = "io.modelcontextprotocol/serverInfo"
@@ -50,6 +51,10 @@ type Ergebnis struct {
 type Server struct {
 	Frage  func(ctx context.Context, e *vertrag.Endpunkt, q url.Values) Ergebnis
 	Geduld time.Duration // so lange wartet ein Werkzeug auf eine Reise, die noch rechnet
+
+	// nur über HTTP
+	Einlass   func() *vertrag.Fehler // fragt vor dem Lesen einer Nachricht, ob der Besucher noch eine schicken darf; nil: immer
+	Lesefrist time.Duration          // so lange darf das Senden einer Nachricht dauern; 0: ohne Grenze
 }
 
 var anweisung = "Daten zu Bus und Bahn in Deutschland von oepnv.net: Abfahrten jetzt und früher, Pünktlichkeit, einzelne Fahrten, wie verlässlich eine Reise ist, Aufzüge. " +
@@ -123,7 +128,7 @@ func lies(roh []byte) (n nachricht, a angaben, f *fehler) {
 	}
 	if len(n.Params) > 0 {
 		if err := json.Unmarshal(n.Params, &a); err != nil {
-			return n, a, &fehler{falscheAngaben, "params passt nicht: " + err.Error(), nil, 400}
+			return n, a, &fehler{falscheAngaben, "params passt nicht: name ist ein Text, arguments und _meta sind Objekte.", nil, 400}
 		}
 	}
 	return n, a, nil
@@ -270,7 +275,7 @@ func (s *Server) rufe(ctx context.Context, a angaben) (text string, istFehler bo
 		if json.Unmarshal(x.Roh, &fe) != nil || fe.Fehler == "" {
 			return fmt.Sprintf("oepnv.net antwortet mit Status %d. Später noch einmal versuchen.", x.Status), true, nil
 		}
-		return fe.Fehler + " " + fe.Hilfe, true, nil
+		return vertrag.Sauber(fe.Fehler + " " + fe.Hilfe), true, nil
 	}
 }
 
@@ -344,7 +349,10 @@ func schreibeKnapp(b *bytes.Buffer, d *json.Decoder, mehr *string) error {
 		b.WriteByte('}')
 		return err
 	}
-	if s, ok := t.(string); ok { // die Sekunden einer Uhrzeit sagen nichts: 2026-12-15T08:00+01:00
+	if s, ok := t.(string); ok {
+		s = vertrag.Sauber(s)
+		t = s
+		// die Sekunden einer Uhrzeit sagen nichts: 2026-12-15T08:00+01:00
 		if z, err := time.Parse(time.RFC3339, s); err == nil && z.Second() == 0 {
 			t = z.Format("2006-01-02T15:04Z07:00")
 		}

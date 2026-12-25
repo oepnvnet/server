@@ -136,6 +136,10 @@ func TestWegHTTP(t *testing.T) {
 	if status, _ := post(s, liste, "Origin", "https://chat.example"); status != 200 {
 		t.Errorf("Origin einer Seite: %d", status)
 	}
+	// Der Fehler nennt nichts aus dem Inneren des Programms
+	if status, a := post(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":5}}`); status != 400 || nummer(a) != -32602 || strings.Contains(fmt.Sprint(a), "angaben") {
+		t.Errorf("falsche params: %d %v", status, a)
+	}
 	if status, _ := post(s, `{"x":"`+strings.Repeat("a", maxNachricht)+`"}`); status != 413 {
 		t.Errorf("zu lang: %d", status)
 	}
@@ -191,5 +195,8 @@ func TestKnapp(t *testing.T) {
 	roh := `{"b":{"name":"Köln Hbf","lat":50.9,"lon":6.9},"a":[{"geplant":"2026-12-15T08:00:00+01:00","ist":null,"ueber":[],"min":0,"faellt_aus":false}],"weiter":null}`
 	if ist, soll := knapp([]byte(roh)), `{"b":{"name":"Köln Hbf"},"a":[{"geplant":"2026-12-15T08:00+01:00","min":0,"faellt_aus":false}]}`; ist != soll {
 		t.Errorf("%s\nerwartet\n%s", ist, soll)
+	}
+	if ist := knapp([]byte(`{"name":"A\u001b[31m\u202eB\u009b1m"}`)); ist != `{"name":"A [31m B 1m"}` {
+		t.Errorf("Steuerzeichen: %q", ist)
 	}
 }

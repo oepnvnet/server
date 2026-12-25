@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -80,7 +81,7 @@ func (f *testFahrplan) APIFahrt(_ context.Context, kennung, zug, tag string) (*v
 	return &vertrag.Fahrt{Fahrt: "20261216-x", Tag: tag, Zug: zug, Linie: "ICE 42 · DB", Verkehrsmittel: "zug", Von: "A", Nach: "B", Echtzeit: true, Weitere: []string{},
 		Halte: []vertrag.Fahrhalt{{Name: "A", Abfahrt: &vertrag.Zeiten{Geplant: t, Tatsaechlich: &t, VerspaetungMin: z(0)}}, {Name: "B", Ankunft: &vertrag.Zeiten{Geplant: t}, HaeltNicht: true}}}, nil
 }
-func (f *testFahrplan) APIReise(_ context.Context, von, nach string, _, _ int, _ string, g rekonstruktion.APIReisegrenzen) (*vertrag.Reise, error) {
+func (f *testFahrplan) APIReise(ctx context.Context, von, nach string, _, _ int, _ string, g rekonstruktion.APIReisegrenzen) (*vertrag.Reise, error) {
 	if nach == "Nirgendwo" {
 		return nil, rekonstruktion.UnbekannterHalt{Rolle: "Ziel", Name: nach}
 	}
@@ -91,6 +92,9 @@ func (f *testFahrplan) APIReise(_ context.Context, von, nach string, _, _ int, _
 	if f.wartet != nil {
 		f.wartet <- struct{}{} // meldet: wartet jetzt
 		<-f.wartet
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 	r := &vertrag.Reise{Von: von, Nach: nach, Fertig: !f.laeuft, Anteil: 0.4, Tage: []string{}, Verbindungen: []vertrag.Verbindung{}, Hinweise: []string{}}
 	if r.Fertig {
@@ -127,7 +131,7 @@ func (t *testZahlen) Puenktlichkeit(_ context.Context, f abfrage.Pfrage) (abfrag
 	}
 	return g, teile, t.fehler
 }
-func (t *testZahlen) TagFest(tag string) bool { return tag < "2026-12-15" }
+func (t *testZahlen) TagFest(tag string) bool { return tag < "2026-12-16" } // gestern steht schon fest
 func (t *testZahlen) AufzuegeAm(context.Context, string) ([]abfrage.Aufzug, error) {
 	return []abfrage.Aufzug{{ID: "1", Typ: "Aufzug", Bahnhof: "Köln Hbf", Laeuft: z(false), AusSeit: z(time.Unix(1_797_000_000, 0))}, {ID: "2", Typ: "Rolltreppe", Bahnhof: "Köln Hbf"}}, nil
 }
@@ -407,6 +411,9 @@ func TestKoepfe(t *testing.T) {
 		"/api/v1/puenktlichkeit?bis=heute":               "public, max-age=1",
 		"/api/v1/abfahrten?halt=x&zeit=2026-12-14T08:00": "public, max-age=86400",
 		"/api/v1/reise?von=A&nach=B":                     "no-store",
+		"/api/v1/puenktlichkeit?bis=2026-12-15":          "public, max-age=86400",
+		"/api/v1/puenktlichkeit":                         "public, max-age=3", // ohne bis: gestern, morgen ein anderer Tag
+		"/api/v1/puenktlichkeit?bis=gestern":             "public, max-age=3",
 	} {
 		if w := frage(h, pfad); !strings.HasPrefix(w.Header().Get("Cache-Control"), soll) {
 			t.Errorf("%s: %q, erwartet %q", pfad, w.Header().Get("Cache-Control"), soll)
@@ -431,8 +438,15 @@ func TestMCPTeiltDieGrenzen(t *testing.T) {
 	if a := ruf(); !strings.Contains(a, "Köln Halt 0") || !strings.Contains(a, `"isError":false`) {
 		t.Errorf("sechste Frage: %s", a)
 	}
-	if a := ruf(); !strings.Contains(a, `"isError":true`) || !strings.Contains(a, "mehr als 6 Fragen") {
+	if a := ruf(); !strings.Contains(a, "mehr als 6 Fragen") {
 		t.Errorf("siebte Frage: %s", a)
+	}
+	// auch was kein Werkzeug ruft, kostet den Server Arbeit und zählt; abgewiesen wird, bevor er die Nachricht liest
+	gelesen := false
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/mcp", leser(func(b []byte) (int, error) { gelesen = true; return 0, io.EOF })))
+	if w.Code != 429 || w.Header().Get("Retry-After") != "10" || gelesen {
+		t.Errorf("ohne freie Frage: %d %v, gelesen %v", w.Code, w.Header(), gelesen)
 	}
 }
 
@@ -496,5 +510,53 @@ func TestInternerFehler(t *testing.T) {
 	zahlen.fehler = errors.New("dial tcp 10.0.0.5:9000")
 	if w := frage(h, "/api/v1/puenktlichkeit"); w.Code != 500 || strings.Contains(w.Body.String(), "10.0.0.5") || !strings.Contains(w.Body.String(), `"art":"intern"`) {
 		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}
+
+type leser func([]byte) (int, error)
+
+func (l leser) Read(b []byte) (int, error) { return l(b) }
+
+// Wer seine Nachricht nicht zu Ende schickt, verliert die Verbindung nach der Frist, auch wenn er schon abgewiesen ist. Eine
+// Antwort darf länger dauern als die Frist.
+func TestMCPLesefrist(t *testing.T) {
+	davor := mcpLesefrist
+	mcpLesefrist = 100 * time.Millisecond
+	defer func() { mcpLesefrist = davor }()
+	f, _, h := testAPI(testGrenzen())
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	f.wartet = make(chan struct{})
+	fertig := make(chan string)
+	go func() {
+		a, err := http.Post(srv.URL+"/mcp", "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"reise","arguments":{"von":"A","nach":"B"}}}`))
+		if err != nil {
+			fertig <- err.Error()
+			return
+		}
+		defer a.Body.Close()
+		b, _ := io.ReadAll(a.Body)
+		fertig <- string(b)
+	}()
+	<-f.wartet
+	time.Sleep(3 * mcpLesefrist)
+	f.wartet <- struct{}{}
+	if a := <-fertig; !strings.Contains(a, "07:01") {
+		t.Errorf("Antwort nach der Frist: %s", a)
+	}
+
+	for i, status := range []string{"408", "408", "408", "408", "408", "429"} { // eine von sechs Fragen ist verbraucht
+		c, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprint(c, "POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n{\"json")
+		c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		b, err := io.ReadAll(c) // endet erst, wenn der Server schließt
+		if err != nil || !strings.HasPrefix(string(b), "HTTP/1.1 "+status) {
+			t.Errorf("angefangene Nachricht %d: %v %.60s, erwartet %s", i+1, err, b, status)
+		}
+		c.Close()
 	}
 }

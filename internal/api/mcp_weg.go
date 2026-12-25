@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -17,15 +18,25 @@ import (
 // weitermacht; KI-Programme brechen einen Aufruf oft nach einer Minute ab.
 const mcpGeduld = 45 * time.Second
 
+// mcpLesefrist: So lange darf ein Programm brauchen, um seine Nachricht zu schicken. Sonst hielte, wer sie nie zu Ende
+// schickt, Verbindung und Speicher. Variabel für den Test.
+var mcpLesefrist = 10 * time.Second
+
 // mcpRouten hängt den MCP-Server unter /mcp an. Seine Werkzeuge stellen dieselben Fragen wie /api/v1, im Namen desselben
-// Besuchers und mit denselben Grenzen.
+// Besuchers und mit denselben Grenzen. Jede Nachricht zählt als eine Frage, auch die Liste der Werkzeuge.
 func (a *API) mcpRouten(mux *frische.Mux) {
 	nimm := func(w http.ResponseWriter, r *http.Request) {
 		b := a.Besucher(r)
-		s := &mcp.Server{Geduld: mcpGeduld, Frage: func(ctx context.Context, e *vertrag.Endpunkt, q url.Values) mcp.Ergebnis {
-			x := a.Frage(ctx, b, e, q)
-			return mcp.Ergebnis{Status: x.Status, Roh: x.Roh, Warten: x.Warten}
-		}}
+		s := &mcp.Server{Geduld: mcpGeduld, Lesefrist: mcpLesefrist,
+			Einlass: func() *vertrag.Fehler {
+				var f *vertrag.Fehler
+				errors.As(a.zahle(b, klasseAlle), &f)
+				return f
+			},
+			Frage: func(ctx context.Context, e *vertrag.Endpunkt, q url.Values) mcp.Ergebnis {
+				x := a.beantworte(ctx, b, e, q, func() {}) // die Marke zahlte der Einlass, sie deckt auch das Lesen
+				return mcp.Ergebnis{Status: x.Status, Roh: x.Roh, Warten: x.Warten}
+			}}
 		s.ServeHTTP(w, r)
 	}
 	// je Methode einzeln: ein Muster ohne Methode stünde im Streit mit den Dateien der Oberfläche (GET /{datei})

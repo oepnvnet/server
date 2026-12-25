@@ -132,7 +132,7 @@ func (d *Dienst) grenzen(ctx context.Context) context.Context {
 		"max_execution_time": int(d.e.MaxDauer.D().Seconds()),
 		"max_memory_usage":   d.e.MaxSpeicher,
 	}
-	if n, ok := ctx.Value(kerneSchluessel{}).(int); ok { // Fragen der API (MitKernen)
+	if n, ok := datenbank.KerneAus(ctx); ok { // Fragen der API
 		s["max_threads"] = n
 	}
 	return clickhouse.Context(ctx, clickhouse.WithSettings(s))
