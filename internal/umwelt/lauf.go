@@ -231,7 +231,7 @@ func (l *Lauf) sonne(ctx context.Context, mitten []gemeindemitte, ab, bis, gesch
 // Aufzeichnung gemeldet haben, kommen in Frage: Die Listen des DWD nennen auch geschlossene Stationen, beim Schnee mehr als
 // die Hälfte, und nicht jede misst alles.
 var bezugGroesse = map[string]string{"dwd_zehn_tu": "temperatur_c", "dwd_zehn_rr": "niederschlag_mm", "dwd_zehn_ff": "wind_ms", "dwd_zehn_fx": "boe_ms",
-	"dwd_schnee": "schneehoehe_cm", "pegelonline": "wasserstand_cm", "uba_luft": "no2_ug_m3"}
+	"dwd_schnee": "schneehoehe_cm", "pegelonline": "wasserstand_cm", "uba_luft": "no2_ug_m3", "bfs_odl": "gammadosis_usv_h"}
 
 // bisherigerBezug liefert je Gemeinde den Messort der letzten Runde.
 func (l *Lauf) bisherigerBezug(ctx context.Context, quelle string) (map[string]string, error) {

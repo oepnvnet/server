@@ -269,3 +269,24 @@ func TestUBALuftZeitIstMEZ(t *testing.T) {
 		t.Fatalf("Stationen: %v", o)
 	}
 }
+
+// Echte Datei vom 25.12.2026, vier Messstellen, eine davon ohne Wert.
+func TestBfSODL(t *testing.T) {
+	p := NeuBfSODL()
+	p.setzeUmwelt(umweltAb)
+	roh := testdatei(t, "bfs_odl.json")
+	a := verarbeite(t, p, antwort("bfs_odl", "x", testZeit, roh))
+	w, o := a.z["umwelt_punkt"], a.z["umwelt_ort"]
+	if len(w) != 3 || len(o) != 4 {
+		t.Fatalf("%d Werte und %d Messstellen, erwartet 3 und 4", len(w), len(o))
+	}
+	// Weilburg, Stunde von 22 bis 23 Uhr UTC
+	if w[0][2] != "065330171" || !w[0][3].(time.Time).Equal(time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)) || w[0][5] != float32(0.118) ||
+		o[0][2] != "Weilburg" || o[0][3] != float32(50.48) || o[0][4] != float32(8.24) || *o[0][5].(*float32) != 189 {
+		t.Fatalf("Weilburg: %v %v", w[0], o[0])
+	}
+	// eine andere Einheit darf nicht als µSv/h in die Tabelle
+	if err := p.Verarbeite(antwort("bfs_odl", "x", testZeit, []byte(strings.Replace(string(roh), "µSv/h", "nSv/h", 1))), &sammler{}); err == nil {
+		t.Error("andere Einheit ohne Fehler")
+	}
+}

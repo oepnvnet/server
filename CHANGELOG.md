@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Umweltdaten: Ortsdosisleistung (Gammastrahlung) je Messstelle und Stunde vom Bundesamt für Strahlenschutz, neue Quelle
+  `bfs_odl`, ab dem Einschalten. (#71)
+
 ## 0.18.7 (25.12.2026)
 
 - Zusammenhänge: Bekommt eine Gemeinde eine andere Wetterstation, rechnen ihre Tage neu, und Zeilen einer älteren Rechnung

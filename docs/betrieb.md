@@ -2660,7 +2660,7 @@ Das Skript hängt die am 17.12.2026 gesicherten Nachträge (06.10. bis 16.12.202
 Minuten, ein Abruf je Sekunde); ein zweiter Aufruf setzt fort. Schlägt ein Abruf fehl, endet es mit Fehler und nennt die
 Quelle. Der Verarbeiter nimmt die Ordner von selbst auf, der eines Neuaufbaus ebenso.
 Für `uba_luft` gibt es keine Sicherung, das Skript holt sie ganz ab dem 06.10.2026 (rund 400 Abrufe, 20 Minuten).
-Pollenflug und UV-Index haben kein Archiv, der Nachtrag holt für sie nichts: Sie beginnen mit dem Ausrollen.
+Pollenflug, UV-Index und Gammadosis haben kein Archiv, der Nachtrag holt für sie nichts: Sie beginnen mit dem Ausrollen.
 Pegelonline (16.11. bis 17.12.2026 gesichert, 28,8 MB) braucht keinen Nachtrag: Der erste eigene Abruf holt 31 Tage.
 Liegen zwischen Sicherung und Einschalten mehr als 31 Tage (ab dem 17.01.2027), fehlen die Tage dazwischen für immer.
 
@@ -2691,6 +2691,7 @@ einmal je Takt (etwa die Stationsliste eines DWD-Verzeichnisses).
 | `dwd_pollen` | Pollenflug-Gefahrenindex, acht Pollenarten in 27 Gebieten, Vorhersage für heute, morgen und übermorgen | ab dem Einschalten, kein Archiv | täglich 10:30 und 16:30 mit ETag, neu um 11 Uhr Ortszeit | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `dwd_uv` | UV-Index an 38 Stationen, Höchstwert für heute, morgen und übermorgen | ab dem Einschalten, kein Archiv | täglich 06:30 und 16:30 mit ETag | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `uba_luft` | PM10, PM2,5, NO2 und Ozon, Stundenmittel an rund 420 Stationen (µg/m³) | 06.10.2026 | je Tag fünf Dateien, zwei Tage später um 02 Uhr UTC; Archiv ab 2016 | Quellenvermerk nach § 12a EGovG: „Umweltbundesamt mit Daten der Messnetze der Länder und des Bundes“, Änderungen kenntlich machen |
+| `bfs_odl` | Ortsdosisleistung (Gammastrahlung) je Stunde an rund 1.700 Messstellen; steigt bei Regen | ab dem Einschalten, kein Archiv | stündlich um :50 eine Datei mit der letzten Stunde aller Messstellen | dl-de/by-2.0, „Bundesamt für Strahlenschutz“ |
 | `openligadb` | Spiele der 1. bis 3. Liga und des DFB-Pokals 2026/27 und 2027/28 vom Anstoß bis zwei Stunden danach im Heimstadion (Tabelle `stadien`) | 06.10.2026 | täglich 04:10, acht Dateien (2027/28 leer, bis der Spielplan steht); zur Saison 2028/29 die Adressen ergänzen | ODbL 1.0, „OpenLigaDB (ODbL)“; Stadien Wikidata (CC0) |
 | `rki` | Viruslast im Abwasser je Kläranlage und Tag (AMELAG); Influenzafälle und Arztbesuche wegen Atemwegserkrankungen je Land und Woche | 06.10.2026 | täglich 06:20 mit ETag, neu meist einmal die Woche | CC BY 4.0, „Robert Koch-Institut“; keine Seite zeigt es (`umwelt_quelle.oeffentlich = 0`), bis der Betreiber das Ergebnis gesehen hat |
 | `kalender` (gerechnet) | Zeitumstellung, Fahrplanwechsel, Zahltag (letzter Bankarbeitstag: Gehälter und Renten), Black Friday, Adventszeit und -samstage, Karneval; je Land Feiertage, Schulferien, Brückentage; je Kreis Sonnenaufgang, -untergang, Ende der Dämmerung und Tageslicht in Minuten | 06.10.2026 bis heute + `kalender_vorlauf_tage` (400) | Umweltlauf einmal am Tag; Feiertage und Ferien zwei Abrufe je Jahr bei der OpenHolidays API | gerechnet; „OpenHolidays API“ |
@@ -2705,7 +2706,9 @@ CDC-Bereichs, für sie gilt der [Copyright-Hinweis des DWD](https://www.dwd.de/c
 Quellenvermerk). Die [Bedingungen der Luftdaten](https://luftdaten.umweltbundesamt.de/datenschutz-haftung-und-urheberrecht)
 erlauben, die Daten kommerziell und nicht kommerziell zu vervielfältigen, zu verändern, zu verbinden und weiterzugeben; das
 Umweltbundesamt steht im Quellenvermerk, Änderungen auch. Die Lizenz CC BY-NC-ND dort gilt für Texte und Grafiken, nicht für
-die Daten. Alle Abrufe senden
+die Daten. Das BfS gibt seine Messdaten nach den [Nutzungsbedingungen](https://www.imis.bfs.de/geoportal/resources/sitepolicy.html)
+des Geoportals unter „freien Datenlizenzen“ heraus (GeoNutzV oder dl-de/by-2.0, „auch für die ODL-Datenschnittstelle“); die
+Metadaten der Messstellen auf [GovData](https://www.govdata.de/) nennen dl-de/by-2.0. Alle Abrufe senden
 `abruf.nutzeragent` (Name des Projekts und Adresse des Quellcodes, keine Person).
 
 ### Platz und Abrufe je Tag
@@ -2727,6 +2730,7 @@ DWD-ZIPs, die sich nicht weiter packen lassen. Der Nachtrag vom 17.12.2026 liegt
 | `dwd_phaenologie` | 3 | 2 MB | nur bei Änderung, 0,1 MB | unter 1 KB | 10 |
 | `dwd_pollen`, `dwd_uv` | 4 (ETag) | 19 KB | unter 5 KB | unter 5 KB (geschätzt) | 830 |
 | `uba_luft` | 5 | 2,7 MB | rund 0,2 MB (geschätzt) | rund 60 KB (geschätzt) | 33.000 |
+| `bfs_odl` | 24 | 21 MB | rund 1,5 MB (geschätzt) | rund 80 KB (geschätzt) | 38.000 |
 | `openligadb` | 4 | 1,5 MB | nur bei Änderung, 0,1 MB | 1 KB | 12 |
 | `rki` | 3 (ETag) | neu meist einmal die Woche 62 MB | im Mittel 2,6 MB (18 MB je Fassung) | 2 KB | 520 |
 | `smard` | 12 | 0,1 MB | 20 KB | unter 1 KB | 96 |
@@ -2766,7 +2770,7 @@ Kreis). Größen in `umwelt_gebiet`: `netzlast_mwh`, `wind_land_mwh`, `wind_see_
 (DWD Tag, `zeit` = MESS_DATUM, Messzeitraum nach der Beschreibung des DWD); `wasserstand_cm`, `abfluss_m3s`
 (Pegelonline); `pollen_<art>` (DWD, `ort` = Nummer des Gebiets, Stufe 0 bis 3 in halben Schritten: „1-2“ ist 1,5) und
 `uv_index` (DWD), beide Vorhersagen: Der neueste Abruf gilt, und fällt ein Tag aus, bleibt die Vorhersage vom Tag davor;
-`no2_ug_m3`, `o3_ug_m3`, `pm10_ug_m3`, `pm25_ug_m3` (UBA, siehe unten);
+`no2_ug_m3`, `o3_ug_m3`, `pm10_ug_m3`, `pm25_ug_m3` (UBA, siehe unten); `gammadosis_usv_h` (BfS);
 `niederschlag_mm` je Rasterzelle, dazu `zellen_gemessen` und `zellen_mit_niederschlag` unter
 `ort = 'gesamt'` (RADOLAN: fehlt eine Zelle in einer Stunde mit Summenzeile, fiel dort nichts); `abwasser_<erreger>_messung`
 und `_kurve` (RKI, `ort` = `<Land>:<Standort>`, etwa `05:Aachen`, passt auf `concat(substring(ags, 1, 2), ':',
@@ -2785,8 +2789,8 @@ Stunden, keine Abweichung). Die Stationen einer Punktreihe trägt `umwelt_ort.da
 `umwelt_bezug` baut der Umweltlauf einmal am Tag: Mitte jeder Gemeinde = Mittel der Halte der letzten zwei Tage in
 `ankunft`, dazu je Quelle aus `umwelt.bezug_umkreis` der nächste Ort (Meter; Vorgabe Temperatur 30 km, Niederschlag
 20 km, Wind 40 km, Schnee 20 km, Pegel 10 km, Phänologie 25 km, UV-Index 80 km ohne Stationen ab 1.000 m Höhe, Luftdaten
-20 km und nur Stationen der Art „Hintergrund“ mit NO2, weil Stationen an Hauptstraßen und Fabriken nur ihre Umgebung messen); weiter
-entfernte Gemeinden bekommen keine Zeile. Eine Gemeinde behält ihren Ort, bis ein anderer mehr als 2 km näher liegt oder er 30
+20 km und nur Stationen der Art „Hintergrund“ mit NO2, weil Stationen an Hauptstraßen und Fabriken nur ihre Umgebung messen,
+Gammadosis 20 km); weiter entfernte Gemeinden bekommen keine Zeile. Eine Gemeinde behält ihren Ort, bis ein anderer mehr als 2 km näher liegt oder er 30
 Tage nichts gemeldet hat: Jeder Wechsel rechnet die Zusammenhänge aller Tage neu. Beim Pollenflug zählt statt des nächsten Orts
 das Gebiet, in dem die Gemeinde liegt
 (Umrisse des DWD in `internal/umwelt/tabellen/pollengebiete.csv`, auf rund 1 km vereinfacht).
