@@ -5,6 +5,16 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Ein Tag, der sich nicht laden oder schreiben lässt, hält keinen anderen mehr auf: Er behält seinen Stand, lädt weiter jede
+  Minute nach und versucht es in wachsenden Abständen wieder. Steht das Nachladen, nennen `/health` und `/bereit` den Tag, und
+  Prometheus warnt. (`auskunft.echtzeit_abschluss_frist`, `auskunft.echtzeit_veraltet_nach`)
+- Tage mit langen Fernbussen bleiben offen, bis der letzte angekommen ist; späte Meldungen fehlen nicht mehr. Nach einem
+  Neustart gilt der Fahrplan von heute, auch wenn der neueste erst morgen beginnt. (`auskunft.tag_dateien_stand` 9,
+  `auskunft.echtzeit_abruf_raster` 5 Sekunden)
+- Fällt auch der Ersatz eines Zugs aus, erfährt es, wer am Bahnsteig wartet. Der Vorlauf beginnt nicht mehr mit einer Prognose,
+  die nicht galt, und Züge dreier Unternehmen gelten nur als derselbe, wenn jeder Halt nah genug liegt.
+  (`auskunft.reise_zeiten_stand` 14)
+
 ## 0.18.11 (25.12.2026)
 
 - Gleiswechsel zählen richtig, wenn der Plan der Bahn nachträglich das neue Gleis nennt.

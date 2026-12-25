@@ -62,6 +62,23 @@ func (q CHQuelle) NeuesteVersion(ctx context.Context, quelle string) (string, er
 	return v, rows.Scan(&v)
 }
 
+var abfrageVersionVor = datenbank.Benenne("version_vor")
+
+// VersionVor nennt die Fahrplanversion, die vor version die neueste war; leer: keine.
+func (q CHQuelle) VersionVor(ctx context.Context, quelle, version string) (string, error) {
+	rows, err := q.CH.Zeilen(ctx, abfrageVersionVor, `SELECT version FROM gtfs_version WHERE quelle = ? AND version != ?
+		AND abgerufen < (SELECT min(abgerufen) FROM gtfs_version WHERE quelle = ? AND version = ?) ORDER BY abgerufen DESC LIMIT 1`, quelle, version, quelle, version)
+	if err != nil {
+		return "", fmt.Errorf("Die Fahrplanversion vor %s lässt sich nicht lesen: %w", version, err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return "", rows.Err()
+	}
+	var v string
+	return v, rows.Scan(&v)
+}
+
 var (
 	abfrageFahrplanHaltestellen      = datenbank.Benenne("fahrplan_haltestellen")
 	abfrageFahrplanLinien            = datenbank.Benenne("fahrplan_linien")

@@ -1,9 +1,12 @@
 package rekonstruktion
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -68,13 +71,13 @@ type Faktenschreiber struct {
 	ort map[string]map[int32]grenzen.Gebiet // nach Fahrplan.kennung
 
 	neuMu        sync.Mutex
-	neu          []Datum          // zum Neuschreiben vorgemerkte Tage
-	abgeglichen  bool             // verdichtete Tabellen seit dem Start einmal mit ankunft abgeglichen
-	pruefen      map[Datum]bool   // Tage, deren Runde vor dem Ende abbrach: verdichtete Tabellen prüfen
-	frueher      *frueherTag      // ein offener Tag, den der geltende Fahrplan nicht mehr kennt
-	sauber       map[Datum]bool   // Tage, deren letzte Runde mit Zeilen in diesem Lauf vollständig verdichtet ist
-	nachRunde    func()           // erfährt jede Runde, die Zeilen geschrieben hat, etwa der Zwischenspeicher des Editors
-	nachLoeschen func(tag string) // erfährt jeden zum Neuschreiben gelöschten Tag (JJJJ-MM-TT), etwa der Zwischenspeicher des Editors
+	neu          []Datum           // zum Neuschreiben vorgemerkte Tage
+	abgeglichen  bool              // verdichtete Tabellen seit dem Start einmal mit ankunft abgeglichen
+	pruefen      map[Datum]bool    // Tage, deren Runde vor dem Ende abbrach: verdichtete Tabellen prüfen
+	versuche     map[Datum]versuch // Tage, deren letzte Runde scheiterte
+	sauber       map[Datum]bool    // Tage, deren letzte Runde mit Zeilen in diesem Lauf vollständig verdichtet ist
+	nachRunde    func()            // erfährt jede Runde, die Zeilen geschrieben hat, etwa der Zwischenspeicher des Editors
+	nachLoeschen func(tag string)  // erfährt jeden zum Neuschreiben gelöschten Tag (JJJJ-MM-TT), etwa der Zwischenspeicher des Editors
 }
 
 // BeiLoeschen meldet f jeden Tag, den der Faktenschreiber zum Neuschreiben gelöscht hat. Aufruf vor Lauf.
@@ -104,23 +107,25 @@ func (fs *Faktenschreiber) SchreibeNeu(tage ...Datum) error {
 	return nil
 }
 
-// loescheVorgemerkte löscht die vorgemerkten Tage. Scheitert ein Tag, bleiben er und die folgenden vorgemerkt.
+// loescheVorgemerkte löscht die vorgemerkten Tage. Scheitert ein Tag, bleibt er vorgemerkt.
 func (fs *Faktenschreiber) loescheVorgemerkte(ctx context.Context) error {
 	fs.neuMu.Lock()
 	tage := fs.neu
 	fs.neu = nil
 	fs.neuMu.Unlock()
 	l, _ := fs.ziel.(FaktenLoescher)
-	for i, tag := range tage {
+	var fehler []error
+	for _, tag := range tage {
 		if err := fs.loesche(ctx, l, tag); err != nil {
 			fs.neuMu.Lock()
-			fs.neu = slices.Concat(tage[i:], fs.neu)
+			fs.neu = append(fs.neu, tag)
 			fs.neuMu.Unlock()
-			return err
+			fehler = append(fehler, err)
+			continue
 		}
 		fs.a.log.Info("Faktentabelle: Tag gelöscht, die folgenden Runden schreiben ihn neu", "tag", tag.String())
 	}
-	return nil
+	return errors.Join(fehler...)
 }
 
 func (fs *Faktenschreiber) loesche(ctx context.Context, l FaktenLoescher, tag Datum) error {
@@ -206,8 +211,26 @@ func (fs *Faktenschreiber) ortVon(p *Fahrplan) func(int32) grenzen.Gebiet {
 	}
 }
 
+// faktenRunde ist, was die Tage einer Runde gemeinsam haben.
+type faktenRunde struct {
+	p           *Fahrplan
+	jetzt       time.Time
+	vd          Verdichter
+	verdichten  bool
+	nachgeholt  int
+	geschrieben bool
+	fehler      map[Datum]error
+}
+
+// faktenVersuchHoechstens: So lange wartet ein Tag, dessen Runden scheitern, höchstens bis zum nächsten Versuch.
+const faktenVersuchHoechstens = time.Hour
+
 // Runde schreibt je Tag ab editor.ab_tag (bis editor.bis_tag) die Fahrten, deren Ende plus auskunft.verspaetung_puffer vorbei ist
-// und die noch fehlen; die übrigen schon begonnenen Fahrten stehen bis dahin vorläufig in den offenen Tabellen. Ein Tag gilt als abgeschlossen, wenn seine späteste Fahrt (Fahrplan.TagesEnde) so weit vorbei ist. Tage, die erst geladen werden müssen, höchstens editor.nachholen_je_runde je Runde.
+// und die noch fehlen; die übrigen schon begonnenen Fahrten stehen bis dahin vorläufig in den offenen Tabellen. Ein Tag gilt als
+// abgeschlossen, wenn seine späteste Fahrt (Fahrplan.TagesEnde) so weit vorbei ist. Tage, die erst geladen werden müssen, höchstens
+// editor.nachholen_je_runde je Runde.
+//
+// Jeder Tag steht für sich: Scheitert einer, laufen die übrigen weiter; er kommt nach ihnen und in wachsenden Abständen wieder dran.
 func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 	a := fs.a
 	a.mu.RLock()
@@ -216,30 +239,28 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 	if p == nil {
 		return ErrNichtBereit
 	}
+	var fehler []error
 	if err := fs.loescheVorgemerkte(ctx); err != nil {
-		return err
+		fehler = append(fehler, err)
 	}
 	ab, err := time.ParseInLocation("2006-01-02", fs.e.AbTag, a.zone)
 	if err != nil {
 		return fmt.Errorf("editor.ab_tag %q ist kein Datum: %w", fs.e.AbTag, err)
 	}
-	jetzt := a.jetzt()
-	grenze := jetzt.Unix() - int64(a.e.VerspaetungPuffer.D().Seconds())
-	nachgeholt := 0
-	geschrieben := false
+	r := &faktenRunde{p: p, jetzt: a.jetzt(), fehler: map[Datum]error{}}
 	defer func() {
-		if geschrieben && fs.nachRunde != nil {
+		if r.geschrieben && fs.nachRunde != nil {
 			fs.nachRunde()
 		}
 	}()
-	vd, verdichten := fs.ziel.(Verdichter)
-	verdichten = verdichten && fs.e.Verdichten
-	if verdichten {
-		if err := fs.gleicheVerdichtungAb(ctx, vd); err != nil {
-			return err
+	r.vd, r.verdichten = fs.ziel.(Verdichter)
+	r.verdichten = r.verdichten && fs.e.Verdichten
+	if r.verdichten {
+		if err := fs.gleicheVerdichtungAb(ctx, r); err != nil { // was zu welchem Tag fehlt, ist nicht bekannt: Neue Zeilen zählten dort vielleicht doppelt
+			return errors.Join(append(fehler, err)...)
 		}
 	}
-	letzter := DatumAus(jetzt.In(a.zone))
+	letzter := DatumAus(r.jetzt.In(a.zone))
 	if fs.e.BisTag != "" {
 		bis, err := time.ParseInLocation("2006-01-02", fs.e.BisTag, a.zone)
 		if err != nil {
@@ -247,187 +268,201 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 		}
 		letzter = min(letzter, DatumAus(bis))
 	}
-	var ohneFahrplan []error
-	gilt := p
+	var tage []Datum
 	for tag := DatumAus(ab); tag <= letzter; tag++ {
+		if !r.jetzt.Before(fs.versuche[tag].naechster) {
+			tage = append(tage, tag)
+		}
+	}
+	slices.SortStableFunc(tage, func(x, y Datum) int { return cmp.Compare(fs.versuche[x].fehler, fs.versuche[y].fehler) })
+	gelungen := false
+	for _, tag := range tage {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		stand, err := fs.ziel.FaktenStand(ctx, tag)
-		if err != nil {
-			return err
+		if r.verdichten && fs.pruefen[tag] {
+			continue // seine verdichteten Tabellen ließen sich gerade nicht prüfen
 		}
-		if stand.Abgeschlossen {
+		if err := fs.schreibeRunde(ctx, r, tag); err != nil {
+			r.fehler[tag] = fmt.Errorf("Fakten für den %s: %w", tag, err)
 			continue
 		}
-		// ohne Fahrplan bleibt der Tag offen: Mit null Zeilen abgeschlossen fehlte er für immer, ohne dass es jemand merkt
-		p := gilt
-		var z *Zeitleiste
-		if err := gilt.deckt(tag); err != nil {
-			f, warten, ferr := fs.fahrplanVon(ctx, stand, tag, jetzt)
-			if ferr != nil {
-				return ferr
+		delete(fs.versuche, tag)
+		gelungen = true
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	for _, tag := range slices.Sorted(maps.Keys(r.fehler)) {
+		fehler = append(fehler, r.fehler[tag])
+		if gelungen { // sonst liegt es nicht am Tag, und nach der Störung sollen alle gleich wieder dran sein
+			v := fs.versuche[tag]
+			v.scheitert(r.jetzt, r.fehler[tag], fs.e.Schreibtakt.D(), faktenVersuchHoechstens)
+			if fs.versuche == nil {
+				fs.versuche = map[Datum]versuch{}
 			}
-			if f == nil {
-				if !warten {
-					ohneFahrplan = append(ohneFahrplan, err)
-				}
-				continue
-			}
-			p, z = f.p, f.z
-		}
-		fahrplan := p.Quelle + " " + p.Version
-		ende := tag.Basis(p.Zone) + int64(p.TagesEnde(tag)) // abgeschlossen, sobald die Fahrten dieses Tages vorbei sind
-		neuBis := min(grenze, ende)
-		if neuBis <= stand.Bis && stand.Bis < ende { // steht ein Tag bis zum Ende, ist aber nicht abgeschlossen, fehlt noch das Verdichten
-			continue
-		}
-		if stand.Bis > 0 && stand.Fahrplan != fahrplan {
-			// Ein neuer Fahrplan nennt Fahrten mit anderen Kennungen und Zeiten: An seinem Rest des Tages ständen einige doppelt
-			// und andere gar nicht (19.12.2026). Der ganze Tag entsteht deshalb mit dem neuen.
-			if l, ok := fs.ziel.(FaktenLoescher); ok {
-				a.log.Info("Neuer Fahrplan: Der noch offene Tag wird ganz neu geschrieben", "tag", tag.String(), "bisher", stand.Fahrplan, "neu", fahrplan)
-				if err := fs.loesche(ctx, l, tag); err != nil {
-					return err
-				}
-				stand = FaktenStand{}
-			}
-		}
-		a.mu.RLock()
-		geladen := a.tage[tag] != nil
-		a.mu.RUnlock()
-		if !geladen && z == nil {
-			if nachgeholt >= fs.e.NachholenJeRunde {
-				continue
-			}
-			nachgeholt++
-		}
-		k, err := fs.kontext(ctx, p, z, tag, jetzt)
-		if err != nil {
-			fs.merkePruefen(tag)
-			return err
-		}
-		if !k.z.Abgeschlossen() {
-			// Endgültig wird eine Fahrt nur, wenn der Tag nach ihrem Ende und dem Puffer am Stück geladen ist: Nachgeladen fehlte
-			// ihr vielleicht eine Meldung, die später mit älterer Zeit kam. Die übrigen bleiben bis dahin vorläufig.
-			neuBis = min(neuBis, k.z.geladen.Unix()-int64(a.e.VerspaetungPuffer.D().Seconds()))
-		}
-		// zuerst die vorläufigen Zeilen: sie enthalten die Fahrten nicht mehr, die gleich endgültig werden, sonst
-		// zählten diese doppelt
-		if err := fs.schreibeOffene(ctx, k, max(neuBis, stand.Bis), verdichten); err != nil {
-			return err
-		}
-		geschrieben = true
-		if neuBis <= stand.Bis && stand.Bis < ende {
-			continue
-		}
-		n, err := fs.schreibeTag(ctx, k, stand.Bis, neuBis)
-		if err != nil {
-			fs.merkePruefen(tag)
-			return err
-		}
-		// abgeschlossen heißt ein Tag erst, wenn auch die verdichteten Tabellen stimmen (neuaufbau.sh tauscht danach)
-		if err := fs.ziel.SetzeFaktenStand(ctx, tag, fahrplan, neuBis, neuBis >= ende && !verdichten, stand.Zeilen+n); err != nil {
-			fs.merkePruefen(tag)
-			return err
-		}
-		if n > 0 || neuBis >= ende {
-			a.log.Info("Faktentabelle geschrieben", "tag", tag.String(), "zeilen", n, "abgeschlossen", neuBis >= ende)
-		}
-		if verdichten && (n > 0 || neuBis >= ende) {
-			runde := jetzt
-			if n == 0 {
-				runde = time.Time{} // nichts Neues, der abgeschlossene Tag wird nur zusammengefasst
-			}
-			// die erste Runde mit Zeilen nach dem Start oder einem Fehler kann Fahrten der abgebrochenen noch einmal
-			// geschrieben haben: genau prüfen
-			genau := n > 0 && !fs.sauber[tag]
-			if err := fs.verdichte(ctx, vd, tag, runde, neuBis >= ende, genau); err != nil {
-				fs.merkePruefen(tag)
-				return err
-			}
-			if n > 0 {
-				if fs.sauber == nil {
-					fs.sauber = map[Datum]bool{}
-				}
-				fs.sauber[tag] = true
-			}
-			if neuBis >= ende {
-				if err := fs.ziel.SetzeFaktenStand(ctx, tag, fahrplan, neuBis, true, stand.Zeilen+n); err != nil {
-					return err
-				}
-			}
-		}
-		if z != nil && neuBis >= ende {
-			fs.frueher = nil // der Tag ist zu, sein Fahrplan wird frei
+			fs.versuche[tag] = v
 		}
 	}
-	return errors.Join(ohneFahrplan...)
+	return errors.Join(fehler...)
 }
 
-// frueherTag ist ein offener Tag mit dem Fahrplan, mit dem er begann.
-type frueherTag struct {
-	tag     Datum
-	version string
-	p       *Fahrplan
-	z       *Zeitleiste
+// schreibeRunde schreibt die Zeilen eines Tages. Was sie dafür lädt, auch einen früheren Fahrplan, ist danach wieder frei.
+func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, tag Datum) error {
+	a := fs.a
+	stand, err := fs.ziel.FaktenStand(ctx, tag)
+	if err != nil || stand.Abgeschlossen {
+		return err
+	}
+	// ohne Fahrplan bleibt der Tag offen: Mit null Zeilen abgeschlossen fehlte er für immer, ohne dass es jemand merkt
+	p := r.p
+	var z *Zeitleiste
+	if ohne := p.deckt(tag); ohne != nil {
+		var warten bool
+		if p, z, warten, err = fs.fahrplanVon(ctx, stand, tag, r.jetzt); err != nil || warten {
+			return err
+		}
+		if p == nil {
+			return ohne
+		}
+		if a.e.SpeicherZurueckgeben {
+			defer debug.FreeOSMemory()
+		}
+	}
+	fahrplan := p.Quelle + " " + p.Version
+	ende := tag.Basis(p.Zone) + int64(p.TagesEnde(tag)) // abgeschlossen, sobald die Fahrten dieses Tages vorbei sind
+	puffer := int64(a.e.VerspaetungPuffer.D().Seconds())
+	neuBis := min(r.jetzt.Unix()-puffer, ende)
+	if neuBis <= stand.Bis && stand.Bis < ende { // steht ein Tag bis zum Ende, ist aber nicht abgeschlossen, fehlt noch das Verdichten
+		return nil
+	}
+	if stand.Bis > 0 && stand.Fahrplan != fahrplan {
+		// Ein neuer Fahrplan nennt Fahrten mit anderen Kennungen und Zeiten: An seinem Rest des Tages ständen einige doppelt
+		// und andere gar nicht (19.12.2026). Der ganze Tag entsteht deshalb mit dem neuen.
+		if l, ok := fs.ziel.(FaktenLoescher); ok {
+			a.log.Info("Neuer Fahrplan: Der noch offene Tag wird ganz neu geschrieben", "tag", tag.String(), "bisher", stand.Fahrplan, "neu", fahrplan)
+			if err := fs.loesche(ctx, l, tag); err != nil {
+				return err
+			}
+			stand = FaktenStand{}
+		}
+	}
+	a.mu.RLock()
+	geladen := a.tage[tag] != nil
+	a.mu.RUnlock()
+	if !geladen && z == nil {
+		if r.nachgeholt >= fs.e.NachholenJeRunde {
+			return nil
+		}
+		r.nachgeholt++
+	}
+	k, err := fs.kontext(ctx, p, z, tag, r.jetzt)
+	if err != nil {
+		return err
+	}
+	if !k.z.Abgeschlossen() {
+		// Endgültig wird eine Fahrt nur, wenn der Tag nach ihrem Ende und dem Puffer am Stück geladen ist (Auskunft.ladeFaellige):
+		// Nachgeladen fehlte ihr vielleicht eine Meldung, die später mit älterer Zeit kam. Die übrigen bleiben bis dahin vorläufig.
+		neuBis = min(neuBis, k.z.geladen.Unix()-puffer)
+	}
+	// zuerst die vorläufigen Zeilen: sie enthalten die Fahrten nicht mehr, die gleich endgültig werden, sonst
+	// zählten diese doppelt
+	if err := fs.schreibeOffene(ctx, k, max(neuBis, stand.Bis), r.verdichten); err != nil {
+		return err
+	}
+	r.geschrieben = true
+	if neuBis <= stand.Bis && stand.Bis < ende {
+		return nil
+	}
+	n, err := fs.schreibeTag(ctx, k, stand.Bis, neuBis)
+	if err != nil {
+		fs.merkePruefen(tag)
+		return err
+	}
+	// abgeschlossen heißt ein Tag erst, wenn auch die verdichteten Tabellen stimmen (neuaufbau.sh tauscht danach)
+	if err := fs.ziel.SetzeFaktenStand(ctx, tag, fahrplan, neuBis, neuBis >= ende && !r.verdichten, stand.Zeilen+n); err != nil {
+		fs.merkePruefen(tag)
+		return err
+	}
+	if n > 0 || neuBis >= ende {
+		a.log.Info("Faktentabelle geschrieben", "tag", tag.String(), "zeilen", n, "abgeschlossen", neuBis >= ende)
+	}
+	if !r.verdichten || n == 0 && neuBis < ende {
+		return nil
+	}
+	runde := r.jetzt
+	if n == 0 {
+		runde = time.Time{} // nichts Neues, der abgeschlossene Tag wird nur zusammengefasst
+	}
+	// die erste Runde mit Zeilen nach dem Start oder einem Fehler kann Fahrten der abgebrochenen noch einmal
+	// geschrieben haben: genau prüfen
+	genau := n > 0 && !fs.sauber[tag]
+	if err := fs.verdichte(ctx, r.vd, tag, runde, neuBis >= ende, genau); err != nil {
+		fs.merkePruefen(tag)
+		return err
+	}
+	if n > 0 {
+		if fs.sauber == nil {
+			fs.sauber = map[Datum]bool{}
+		}
+		fs.sauber[tag] = true
+	}
+	if neuBis >= ende {
+		return fs.ziel.SetzeFaktenStand(ctx, tag, fahrplan, neuBis, true, stand.Zeilen+n)
+	}
+	return nil
 }
 
 // frueherNach: So lange nach Beginn eines Betriebstags sind seine Fahrten vorbei (sie beginnen höchstens 48 Stunden danach,
 // auskunft.sollzeit_spaetester_beginn). Dann schließt ihn der Fahrplan, mit dem er begann.
 const frueherNach = 72 * time.Hour
 
-// fahrplanVon liefert für einen offenen Tag, den der geltende Fahrplan nicht mehr kennt, den, mit dem er begann: Kommt ein
-// Fahrplan, der erst später gilt, blieben seine vorläufigen Zeilen sonst für immer stehen. Er lädt einmal, wenn alle Fahrten
-// vorbei sind, denn zwei Fahrpläne zugleich brauchen rund ein Gigabyte mehr; bis dahin gelten die vorläufigen Zeilen (warten).
-// Hat der Tag noch keine Zeile, gibt es nichts zu schließen (nil, false).
-func (fs *Faktenschreiber) fahrplanVon(ctx context.Context, stand FaktenStand, tag Datum, jetzt time.Time) (f *frueherTag, warten bool, err error) {
+// fahrplanVon liefert für einen offenen Tag, den der geltende Fahrplan nicht mehr kennt, den, mit dem er begann, und seine
+// Echtzeit: Kommt ein Fahrplan, der erst später gilt, blieben seine vorläufigen Zeilen sonst für immer stehen. Er lädt, wenn alle
+// Fahrten vorbei sind, und schließt den Tag in einer Runde, denn zwei Fahrpläne zugleich brauchen rund ein Gigabyte mehr; bis dahin
+// gelten die vorläufigen Zeilen (warten). Hat der Tag noch keine Zeile, gibt es nichts zu schließen (p nil).
+func (fs *Faktenschreiber) fahrplanVon(ctx context.Context, stand FaktenStand, tag Datum, jetzt time.Time) (p *Fahrplan, z *Zeitleiste, warten bool, err error) {
 	version, ok := strings.CutPrefix(stand.Fahrplan, fs.a.e.FahrplanQuelle+" ")
 	if stand.Bis == 0 || !ok {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
 	if jetzt.Before(time.Unix(tag.Basis(fs.a.zone), 0).Add(frueherNach + fs.a.e.VerspaetungPuffer.D())) {
-		return nil, true, nil
+		return nil, nil, true, nil
 	}
-	if f := fs.frueher; f != nil && f.tag == tag && f.version == version {
-		return f, false, nil
-	}
-	fs.frueher = nil
-	p, z, err := fs.a.ladeFrueheren(ctx, version, tag)
-	if err != nil {
-		return nil, false, fmt.Errorf("Der %s begann mit dem Fahrplan %s, der sich nicht laden lässt: %w", tag, stand.Fahrplan, err)
+	if p, z, err = fs.a.ladeFrueheren(ctx, version, tag); err != nil {
+		return nil, nil, false, fmt.Errorf("Er begann mit dem Fahrplan %s, der sich nicht laden lässt: %w", stand.Fahrplan, err)
 	}
 	if err := p.deckt(tag); err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	fs.a.log.Info("Ein offener Tag kommt im geltenden Fahrplan nicht vor; der Fahrplan, mit dem er begann, schließt ihn", "tag", tag.String(), "fahrplan", stand.Fahrplan)
-	fs.frueher = &frueherTag{tag, version, p, z}
-	return fs.frueher, false, nil
+	return p, z, false, nil
 }
 
 // gleicheVerdichtungAb prüft beim ersten Lauf nach dem Start alle Tage, danach die Tage abgebrochener Runden, und
 // baut abweichende verdichtete Tabellen neu (erster Start, Abbruch zwischen ankunft und Verdichtung, neue Tabelle).
-func (fs *Faktenschreiber) gleicheVerdichtungAb(ctx context.Context, vd Verdichter) error {
-	var tage []Datum
+// Ein Tag, der dabei scheitert, bleibt in fs.pruefen und steht in r.fehler; einen Fehler gibt es nur, wenn die Tage unbekannt sind.
+func (fs *Faktenschreiber) gleicheVerdichtungAb(ctx context.Context, r *faktenRunde) error {
 	if !fs.abgeglichen {
-		var err error
-		if tage, err = vd.AbweichendeTage(ctx); err != nil {
+		tage, err := r.vd.AbweichendeTage(ctx)
+		if err != nil {
 			return err
 		}
-	}
-	for t := range fs.pruefen {
-		if !slices.Contains(tage, t) {
-			tage = append(tage, t)
+		for _, tag := range tage {
+			fs.merkePruefen(tag)
 		}
+		fs.abgeglichen = true
 	}
-	slices.Sort(tage)
-	for _, tag := range tage {
-		if err := fs.verdichte(ctx, vd, tag, time.Time{}, false, false); err != nil {
-			return err
+	for _, tag := range slices.Sorted(maps.Keys(fs.pruefen)) {
+		if r.jetzt.Before(fs.versuche[tag].naechster) {
+			continue
+		}
+		if err := fs.verdichte(ctx, r.vd, tag, time.Time{}, false, false); err != nil {
+			r.fehler[tag] = fmt.Errorf("Verdichtete Tabellen für den %s: %w", tag, err)
+			continue
 		}
 		delete(fs.pruefen, tag)
 	}
-	fs.abgeglichen = true
 	return nil
 }
 
@@ -458,11 +493,11 @@ func (fs *Faktenschreiber) merkePruefen(tag Datum) {
 }
 
 // kontext stellt zusammen, was die Zeilen eines Tages brauchen.
-// z ist die Echtzeit des Tages, nil: die der Auskunft, am Stück geladen.
+// z ist die Echtzeit des Tages, nil: die der Auskunft.
 func (fs *Faktenschreiber) kontext(ctx context.Context, p *Fahrplan, z *Zeitleiste, tag Datum, jetzt time.Time) (*faktenKontext, error) {
 	if z == nil {
 		var err error
-		if z, err = fs.a.tagAmStueck(ctx, p, tag); err != nil {
+		if z, err = fs.a.tag(ctx, p, tag); err != nil {
 			return nil, err
 		}
 	}

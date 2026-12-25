@@ -33,3 +33,11 @@ groups:
           schwere: warnung
         annotations:
           zusammenfassung: "Verarbeiter ({{ $labels.stack }}) meldet seit 10 Minuten {{ $value }} Problem(e) unter /health"
+      # Ein offener Tag lädt keine Echtzeit mehr nach: Tafel und Karte zeigen einen alten Stand (/health der Auskunft, veraltet)
+      - alert: EchtzeitSteht
+        expr: max by (stack) (fahrtenschreiber_echtzeit_rueckstand_sekunden) > 600
+        for: 2m
+        labels:
+          schwere: kritisch
+        annotations:
+          zusammenfassung: "Auskunft ({{ $labels.stack }}) lädt seit {{ $value | humanizeDuration }} keine Echtzeit mehr nach"

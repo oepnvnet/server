@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
-	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -55,9 +54,14 @@ type Auskunft struct {
 	genutzt map[Datum]time.Time
 	fehler  string
 
-	spaeter      spaetererPlan        // neuer Fahrplan, der heute noch keine Fahrt hat (Aktualisiere)
-	ladeMu       sync.Mutex           // Laden von Tagen und Fahrplan nacheinander
-	ladungen     map[Datum]*tagLadung // laufendes Laden je Tag; alle Anfragen nach dem Tag warten darauf (mu)
+	spaeter      spaetererPlan           // neuer Fahrplan, der heute noch keine Fahrt hat (Aktualisiere)
+	planVersuch  versuch                 // Fehlversuche am neuen Fahrplan
+	ladeMu       sync.Mutex              // erstes Laden von Tagen und Laden von Fahrplänen nacheinander
+	versuche     map[tagSache]versuch    // Fehlversuche je Tag (mu, tagesbetrieb.go)
+	ganzMu       sync.Mutex              // höchstens ein Laden am Stück zugleich; vor ladeMu nehmen
+	ganzWarten   atomic.Int32            // so viele Fahrpläne warten auf ganzMu
+	ganzStop     context.CancelCauseFunc // bricht das laufende Laden am Stück ab (mu)
+	ladungen     map[Datum]*tagLadung    // laufendes Laden je Tag; alle Anfragen nach dem Tag warten darauf (mu)
 	karte        kartenSpeicher
 	halte        kartenHalteSpeicher                                        // Halte der Karte (/karte/halte)
 	linien       *zwischenspeicher.Speicher[linieSchluessel, []*linienNetz] // Linien der Karte (/karte/linie)
@@ -121,7 +125,7 @@ func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger
 		geo.Laender = e.PhotonLaender
 	}
 	return &Auskunft{geladen: make(chan struct{}), e: e, q: q, geo: geo, log: log, zone: zone, jetzt: time.Now, gattungen: g, echtzeit: plan, tage: map[Datum]*Zeitleiste{}, genutzt: map[Datum]time.Time{},
-		ladungen: map[Datum]*tagLadung{}, planAbdruck: planAbdruck(plan), plaetze: neueRechenplaetze(e),
+		ladungen: map[Datum]*tagLadung{}, versuche: map[tagSache]versuch{}, planAbdruck: planAbdruck(plan), plaetze: neueRechenplaetze(e),
 		reisen: zwischenspeicher.NeuerSpeicher[reiseSchluessel, *Antwort](speicherReiseEinzeln, int64(e.ReiseEinzelnSpeicherMB)<<20),
 		karte:  kartenSpeicher{lagen: zwischenspeicher.NeuerSpeicher[kartenSchluessel, *Kartenlage](speicherKarte, int64(e.KarteZwischenspeicherMB)<<20)},
 		nina:   NeueNina(e.NinaURL, e.NinaQuellen, e.NinaAbstand.D(), e.NinaMax, nutzeragent, e.GeoZeitlimit.D())}, nil
@@ -191,20 +195,25 @@ func (a *Auskunft) Lauf(ctx context.Context) {
 	go a.messeDatenstand(ctx)
 	go a.fahrzeugeVoraus(ctx)
 	a.raeumeTagDateien(true)
-	for ctx.Err() == nil {
-		if err := a.Aktualisiere(ctx); err != nil && ctx.Err() == nil {
-			a.log.Error("Aktualisieren der Auskunft fehlgeschlagen; neuer Versuch nach auskunft.nachladen", "fehler", err)
-		} else if a.e.Vorladen {
+	go a.imTakt(ctx, func() {
+		if err := a.ladeNach(ctx); err != nil && ctx.Err() == nil {
+			a.log.Error("Echtzeit nicht vollständig nachgeladen; jeder Tag versucht es für sich wieder", "fehler", err)
+		}
+	})
+	go a.imTakt(ctx, func() {
+		if _, err := a.ladeFaellige(ctx); err != nil && ctx.Err() == nil {
+			a.log.Warn("Tag nicht am Stück geladen; er lädt weiter jede Minute nach und versucht es in wachsendem Abstand wieder", "fehler", err)
+		}
+	})
+	a.imTakt(ctx, func() {
+		if err := a.aktualisiereFahrplan(ctx); err != nil && ctx.Err() == nil {
+			a.log.Error("Fahrplan nicht aktualisiert; der bisherige gilt weiter", "fehler", err)
+		}
+		if a.e.Vorladen {
 			a.vorladen(ctx)
 		}
 		a.meldeGeladen()
-		t := time.NewTimer(a.e.Nachladen.D())
-		select {
-		case <-ctx.Done():
-		case <-t.C:
-		}
-		t.Stop()
-	}
+	})
 }
 
 // meldeGeladen schließt a.geladen nach dem ersten Durchlauf, in dem alles für „jetzt“ da ist; die vorab geladenen Tage sind
@@ -237,79 +246,150 @@ func (a *Auskunft) WarteOeffentlich(ctx context.Context) bool {
 	return ctx.Err() == nil
 }
 
-// Aktualisiere lädt eine neue Fahrplanversion und neue Echtzeit der Tage ab gestern.
+// Aktualisiere lädt eine neue Fahrplanversion und neue Echtzeit der offenen Tage. Scheitert der Fahrplan, laden die Tage trotzdem.
 func (a *Auskunft) Aktualisiere(ctx context.Context) error {
+	err := a.aktualisiereFahrplan(ctx)
+	return errors.Join(err, a.ladeNach(ctx))
+}
+
+// aktualisiereFahrplan lädt eine neue Fahrplanversion und tauscht sie gegen die bisherige.
+func (a *Auskunft) aktualisiereFahrplan(ctx context.Context) (err error) {
+	defer func() {
+		text := ""
+		if err != nil {
+			text = err.Error()
+		}
+		a.mu.Lock()
+		a.fehler = text
+		a.mu.Unlock()
+	}()
 	v, err := a.q.NeuesteVersion(ctx, a.e.FahrplanQuelle)
 	if err != nil {
-		a.setzeFehler(err)
 		return err
 	}
 	a.mu.RLock()
 	alt := a.p
 	a.mu.RUnlock()
-	neuerPlan := alt == nil || alt.Version != v
 	heute := DatumAus(a.jetzt().In(a.zone))
-	if neuerPlan && alt != nil && a.spaeter.version == v && heute < a.spaeter.ab {
-		neuerPlan = false // schon geladen und angesehen: Er gilt erst ab a.spaeter.ab
+	if alt != nil && (alt.Version == v || a.spaeter.version == v && heute < a.spaeter.ab) { // der zweite: schon angesehen, gilt erst ab a.spaeter.ab
+		return nil
 	}
-	if neuerPlan {
-		// Der neue Fahrplan lädt neben dem alten; rechnet dabei noch eine Reise, reicht der Speicher nicht. Erst die Plätze,
-		// dann ladeMu: Eine rechnende Reise wartet selbst auf Tage, die unter ladeMu laden.
-		frei, err := a.plaetze.alle(ctx)
-		if err != nil {
-			return err
+	if alt != nil && a.jetzt().Before(a.planVersuch.naechster) {
+		return errors.New(a.planVersuch.text)
+	}
+	if err := a.tauscheFahrplan(ctx, alt, v, heute); err != nil {
+		if ctx.Err() == nil {
+			a.planVersuch.scheitert(a.jetzt(), err, a.e.Nachladen.D(), a.e.EchtzeitGanzTakt.D())
 		}
-		defer frei()
+		return err
 	}
+	a.planVersuch = versuch{}
+	return nil
+}
+
+// tauscheFahrplan lädt die Version v neben dem bisherigen Fahrplan und setzt sie an seine Stelle.
+func (a *Auskunft) tauscheFahrplan(ctx context.Context, alt *Fahrplan, v string, heute Datum) error {
+	// Rechnet dabei noch eine Reise, reicht der Speicher nicht. Erst die Plätze, dann ladeMu: Eine rechnende Reise wartet selbst
+	// auf Tage, die unter ladeMu laden.
+	frei, err := a.plaetze.alle(ctx)
+	if err != nil {
+		return err
+	}
+	defer frei()
+	defer a.halteGanzAn()()
 	a.ladeMu.Lock()
 	defer a.ladeMu.Unlock()
-	if neuerPlan {
-		start := time.Now()
-		p, ausDatei := a.ladeFahrplanDatei(v)
-		if !ausDatei {
-			a.log.Info("Fahrplan wird geladen", "quelle", a.e.FahrplanQuelle, "version", v)
-			if p, err = a.ladeFahrplan(ctx, v); err != nil {
-				a.setzeFehler(err)
-				return err
-			}
-		}
-		a.bereiteVor(p)
-		if ab, ok := p.giltErstAb(heute); ok && alt != nil && alt.deckt(heute) == nil {
-			// sonst wären Tafel und Karte bis dahin leer
+	start := time.Now()
+	p, ausDatei, err := a.holeFahrplan(ctx, v)
+	if err != nil {
+		return err
+	}
+	if ab, ok := p.giltErstAb(heute); ok {
+		if alt != nil && alt.deckt(heute) == nil { // sonst wären Tafel und Karte bis dahin leer
 			a.spaeter = spaetererPlan{v, ab}
 			a.log.Info("Neuer Fahrplan gilt noch nicht; bis dahin bleibt der bisherige", "version", v, "ab", ab.String(), "bisher", alt.Version)
 			if !ausDatei {
 				a.speichereFahrplan(p)
 			}
-			return a.ladeNach(ctx)
+			return nil
 		}
-		// Musterindex für Tafel, Karte und Suche, bevor die erste Anfrage kommt; neben den Fußwegen gebaut (je rund 1,3 s)
-		indexFertig := make(chan struct{})
-		go func() { p.index(); close(indexFertig) }()
-		n := NeuesNetz(p, a.e)
-		n.gemeinde = a.gemeindeAn
-		<-indexFertig
-		var namen *stationsnamen // gleich mit, damit gleichnamige Halte nach dem Tausch nicht ohne Stadt dastehen
-		if g := a.gemeinden.Load(); g != nil {
-			namen = baueStationsnamen(p, *g, float64(a.e.BahnhofUmkreis))
-		}
-		if a.e.SpeicherZurueckgeben {
-			defer debug.FreeOSMemory() // nach dem Tausch: der alte Fahrplan ist dann frei
-		}
-		a.mu.Lock()
-		a.p, a.n, a.r = p, n, NeuerRouter(p, n, a.e)
-		a.tage, a.genutzt, a.fehler = map[Datum]*Zeitleiste{}, map[Datum]time.Time{}, ""
-		a.mu.Unlock()
-		if namen != nil {
-			a.stationen.Store(namen)
-		}
-		a.vergissFahrplan(p)
-		a.log.Info("Fahrplan geladen", "version", v, "fahrten", len(p.Fahrten), "halte", len(p.Halte), "aus_datei", ausDatei, "sekunden", int(time.Since(start).Seconds()))
-		if !ausDatei {
-			a.speichereFahrplan(p)
+		if alt == nil {
+			if q := a.fahrplanVorher(ctx, v, heute); q != nil {
+				a.spaeter = spaetererPlan{v, ab}
+				a.log.Info("Der neueste Fahrplan gilt noch nicht; bis dahin gilt der davor", "version", v, "ab", ab.String(), "bis_dahin", q.Version)
+				p, v, ausDatei = q, q.Version, true // die Datei gehört dem neuesten
+			}
 		}
 	}
-	return a.ladeNach(ctx)
+	// Musterindex für Tafel, Karte und Suche, bevor die erste Anfrage kommt; neben den Fußwegen gebaut (je rund 1,3 s)
+	indexFertig := make(chan struct{})
+	go func() { p.index(); close(indexFertig) }()
+	n := NeuesNetz(p, a.e)
+	n.gemeinde = a.gemeindeAn
+	<-indexFertig
+	var namen *stationsnamen // gleich mit, damit gleichnamige Halte nach dem Tausch nicht ohne Stadt dastehen
+	if g := a.gemeinden.Load(); g != nil {
+		namen = baueStationsnamen(p, *g, float64(a.e.BahnhofUmkreis))
+	}
+	if a.e.SpeicherZurueckgeben {
+		defer debug.FreeOSMemory() // nach dem Tausch: der alte Fahrplan ist dann frei
+	}
+	a.mu.Lock()
+	a.p, a.n, a.r = p, n, NeuerRouter(p, n, a.e)
+	a.tage, a.genutzt, a.versuche = map[Datum]*Zeitleiste{}, map[Datum]time.Time{}, map[tagSache]versuch{}
+	a.mu.Unlock()
+	if namen != nil {
+		a.stationen.Store(namen)
+	}
+	a.vergissFahrplan(p)
+	a.log.Info("Fahrplan geladen", "version", v, "fahrten", len(p.Fahrten), "halte", len(p.Halte), "aus_datei", ausDatei, "sekunden", int(time.Since(start).Seconds()))
+	if !ausDatei {
+		a.speichereFahrplan(p)
+	}
+	return nil
+}
+
+// holeFahrplan liefert die Version v fertig hergerichtet, aus der Fahrplandatei oder aus ClickHouse.
+func (a *Auskunft) holeFahrplan(ctx context.Context, v string) (p *Fahrplan, ausDatei bool, err error) {
+	if p, ausDatei = a.ladeFahrplanDatei(v); !ausDatei {
+		a.log.Info("Fahrplan wird geladen", "quelle", a.e.FahrplanQuelle, "version", v)
+		if p, err = a.ladeFahrplan(ctx, v); err != nil {
+			return nil, false, err
+		}
+	}
+	a.bereiteVor(p)
+	return p, ausDatei, nil
+}
+
+// versionenQuelle nennt die Fahrplanversion vor einer anderen, leer: keine (ClickHouse).
+type versionenQuelle interface {
+	VersionVor(ctx context.Context, quelle, version string) (string, error)
+}
+
+// fahrplanVorherHoechstens: so viele frühere Versionen sieht ein Start an, wenn die neueste erst später gilt.
+const fahrplanVorherHoechstens = 5
+
+// fahrplanVorher sucht nach einem Start die jüngste Version vor v, die heute eine Fahrt hat; nil: keine.
+func (a *Auskunft) fahrplanVorher(ctx context.Context, v string, heute Datum) *Fahrplan {
+	q, ok := a.q.(versionenQuelle)
+	for i := 0; ok && i < fahrplanVorherHoechstens; i++ {
+		var err error
+		if v, err = q.VersionVor(ctx, a.e.FahrplanQuelle, v); err != nil || v == "" {
+			if err != nil {
+				a.log.Warn("Kein früherer Fahrplan geladen; der neueste gilt, obwohl er heute keine Fahrt hat", "fehler", err)
+			}
+			return nil
+		}
+		p, _, err := a.holeFahrplan(ctx, v)
+		if err != nil {
+			a.log.Warn("Früherer Fahrplan nicht geladen; der davor ist dran", "version", v, "fehler", err)
+			continue
+		}
+		if p.deckt(heute) == nil {
+			return p
+		}
+	}
+	return nil
 }
 
 // spaetererPlan ist eine Version, die am Tag ihres Ladens noch keine Fahrt hatte, und der erste Tag, an dem sie eine hat.
@@ -338,6 +418,7 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (
 		return nil, nil, err
 	}
 	defer frei()
+	defer a.halteGanzAn()()
 	a.ladeMu.Lock()
 	defer a.ladeMu.Unlock()
 	p, err := a.ladeFahrplan(ctx, version)
@@ -346,7 +427,7 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (
 	}
 	a.bereiteVor(p)
 	z := NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
-	if err := a.q.LadeEchtzeit(ctx, p, z, a.echtzeit); err != nil {
+	if err := a.ladeEchtzeit(ctx, p, z); err != nil {
 		return nil, nil, err
 	}
 	z.setzeDoppelte(p, p.doppelteAm(d))
@@ -354,102 +435,14 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (
 	return p, z, nil
 }
 
-// ladeNach lädt neue Echtzeit der Tage ab gestern (Aufruf mit gehaltenem a.ladeMu).
-func (a *Auskunft) ladeNach(ctx context.Context) error {
-	a.mu.RLock()
-	p := a.p
-	var neu, fertig []*Zeitleiste
-	gestern := DatumAus(a.jetzt().In(a.zone)) - 1
-	for d, z := range a.tage {
-		if d >= gestern {
-			neu = append(neu, z)
-		} else if !z.Abgeschlossen() {
-			fertig = append(fertig, z)
-		}
-	}
-	a.mu.RUnlock()
-	for _, z := range fertig { // seit dem letzten Lauf vor gestern gerutscht: wird nicht mehr nachgeladen
-		ganz, err := a.ladeGanz(ctx, p, z)
-		if err != nil {
-			return err
-		}
-		a.schliesseAb(p, ganz)
-	}
-	slices.SortFunc(neu, func(x, y *Zeitleiste) int { return x.geladen.Compare(y.geladen) })
-	for i, z := range neu {
-		if i == 0 && a.veraltet(z) { // höchstens ein Tag je Durchlauf, der älteste
-			if _, err := a.ladeGanz(ctx, p, z); err == nil {
-				continue
-			} else if ctx.Err() != nil {
-				return err
-			} else {
-				a.log.Warn("Tag nicht am Stück neu geladen; er lädt weiter nach, der nächste Durchlauf versucht es erneut", "tag", z.Datum.String(), "fehler", err)
-			}
-		}
-		if err := a.q.LadeEchtzeit(ctx, p, z, a.echtzeit); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// veraltet meldet, ob ein offener Tag wieder am Stück laden soll (auskunft.echtzeit_ganz_takt).
-func (a *Auskunft) veraltet(z *Zeitleiste) bool {
-	return !z.Abgeschlossen() && a.jetzt().Sub(z.geladen) >= a.e.EchtzeitGanzTakt.D()
-}
-
-// ladeGanz lädt den Tag von z noch einmal am Stück und setzt ihn an seine Stelle (Aufruf mit gehaltenem a.ladeMu). Das
-// Nachladen jede Minute liest nur, was jünger ist als das schon Geladene. Es sieht nie wieder, was später mit älterer Zeit
-// eingetragen oder berichtigt wird: einen neuen Fahrplan aus IRIS, eine Meldung aus einem nachgeholten Abruf, eine alte
-// Kennung, die erst nach dem Zuordnen Echtzeit bekommt. Mit dem ganzen Tag alle halbe Stunde hält ein solcher Fehler höchstens
-// so lange; Fakten schließen nur Fahrten, die am Stück geladen sind (Faktenschreiber). Wer z schon hat, rechnet damit zu Ende.
-func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) (*Zeitleiste, error) {
-	ctx, stop := context.WithTimeout(ctx, a.e.TagLadenZeitlimit.D())
-	defer stop()
-	start, beginn := time.Now(), a.jetzt()
-	neu := NeueZeitleisteMit(z.Datum, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
-	if err := a.q.LadeEchtzeit(ctx, p, neu, a.echtzeit); err != nil {
-		return nil, fmt.Errorf("Der %s ließ sich nicht am Stück laden: %w", z.Datum, err)
-	}
-	neu.geladen = beginn
-	neu.setzeDoppelte(p, p.doppelteAm(z.Datum))
-	neu.Straffe()
-	a.mu.Lock()
-	if a.p == p && a.tage[z.Datum] == z {
-		a.tage[z.Datum] = neu
-	}
-	a.mu.Unlock()
-	if a.e.SpeicherZurueckgeben {
-		debug.FreeOSMemory()
-	}
-	zeilen, _ := neu.Umfang()
-	vorher, _ := z.Umfang()
-	a.log.Info("Echtzeit eines Tages am Stück neu geladen", "tag", z.Datum.String(), "aenderungen", zeilen, "vorher", vorher, "millisekunden", time.Since(start).Milliseconds())
-	return neu, nil
-}
-
-// tagAmStueck liefert die Zeitleiste eines Tages, die höchstens auskunft.echtzeit_ganz_takt vorher am Stück geladen ist.
-func (a *Auskunft) tagAmStueck(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, error) {
-	z, err := a.tag(ctx, p, d)
-	if err != nil || !a.veraltet(z) {
-		return z, err
-	}
-	a.ladeMu.Lock()
-	defer a.ladeMu.Unlock()
-	a.mu.RLock()
-	if neu := a.tage[d]; neu != nil && a.p == p { // inzwischen schon geladen
-		z = neu
-	}
-	a.mu.RUnlock()
-	if !a.veraltet(z) {
-		return z, nil
-	}
-	return a.ladeGanz(ctx, p, z)
-}
+// fahrplanLadenHoechstens: Solange ein Fahrplan lädt, wartet das Laden ganzer Tage. Er braucht rund eine halbe Minute.
+const fahrplanLadenHoechstens = 15 * time.Minute
 
 // ladeFahrplan lädt die Version v aus ClickHouse und bereitet sie vor: Typen der Linien ohne Gleis, Sollzeiten aus
 // auskunft.sollzeiten_ersatz, Gattungen aus IRIS. Das Ergebnis kommt in die Fahrplandatei.
 func (a *Auskunft) ladeFahrplan(ctx context.Context, v string) (*Fahrplan, error) {
+	ctx, stop := context.WithTimeout(ctx, fahrplanLadenHoechstens)
+	defer stop()
 	p, err := a.q.LadeFahrplan(ctx, a.e.FahrplanQuelle, v, a.zone)
 	if err != nil {
 		return nil, err
@@ -486,15 +479,9 @@ func (a *Auskunft) ladeFahrplan(ctx context.Context, v string) (*Fahrplan, error
 	return p, nil
 }
 
-func (a *Auskunft) setzeFehler(err error) {
-	a.mu.Lock()
-	a.fehler = err.Error()
-	a.mu.Unlock()
-}
-
 // schliesseAb legt einen Tag, der nicht mehr nachgeladen wird, kompakt ab (Zeitleiste.Abschliessen) und schreibt
-// ihn in die Tagesdateien (auskunft.tag_dateien).
-func (a *Auskunft) schliesseAb(p *Fahrplan, z *Zeitleiste) {
+// ihn in die Tagesdateien (auskunft.tag_dateien), wenn er vollständig ist.
+func (a *Auskunft) schliesseAb(p *Fahrplan, z *Zeitleiste, vollstaendig bool) {
 	start := time.Now()
 	z.Abschliessen()
 	aenderungen, _ := z.Umfang()
@@ -502,7 +489,9 @@ func (a *Auskunft) schliesseAb(p *Fahrplan, z *Zeitleiste) {
 		debug.FreeOSMemory()
 	}
 	a.log.Info("Echtzeit eines Tages kompakt abgelegt", "tag", z.Datum.String(), "aenderungen", aenderungen, "millisekunden", time.Since(start).Milliseconds())
-	a.speichereTag(p, z)
+	if vollstaendig {
+		a.speichereTag(p, z)
+	}
 }
 
 // tagLadung ist das laufende Laden eines Tages; z und err gelten, sobald fertig geschlossen ist.
@@ -529,6 +518,10 @@ func (a *Auskunft) tag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, 
 	speicherTage.Zugriff(false)
 	l := a.ladungen[d]
 	if l == nil || l.p != p {
+		if v := a.versuche[tagSache{d, tagErstesLaden}]; a.p == p && a.jetzt().Before(v.naechster) { // sonst hielte jede Anfrage danach die anderen Tage auf
+			a.mu.Unlock()
+			return nil, fmt.Errorf("Die Echtzeit für den %s ließ sich %d-mal nicht laden, der nächste Versuch folgt um %s Uhr: %s", d, v.fehler, v.naechster.In(a.zone).Format("15:04"), v.text)
+		}
 		l = &tagLadung{p: p, fertig: make(chan struct{})}
 		a.ladungen[d] = l
 		go a.ladeTag(context.WithoutCancel(ctx), l, d)
@@ -546,7 +539,10 @@ func (a *Auskunft) tag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, 
 func (a *Auskunft) ladeTag(basis context.Context, l *tagLadung, d Datum) {
 	z, err := a.ladeTagGesperrt(basis, l.p, d)
 	if err != nil {
-		a.log.Warn("Echtzeit eines Tages nicht geladen; die nächste Anfrage nach dem Tag lädt neu", "tag", d.String(), "fehler", err)
+		a.log.Warn("Echtzeit eines Tages nicht geladen; die nächste Anfrage nach dem Tag lädt neu, nach mehreren Fehlern in wachsendem Abstand", "tag", d.String(), "fehler", err)
+		a.scheitert(d, tagErstesLaden, err)
+	} else {
+		a.gelingt(d, tagErstesLaden)
 	}
 	a.mu.Lock()
 	if a.ladungen[d] == l {
@@ -576,7 +572,8 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 			z.setzeDoppelte(p, p.doppelteAm(d))
 		}
 	}()
-	if d < a.ersterOffenerTag() {
+	zu, _ := a.vorbei(p, d) // lädt nicht mehr nach
+	if zu {
 		if z, ok := a.ladeAusDatei(p, d); ok {
 			return z, nil
 		}
@@ -595,13 +592,13 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 		z.Abschliessen()
 		return z, nil
 	}
-	abgeschlossen := d < a.ersterOffenerTag() // wird nicht mehr nachgeladen
 	grenze := a.e.TagLadenZeitlimit.D()
 	ctx, stop := context.WithTimeout(basis, grenze)
 	defer stop()
 	start := time.Now()
 	z = NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
 	z.geladen = a.jetzt()
+	z.frisch.Store(z.geladen.Unix())
 	if err := a.q.LadeEchtzeit(ctx, p, z, a.echtzeit); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("Die Echtzeit für den %s war nach %s (auskunft.tag_laden_zeitlimit) nicht fertig geladen. Später erneut versuchen; tritt das öfter auf, ClickHouse prüfen oder auskunft.tag_laden_zeitlimit erhöhen: %w", d, grenze, err)
@@ -609,8 +606,8 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 		return nil, err
 	}
 	z.Straffe()
-	if abgeschlossen {
-		a.schliesseAb(p, z)
+	if zu {
+		a.schliesseAb(p, z, true)
 	}
 	if a.e.SpeicherZurueckgeben {
 		debug.FreeOSMemory() // frei gewordenen Speicher dem System zurückgeben, statt ihn bis zum nächsten Bedarf zu halten
@@ -632,9 +629,6 @@ func (a *Auskunft) ladeAusDatei(p *Fahrplan, d Datum) (*Zeitleiste, bool) {
 	return z, ok
 }
 
-// ersterOffenerTag ist gestern: Ab dort lädt Aktualisiere neue Echtzeit nach, frühere Tage sind abgeschlossen.
-func (a *Auskunft) ersterOffenerTag() Datum { return DatumAus(a.jetzt().In(a.zone)) - 1 }
-
 // Zustand für /health.
 type Zustand struct {
 	Bereit   bool   `json:"bereit"`
@@ -645,6 +639,7 @@ type Zustand struct {
 	Halte          int          `json:"halte"`
 	Tage           []TagZustand `json:"tage"`
 	Fehler         string       `json:"fehler,omitempty"`
+	Veraltet       []string     `json:"veraltet"` // offene Tage, deren Echtzeit nicht mehr nachlädt
 }
 
 type TagZustand struct {
@@ -656,20 +651,36 @@ type TagZustand struct {
 	Gewichen  map[string]int             `json:"gewichen"`
 	OhneHalt  map[string]int             `json:"ohne_halt"`
 	Zuordnung map[string]Zuordnungsstand `json:"zuordnung"`
+	// Abgeschlossen: lädt nicht mehr nach. Sonst: letztes Nachladen, letztes Laden am Stück und was daran gerade scheitert
+	Abgeschlossen bool       `json:"abgeschlossen"`
+	Nachgeladen   *time.Time `json:"nachgeladen,omitempty"`
+	AmStueck      *time.Time `json:"am_stueck,omitempty"`
+	Fehler        []string   `json:"fehler,omitempty"`
 }
 
 func (a *Auskunft) Zustand() Zustand {
+	veraltet := a.Veraltet()
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	z := Zustand{Bereit: a.p != nil, Fehler: a.fehler, Tage: []TagZustand{}}
+	z := Zustand{Bereit: a.p != nil, Fehler: a.fehler, Tage: []TagZustand{}, Veraltet: veraltet}
 	if a.p != nil {
 		z.Fahrplan, z.Fahrten, z.Halte = a.p.Quelle+" "+a.p.Version, len(a.p.Fahrten), len(a.p.Halte)
 		z.OhneSollzeiten = a.p.OhneSollzeiten()
 	}
 	for d, t := range a.tage {
 		n, u := t.Umfang()
-		z.Tage = append(z.Tage, TagZustand{Datum: d.String(), Aenderungen: n, Unpassend: u, Fahrten: t.FahrtenJeQuelle(),
-			Gewichen: t.Verdraengt(), OhneHalt: t.OhneHalt(), Zuordnung: t.Zuordnung()})
+		x := TagZustand{Datum: d.String(), Aenderungen: n, Unpassend: u, Fahrten: t.FahrtenJeQuelle(),
+			Gewichen: t.Verdraengt(), OhneHalt: t.OhneHalt(), Zuordnung: t.Zuordnung(), Abgeschlossen: t.Abgeschlossen()}
+		if !x.Abgeschlossen {
+			nach, ganz := time.Unix(t.frisch.Load(), 0).In(a.zone), t.geladen.In(a.zone)
+			x.Nachgeladen, x.AmStueck = &nach, &ganz
+			for _, was := range []int{tagNachladen, tagAmStueck} {
+				if v := a.versuche[tagSache{d, was}]; v.fehler > 0 {
+					x.Fehler = append(x.Fehler, v.text)
+				}
+			}
+		}
+		z.Tage = append(z.Tage, x)
 	}
 	sort.Slice(z.Tage, func(i, j int) bool { return z.Tage[i].Datum < z.Tage[j].Datum })
 	return z
@@ -722,7 +733,7 @@ type reiseSchluessel struct {
 // ReiseAbgeschlossen meldet, ob eine Reise ab ab nur abgeschlossene Tage berührt (vom Vortag bis zum Ende von
 // auskunft.max_reisedauer); ihre Antwort ändert sich dann nicht mehr.
 func (a *Auskunft) ReiseAbgeschlossen(ab time.Time) bool {
-	return DatumAus(ab.Add(a.e.MaxReisedauer.D()).In(a.zone)) < DatumAus(a.jetzt().In(a.zone))-1
+	return a.tagZu(DatumAus(ab.Add(a.e.MaxReisedauer.D()).In(a.zone)))
 }
 
 // Reise beantwortet eine Anfrage: Soll, realistisch, rückblickend bestmöglich. Reisen über abgeschlossene Tage kommen
@@ -849,12 +860,11 @@ func (a *Auskunft) verdraenge(behalte Datum) {
 		}
 		return n
 	}
-	offen := a.ersterOffenerTag()
 	for len(a.tage) > a.e.TageImSpeicher || (len(a.tage) > 1 && summe() > a.e.EchtzeitMaxAenderungen) {
 		var aeltester Datum
-		erst, weich := time.Time{}, false // weich: der gefundene Tag ist keiner von gestern und heute
+		erst, weich := time.Time{}, false // weich: der gefundene Tag ist abgeschlossen
 		for t, g := range a.genutzt {
-			w := t != offen && t != offen+1
+			w := a.tage[t] == nil || a.tage[t].Abgeschlossen()
 			if t != behalte && (erst.IsZero() || w && !weich || w == weich && g.Before(erst)) {
 				aeltester, erst, weich = t, g, w
 			}

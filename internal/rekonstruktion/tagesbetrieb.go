@@ -1,0 +1,321 @@
+package rekonstruktion
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"runtime/debug"
+	"slices"
+	"time"
+)
+
+// Jeder Tag steht für sich. Ein Tag, der sich nicht laden lässt, leer ist oder keinen Fahrplan hat, hält keinen anderen auf: Er
+// behält seinen letzten guten Stand, lädt weiter jede Minute nach und versucht es in wachsenden Abständen wieder, die anderen
+// zuerst. Dafür laufen drei Dinge getrennt (Lauf): das Nachladen aller offenen Tage (ladeNach, je Tag nebeneinander), das Laden
+// am Stück (ladeFaellige, einer nach dem anderen) und Fahrplan und Vorladen.
+//
+// Offen ist ein Tag, bis seine letzte Fahrt und auskunft.verspaetung_puffer vorbei sind, mindestens bis zum Ende des Folgetags:
+// Fernbusse fahren bis 68:55. Dann lädt er ein letztes Mal am Stück und schließt. Gelingt das bis auskunft.echtzeit_abschluss_frist
+// nicht, schließt er mit dem, was er hat.
+
+// versuch zählt, wie oft etwas hintereinander scheiterte, und nennt den nächsten Zeitpunkt dafür.
+type versuch struct {
+	fehler    int
+	naechster time.Time
+	text      string
+}
+
+// scheitert vermerkt einen Fehler. Der nächste Versuch darf gleich folgen, danach verdoppelt sich der Abstand bis hoechstens.
+func (v *versuch) scheitert(jetzt time.Time, err error, takt, hoechstens time.Duration) {
+	v.fehler++
+	v.text, v.naechster = err.Error(), jetzt
+	if v.fehler > 1 {
+		v.naechster = jetzt.Add(min(takt<<min(v.fehler-2, 16), hoechstens))
+	}
+}
+
+// Was an einem Tag für sich scheitern kann.
+const (
+	tagErstesLaden = iota // der Tag kommt neu in den Speicher (tag)
+	tagNachladen
+	tagAmStueck
+)
+
+// erstesLadenHoechstens: So lange wartet ein Tag, der sich mehrmals nicht laden ließ, höchstens auf den nächsten Versuch.
+const erstesLadenHoechstens = 5 * time.Minute
+
+type tagSache struct {
+	d   Datum
+	was int
+}
+
+// stand liefert die Fehlversuche einer Sache; der leere Wert heißt: keine.
+func (a *Auskunft) stand(d Datum, was int) versuch {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.versuche[tagSache{d, was}]
+}
+
+// scheitert vermerkt einen Fehlversuch. Nachladen läuft je Tag nebeneinander und hält niemanden auf: Es versucht es jede Minute
+// wieder, damit die Tafel gleich nach einer Störung stimmt. Auch ein Tag, der noch ganz fehlt, wartet nicht lange.
+func (a *Auskunft) scheitert(d Datum, was int, err error) {
+	hoechstens := [...]time.Duration{tagErstesLaden: erstesLadenHoechstens, tagNachladen: 0, tagAmStueck: a.e.EchtzeitGanzTakt.D()}[was]
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	v := a.versuche[tagSache{d, was}]
+	v.scheitert(a.jetzt(), err, a.e.Nachladen.D(), hoechstens)
+	a.versuche[tagSache{d, was}] = v
+}
+
+func (a *Auskunft) gelingt(d Datum, was int) {
+	a.mu.Lock()
+	delete(a.versuche, tagSache{d, was})
+	a.mu.Unlock()
+}
+
+// vorbei meldet, ob der Tag d schließen darf, und ab wann seine Fahrten samt auskunft.verspaetung_puffer vorbei sind.
+func (a *Auskunft) vorbei(p *Fahrplan, d Datum) (bool, time.Time) {
+	ab := time.Unix(d.Basis(p.Zone)+int64(p.TagesEnde(d)), 0).Add(a.e.VerspaetungPuffer.D())
+	jetzt := a.jetzt()
+	return DatumAus(jetzt.In(a.zone)) > d+1 && !jetzt.Before(ab), ab
+}
+
+// tagZu meldet, ob sich die Echtzeit des Tages d nicht mehr ändert.
+func (a *Auskunft) tagZu(d Datum) bool {
+	a.mu.RLock()
+	p := a.p
+	a.mu.RUnlock()
+	if p == nil {
+		return d < DatumAus(a.jetzt().In(a.zone))-1
+	}
+	if _, spaet := p.Zeitraum(); a.jetzt().Unix() >= d.Basis(p.Zone)+int64(max(spaet, uhrFolgetag))+int64(a.e.VerspaetungPuffer.D().Seconds()) {
+		return true // ohne die Fahrten des Tages zu suchen: Anfragen nennen beliebige Tage
+	}
+	zu, _ := a.vorbei(p, d)
+	return zu
+}
+
+const uhrFolgetag = 49 * 3600 // Sekunden ab Beginn eines Tages, nach denen auch der Folgetag vorbei ist, mit Zeitumstellung
+
+// offeneTage liefert die Tage im Speicher, die noch nicht abgeschlossen sind, der jüngste zuerst.
+func (a *Auskunft) offeneTage() (*Fahrplan, []*Zeitleiste) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	var offen []*Zeitleiste
+	for _, z := range a.tage {
+		if !z.Abgeschlossen() {
+			offen = append(offen, z)
+		}
+	}
+	slices.SortFunc(offen, func(x, y *Zeitleiste) int { return cmp.Compare(y.Datum, x.Datum) })
+	return a.p, offen
+}
+
+// ladeEchtzeit lädt neue Echtzeit in z, höchstens auskunft.tag_laden_zeitlimit lang. Ein Absturz dabei ist ein Fehler dieses Tages.
+func (a *Auskunft) ladeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			a.log.Error("Laden der Echtzeit eines Tages abgestürzt", "tag", z.Datum.String(), "fehler", r, "stapel", string(debug.Stack()))
+			err = fmt.Errorf("interner Fehler: %v", r)
+		}
+	}()
+	ctx, stop := context.WithTimeout(ctx, a.e.TagLadenZeitlimit.D())
+	defer stop()
+	return a.q.LadeEchtzeit(ctx, p, z, a.echtzeit)
+}
+
+// ladeNach lädt neue Echtzeit aller offenen Tage, jeden für sich. Es wartet höchstens auskunft.nachladen auf sie: Ein Tag, dessen
+// Abfrage hängt, lädt im Hintergrund weiter und fehlt so lange in den nächsten Durchläufen.
+func (a *Auskunft) ladeNach(ctx context.Context) error {
+	p, offen := a.offeneTage()
+	fertig := make(chan error, len(offen))
+	n := 0
+	for _, z := range offen {
+		if !z.laden.TryLock() {
+			continue
+		}
+		if z.Abgeschlossen() {
+			z.laden.Unlock()
+			continue
+		}
+		n++
+		go func() {
+			beginn := a.jetzt()
+			err := a.ladeEchtzeit(ctx, p, z)
+			if err == nil {
+				z.frisch.Store(beginn.Unix())
+				a.gelingt(z.Datum, tagNachladen)
+			} else if err = fmt.Errorf("Der %s lädt nicht nach: %w", z.Datum, err); ctx.Err() == nil {
+				a.scheitert(z.Datum, tagNachladen, err)
+			}
+			z.laden.Unlock()
+			fertig <- err
+		}()
+	}
+	grenze := time.NewTimer(a.e.Nachladen.D())
+	defer grenze.Stop()
+	var fehler []error
+	for range n {
+		select {
+		case err := <-fertig:
+			fehler = append(fehler, err)
+		case <-grenze.C:
+			return errors.Join(append(fehler, errors.New("Ein Tag lädt noch nach; die übrigen laufen weiter."))...)
+		}
+	}
+	return errors.Join(fehler...)
+}
+
+// errPause bricht das Laden am Stück ab, wenn ein Fahrplan den Speicher braucht. Das ist kein Fehlversuch.
+var errPause = errors.New("ein Fahrplan lädt")
+
+// halteGanzAn bricht ein laufendes Laden am Stück ab und lässt bis weiter() keins beginnen.
+func (a *Auskunft) halteGanzAn() (weiter func()) {
+	a.ganzWarten.Add(1)
+	a.mu.RLock()
+	stop := a.ganzStop
+	a.mu.RUnlock()
+	if stop != nil {
+		stop(errPause)
+	}
+	a.ganzMu.Lock()
+	a.ganzWarten.Add(-1)
+	return a.ganzMu.Unlock
+}
+
+// ladeFaellige schließt Tage, die vorbei sind, und lädt höchstens einen offenen Tag am Stück neu: einen, dessen letztes Laden
+// auskunft.echtzeit_ganz_takt her ist oder dem es zum Schließen noch fehlt. Tage ohne Fehlversuch gehen vor, dann der älteste
+// Stand. versucht: Ein Tag war dran.
+func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) {
+	a.ganzMu.Lock()
+	defer a.ganzMu.Unlock()
+	lauf, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	a.setzeGanzStop(stop)
+	defer a.setzeGanzStop(nil)
+	if a.ganzWarten.Load() > 0 {
+		return false, nil
+	}
+	jetzt := a.jetzt()
+	p, offen := a.offeneTage()
+	type kandidat struct {
+		z      *Zeitleiste
+		fehler int
+		zu     bool
+	}
+	var dran []kandidat
+	for _, z := range offen {
+		zu, ab := a.vorbei(p, z.Datum)
+		v := a.stand(z.Datum, tagAmStueck)
+		switch {
+		case zu && !z.geladen.Before(ab):
+			a.schliesse(p, z, true)
+		case zu && v.fehler > 0 && !jetzt.Before(ab.Add(a.e.EchtzeitAbschlussFrist.D())):
+			a.log.Warn("Tag schließt mit dem, was er hat: Er ließ sich bis auskunft.echtzeit_abschluss_frist nicht am Stück laden", "tag", z.Datum.String(), "fehler", v.text)
+			a.schliesse(p, z, false)
+		case (zu || jetzt.Sub(z.geladen) >= a.e.EchtzeitGanzTakt.D()) && !jetzt.Before(v.naechster):
+			dran = append(dran, kandidat{z, v.fehler, zu})
+		}
+	}
+	if len(dran) == 0 {
+		return false, nil
+	}
+	x := slices.MinFunc(dran, func(x, y kandidat) int {
+		return cmp.Or(cmp.Compare(x.fehler, y.fehler), x.z.geladen.Compare(y.z.geladen), cmp.Compare(x.z.Datum, y.z.Datum))
+	})
+	if err := a.ladeGanz(lauf, p, x.z, x.zu); err != nil {
+		if ctx.Err() != nil || errors.Is(context.Cause(lauf), errPause) {
+			return true, ctx.Err()
+		}
+		a.scheitert(x.z.Datum, tagAmStueck, err)
+		return true, err
+	}
+	a.gelingt(x.z.Datum, tagAmStueck)
+	return true, nil
+}
+
+func (a *Auskunft) setzeGanzStop(stop context.CancelCauseFunc) {
+	a.mu.Lock()
+	a.ganzStop = stop
+	a.mu.Unlock()
+}
+
+// schliesse schließt einen Tag, der gerade nicht nachlädt; sonst ist er beim nächsten Mal dran.
+func (a *Auskunft) schliesse(p *Fahrplan, z *Zeitleiste, vollstaendig bool) {
+	if !z.laden.TryLock() {
+		return
+	}
+	defer z.laden.Unlock()
+	a.schliesseAb(p, z, vollstaendig)
+	a.gelingt(z.Datum, tagAmStueck)
+	a.gelingt(z.Datum, tagNachladen)
+}
+
+// ladeGanz lädt den Tag von z noch einmal am Stück und setzt ihn an seine Stelle, zu: gleich abgeschlossen. Das Nachladen jede
+// Minute liest nur, was jünger ist als das schon Geladene. Es sieht nie wieder, was später mit älterer Zeit eingetragen oder
+// berichtigt wird: einen neuen Fahrplan aus IRIS, eine Meldung aus einem nachgeholten Abruf, eine alte Kennung, die erst nach dem
+// Zuordnen Echtzeit bekommt. Mit dem ganzen Tag alle halbe Stunde hält ein solcher Fehler höchstens so lange; Fakten schließen nur
+// Fahrten, die am Stück geladen sind (Faktenschreiber). Wer z schon hat, rechnet damit zu Ende.
+func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste, zu bool) error {
+	start, beginn := time.Now(), a.jetzt()
+	neu := NeueZeitleisteMit(z.Datum, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
+	if err := a.ladeEchtzeit(ctx, p, neu); err != nil {
+		return fmt.Errorf("Der %s ließ sich nicht am Stück laden, er behält seinen Stand: %w", z.Datum, err)
+	}
+	neu.geladen = beginn
+	neu.frisch.Store(beginn.Unix())
+	neu.setzeDoppelte(p, p.doppelteAm(z.Datum))
+	if zu {
+		a.schliesseAb(p, neu, true) // bevor ihn jemand sieht: Danach lädt ihn niemand mehr nach
+	} else {
+		neu.Straffe()
+	}
+	a.mu.Lock()
+	if a.p == p && a.tage[z.Datum] == z {
+		a.tage[z.Datum] = neu
+	}
+	a.mu.Unlock()
+	if a.e.SpeicherZurueckgeben {
+		debug.FreeOSMemory()
+	}
+	zeilen, _ := neu.Umfang()
+	vorher, _ := z.Umfang()
+	a.log.Info("Echtzeit eines Tages am Stück neu geladen", "tag", z.Datum.String(), "aenderungen", zeilen, "vorher", vorher, "millisekunden", time.Since(start).Milliseconds())
+	return nil
+}
+
+// Veraltet nennt die offenen Tage, deren Echtzeit seit auskunft.echtzeit_veraltet_nach nicht mehr nachlädt.
+func (a *Auskunft) Veraltet() []string {
+	_, offen := a.offeneTage()
+	alt := []string{}
+	for _, z := range offen {
+		if t := time.Unix(z.frisch.Load(), 0); a.jetzt().Sub(t) >= a.e.EchtzeitVeraltetNach.D() {
+			alt = append(alt, fmt.Sprintf("Echtzeit %s, zuletzt nachgeladen %s", z.Datum, t.In(a.zone).Format("02.01.2006 15:04")))
+		}
+	}
+	return alt
+}
+
+// rueckstand ist das Alter der Echtzeit des offenen Tages, der am längsten nicht nachlud.
+func (a *Auskunft) rueckstand() time.Duration {
+	_, offen := a.offeneTage()
+	var r time.Duration
+	for _, z := range offen {
+		r = max(r, a.jetzt().Sub(time.Unix(z.frisch.Load(), 0)))
+	}
+	return r
+}
+
+// imTakt ruft f alle auskunft.nachladen auf, bis ctx endet.
+func (a *Auskunft) imTakt(ctx context.Context, f func()) {
+	for ctx.Err() == nil {
+		f()
+		t := time.NewTimer(a.e.Nachladen.D())
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+		}
+		t.Stop()
+	}
+}

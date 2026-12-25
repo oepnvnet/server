@@ -71,6 +71,8 @@ func (a *Auskunft) registriereMetriken(reg prometheus.Registerer) {
 			defer a.mu.RUnlock()
 			return float64(len(a.tage))
 		}),
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "fahrtenschreiber_echtzeit_rueckstand_sekunden",
+			Help: "So lange lud der offene Tag, der am weitesten zurückliegt, keine Echtzeit mehr nach"}, func() float64 { return a.rueckstand().Seconds() }),
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "fahrtenschreiber_tage_im_speicher_bytes",
 			Help: "Geschätzter Arbeitsspeicher der Tage mit Echtzeit (Änderungen, Listen und Verzeichnisse, ohne Fahrplan)"}, func() float64 {
 			a.mu.RLock()
