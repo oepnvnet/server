@@ -413,6 +413,101 @@ func TestOffeneTageGleichViele(t *testing.T) {
 	}
 }
 
+// Zwei Fassungen eines Tages mit gleichen Summen (Befund 90): Verspätungen von 0 und 600 statt zweimal 300 Sekunden, und zwei Halte ohne
+// Bedienung an einer Fahrt statt an zweien. Nach einem Abbruch beim Tausch passt ankunft_tag nach dem Start wieder zu den Zeilen.
+func TestOffeneTageGleicheSummen(t *testing.T) {
+	t.Parallel()
+	ctx, c, _ := tauschDatenbank(t)
+	tag := time.Date(2030, 2, 4, 0, 0, 0, 0, time.UTC)
+	type fassung struct {
+		verspaetung [2]int32 // der ersten Halte von a
+		aus         [2][2]int
+	}
+	vorher := fassung{[2]int32{0, 600}, [2][2]int{{0, 2}, {0, 3}}}
+	runde := func(x fassung) error {
+		fahrten := [][][]any{testHalte(tag, "a", 4), testHalte(tag, "b", 4)}
+		for f, z := range fahrten {
+			for i, y := range z {
+				v := int32(0)
+				if f == 0 && i < 2 {
+					v = x.verspaetung[i]
+				}
+				y[slices.Index(Spalten["ankunft"], "echtzeit")], y[slices.Index(Spalten["ankunft"], "verspaetung_s")] = uint8(1), v
+				if x.aus[0] == [2]int{f, i} || x.aus[1] == [2]int{f, i} {
+					y[slices.Index(Spalten["ankunft"], "status")] = "ausgelassen"
+				}
+			}
+		}
+		for _, schritt := range []func() error{
+			func() error { return c.BeginneOffene(ctx, tag) },
+			func() error { return c.SchreibeOffene(ctx, tag, slices.Concat(fahrten...)) },
+			func() error { return c.TauscheOffene(ctx, tag, true) },
+			func() error { return c.SetzeAnkunftStand(ctx, tag, "q", time.Unix(0, 0), false, 0) },
+		} {
+			if err := schritt(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	bild := func() string {
+		t.Helper()
+		x, err := c.AlsText(ctx, abfrageTestOffen, "SELECT toString(sumForEach(verteilung)), toString(sum(fahrten_ausgefallen)), toString(sum(verspaetung_summe)) FROM ankunft_tag_aktuell")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(x[1], " ")
+	}
+	if err := c.RichteAktuelleEin(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, neu := range []fassung{{[2]int32{300, 300}, vorher.aus}, {vorher.verspaetung, [2][2]int{{0, 2}, {1, 3}}}} {
+		if err := runde(vorher); err != nil {
+			t.Fatal(err)
+		}
+		soll, n := bild(), 0
+		c.abbruch = func(s string) error {
+			if strings.Contains(s, "_aktuell REPLACE PARTITION") {
+				if n++; n > 1 { // ankunft_tag ist schon neu
+					return errors.New("Strom weg")
+				}
+			}
+			return nil
+		}
+		err := runde(neu)
+		c.abbruch = nil
+		if err == nil || bild() == soll {
+			t.Fatalf("Abbruch nach dem ersten Tausch erwartet: %v, %s", err, bild())
+		}
+		if err := c.RichteAktuelleEin(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if ist := bild(); ist != soll {
+			t.Fatalf("nach dem Start: %s statt %s", ist, soll)
+		}
+	}
+}
+
+// BereinigeTag legt Zeilen zusammen, die eine abgebrochene Runde schon schrieb (Befund 87).
+func TestBereinigeTagEcht(t *testing.T) {
+	t.Parallel()
+	ctx, c, _ := tauschDatenbank(t)
+	tag := time.Date(2030, 2, 4, 0, 0, 0, 0, time.UTC)
+	for _, n := range []int{2, 5} {
+		if err := c.schreibeNach(ctx, "ankunft", "ankunft", testHalte(tag, "a", n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := c.BereinigeTag(ctx, tag); err != nil {
+			t.Fatal(err)
+		}
+		if x, err := c.AlsText(ctx, abfrageTestOffen, "SELECT toString(count()) FROM ankunft"); err != nil || x[1][0] != "5" {
+			t.Fatalf("%v statt 5 Zeilen (%v)", x, err)
+		}
+	}
+}
+
 // aeltereVersion macht aus den aktuellen Tabellen wieder Sichten, mit denselben Anweisungen wie Version 0.18.18 beim Start.
 func aeltereVersion(t *testing.T, c *ClickHouse) {
 	t.Helper()

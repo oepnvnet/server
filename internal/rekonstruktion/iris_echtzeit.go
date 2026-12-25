@@ -197,28 +197,14 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 		return fmt.Errorf("Echtzeit aus IRIS für den %s lässt sich nicht laden: %w", z.Datum, err)
 	}
 	defer rows.Close()
-	zeilen := make([]irisZeile, 0, 1024)
-	var hoechste uint32
 	var e irisErgebnis
-	ordneZu := func() {
+	hoechste, err := leseIRIS(rows, func(zeilen []irisZeile) {
 		x := z.fuegeIRIS(p, eq.Name, idx, zeilen)
 		e.Zugeordnet, e.Mehrdeutig, e.OhneFahrt = e.Zugeordnet+x.Zugeordnet, e.Mehrdeutig+x.Mehrdeutig, e.OhneFahrt+x.OhneFahrt
-		zeilen = zeilen[:0]
+	})
+	if err != nil {
+		return fmt.Errorf("Echtzeit aus IRIS für den %s lässt sich nicht lesen: %w", z.Datum, err)
 	}
-	for rows.Next() {
-		var x irisZeile
-		if err := rows.Scan(&x.zug, &x.soll, &x.ist, &x.t, &x.abfahrt, &x.ausfall); err != nil {
-			return fmt.Errorf("Echtzeit aus IRIS für den %s ist nicht lesbar: %w", z.Datum, err)
-		}
-		x.zug = ZugNummer(x.zug) // iris_plan nennt manche Nummer mit führenden Nullen
-		if zeilen, hoechste = append(zeilen, x), max(hoechste, x.t); len(zeilen) >= irisStapel {
-			ordneZu()
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("Echtzeit aus IRIS für den %s: %w", z.Datum, err)
-	}
-	ordneZu()
 	if err := q.ladeIRISGeplant(ctx, z, eq, idx, ab, planAb); err != nil {
 		return err
 	}
@@ -229,6 +215,32 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 	z.irisJe.OhneFahrt += e.OhneFahrt
 	z.mu.Unlock()
 	return nil
+}
+
+// ergebniszeilen ist, was das Lesen von einer Abfrage braucht (driver.Rows).
+type ergebniszeilen interface {
+	Next() bool
+	Scan(ziele ...any) error
+	Err() error
+}
+
+// leseIRIS gibt die Meldungen in Stapeln von irisStapel an ordneZu und liefert die letzte Abrufzeit. Was vor einem Fehler ankam, gibt es
+// auch ab: Schließt der Tag gleich danach (Auskunft.schliesse), fragt niemand mehr danach.
+func leseIRIS(rows ergebniszeilen, ordneZu func([]irisZeile)) (hoechste uint32, err error) {
+	zeilen := make([]irisZeile, 0, 1024)
+	for rows.Next() {
+		var x irisZeile
+		if err = rows.Scan(&x.zug, &x.soll, &x.ist, &x.t, &x.abfahrt, &x.ausfall); err != nil {
+			break
+		}
+		x.zug = ZugNummer(x.zug) // iris_plan nennt manche Nummer mit führenden Nullen
+		if zeilen, hoechste = append(zeilen, x), max(hoechste, x.t); len(zeilen) >= irisStapel {
+			ordneZu(zeilen)
+			zeilen = zeilen[:0]
+		}
+	}
+	ordneZu(zeilen)
+	return hoechste, cmp.Or(err, rows.Err())
 }
 
 // irisGeplantZeile ist ein Halt eines Zugs mit Ausfällen, wie ihn iris_plan nennt.

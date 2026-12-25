@@ -246,6 +246,7 @@ type Zeitleiste struct {
 	geladen time.Time
 	frisch  atomic.Int64 // Unix-Sekunden: Beginn des letzten gelungenen Nachladens
 	laden   sync.Mutex   // wer nachlädt oder abschließt, hält sie
+	abruf   sync.Mutex   // hält, wer nachlädt, und der Faktenschreiber, solange er endgültige Fahrten liest (zwischenAbrufen)
 	// abgeloest: Ein am Stück geladener Tag tritt gerade an die Stelle von diesem, er lädt nicht mehr nach. nachStop bricht ein
 	// laufendes Nachladen ab.
 	abgeloest atomic.Bool
