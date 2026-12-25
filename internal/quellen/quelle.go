@@ -21,6 +21,13 @@ type Nachtrag interface {
 	NachtragAnfragen(ctx context.Context, von, bis, jetzt time.Time) ([]abruf.Anfrage, error)
 }
 
+// Rueckmeldung bekommt, was aus den Abrufen eines Takts wurde, bevor der nächste beginnt. Eine Quelle, deren nächste Abrufe vom
+// Inhalt der letzten abhängen, setzt sie um.
+type Rueckmeldung interface {
+	Antwort(a abruf.Anfrage, erg abruf.Ergebnis, jetzt time.Time)
+	Fehlschlag(a abruf.Anfrage, f *abruf.Fehler, jetzt time.Time)
+}
+
 // Holer ruft eine Anfrage ab. *abruf.Client erfüllt die Schnittstelle.
 type Holer interface {
 	Hole(ctx context.Context, a abruf.Anfrage) (abruf.Ergebnis, error)
@@ -53,6 +60,7 @@ func begrenze(h Holer, max int64) Holer {
 
 // Baue erzeugt die Quelle passend zu e.Art.
 func Baue(name string, e einstellungen.Quelle, h Holer) (Quelle, error) {
+	gedaechtnis, _ := h.(irisGedaechtnis)
 	if h != nil {
 		h = begrenze(h, e.MaxAntwortGroesse)
 	}
@@ -60,7 +68,9 @@ func Baue(name string, e einstellungen.Quelle, h Holer) (Quelle, error) {
 	case "einfach":
 		return NeuEinfach(e), nil
 	case "iris":
-		return NeuIRIS(e, h), nil
+		q := NeuIRIS(e, h)
+		q.g = gedaechtnis
+		return q, nil
 	case "gbfs":
 		q, err := NeuGBFS(e, h)
 		if err != nil {

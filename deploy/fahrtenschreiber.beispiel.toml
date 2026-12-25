@@ -676,18 +676,24 @@ zerlegung = "protobuf"
 zugang = "db"
 intervall = "20s"
 
-[quellen.iris]                              # IRIS ohne Schlüssel (Quelle von Kriesel): fchg je Bahnhof rotierend, plan je Bahnhof und Stunde
+[quellen.iris]                              # IRIS ohne Schlüssel (Quelle von Kriesel): plan je Bahnhof und Stunde, Änderungen (fchg, rchg) dort am häufigsten, wo gleich Züge fahren
 aktiv = true
 art = "iris"
 zerlegung = "iris-xml"
-intervall = "1s"                            # Takt; je Takt pro_takt Bahnhöfe
+intervall = "1s"                            # Takt; je Takt höchstens pro_takt Abrufe
 pro_takt = 10
 max_pro_minute = 600                        # inoffizielle Schnittstelle: maßvoll abrufen
 basis_url = "https://iris.noncd.db.de/iris-tts/timetable"
 bahnhofsliste = ["iris"]                    # "iris" = Stationsliste aus IRIS, "stada" = aus StaDa (Schlüssel nötig), dazu EVA-Nummern
 bahnhofsfilter = "db"                       # "db" = nur Stationen mit db="true", "alle" = auch Bus- und Fremdhalte
 bahnhofsliste_abstand = "24h"               # so oft wird die Bahnhofsliste neu geladen
-plan_vorlauf_stunden = 2                    # Plan für aktuelle Stunde plus so viele folgende; muss die Umlaufzeit der Rotation abdecken
+plan_vorlauf_stunden = 2                    # Plan für aktuelle Stunde plus so viele folgende
+gross_ab = 25                               # so viele Züge in der nächsten Stunde machen einen Bahnhof groß
+gross_abstand = "100s"                      # große Bahnhöfe so oft; kürzer fragt auch kein anderer. Bis 105 s reicht dazwischen rchg
+voll_abstand = "10m"                        # rchg nennt nur die letzten zwei Minuten; spätestens danach wieder alles (fchg)
+vor_halt = "4m"                             # so kurz vor jedem Zug noch einmal
+hoechst_abstand = "20m"                     # Bahnhöfe mit einem Zug in der nächsten Stunde spätestens nach
+ruhe_abstand = "2h"                         # Bahnhöfe, an denen erst später wieder einer fährt
 
 [quellen.iris_stationen]                    # Stationsliste von IRIS als eigene Aufzeichnung
 aktiv = true

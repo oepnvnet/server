@@ -373,3 +373,27 @@ func TestZuGrosseAntwortPausiertDieQuelle(t *testing.T) {
 		t.Fatalf("%d Abrufe mit Grenze %d, %d Fehler, Lücke offen: %v", x.h.aufrufe, x.h.grenze, x.b.fehler, x.z.LueckeOffen())
 	}
 }
+
+type lernendeQuelle struct {
+	testQuelle
+	gehoert *[]string
+}
+
+func (q lernendeQuelle) Antwort(a abruf.Anfrage, erg abruf.Ergebnis, _ time.Time) {
+	*q.gehoert = append(*q.gehoert, a.Strom+"="+string(erg.Inhalt))
+}
+
+func (q lernendeQuelle) Fehlschlag(a abruf.Anfrage, f *abruf.Fehler, _ time.Time) {
+	*q.gehoert = append(*q.gehoert, fmt.Sprintf("%s!%d", a.Strom, f.Status))
+}
+
+// Die Quelle erfährt, was aus jedem Abruf wurde, von Wiederholungen nur das Ende.
+func TestQuelleErfaehrtErgebnis(t *testing.T) {
+	x := baue(3, func(e *einstellungen.Quelle) { e.Wiederholungen = 1 }, server, ok, anfrage, ok)
+	var gehoert []string
+	x.l.Quelle = lernendeQuelle{x.l.Quelle.(testQuelle), &gehoert}
+	x.p.Takt(ctx, x.l, x.z)
+	if got := strings.Join(gehoert, " "); got != "s0=x s1!404 s2=x" {
+		t.Fatalf("%s", got)
+	}
+}

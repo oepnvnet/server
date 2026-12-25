@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestZustandUeberlebtNeustart(t *testing.T) {
@@ -117,5 +118,23 @@ func TestLetzterVersuchAuchBeiFehler(t *testing.T) {
 	c.Hole(ctx, Anfrage{Strom: "x", URL: srv.URL})
 	if c.LetzterVersuch("x").IsZero() || c.Erfolgreich("x") {
 		t.Fatal("ein 404 soll den Versuch vermerken, aber keinen Erfolg")
+	}
+}
+
+func TestMerkeUeberlebtNeustart(t *testing.T) {
+	alt, erfolg := time.Now().Add(-100*time.Hour), time.Date(2026, 12, 22, 5, 0, 0, 0, time.UTC)
+	c1 := client(1 << 20)
+	c1.SetzeZustand(map[string]StromZustand{"vergessen": {LetzterErfolg: alt, LetzterVersuch: alt}, "gemerkt": {LetzterErfolg: alt, LetzterVersuch: alt}})
+	c1.Merke("gemerkt", erfolg)
+	c1.BeschneideZustand(time.Now().Add(-48 * time.Hour))
+	pfad := filepath.Join(t.TempDir(), "abruf.json")
+	if err := SichereZustand(pfad, c1.Zustand()); err != nil {
+		t.Fatal(err)
+	}
+	geladen, _ := LadeZustand(pfad)
+	c2 := client(1 << 20)
+	c2.SetzeZustand(geladen)
+	if !c2.Strom("gemerkt").LetzterErfolg.Equal(erfolg) || !c2.Strom("vergessen").LetzterErfolg.IsZero() {
+		t.Fatalf("%+v", geladen)
 	}
 }

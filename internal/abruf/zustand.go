@@ -45,6 +45,23 @@ func (c *Client) Zustand() map[string]StromZustand {
 	return maps.Clone(c.zustand)
 }
 
+// Strom liefert, was über einen Strom bekannt ist; die Nullwerte, wenn nichts.
+func (c *Client) Strom(strom string) StromZustand {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.zustand[strom]
+}
+
+// Merke hält unter strom einen Zeitpunkt fest, ohne etwas abzurufen. Er steht in der Zustandsdatei und bleibt, solange ihn jemand
+// öfter als alle rohspeicher.zustand_behalten erneuert.
+func (c *Client) Merke(strom string, erfolg time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	z := c.zustand[strom]
+	z.LetzterErfolg, z.LetzterVersuch = erfolg.UTC(), time.Now().UTC()
+	c.zustand[strom] = z
+}
+
 // BeschneideZustand entfernt die Einträge, deren letzter Versuch vor vor liegt, und nennt ihre Zahl. Ein Strom, der nicht mehr
 // abgerufen wird (eine vergangene Stunde bei IRIS, eine abgeschaltete Quelle), braucht sein Gedächtnis nicht mehr; ruft die
 // Quelle ihn später doch wieder ab, beginnt er wie ein neuer. Einträge ohne Versuch bleiben.

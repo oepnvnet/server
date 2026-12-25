@@ -890,8 +890,15 @@ type Quelle struct {
 	Bahnhofsfilter       string   `toml:"bahnhofsfilter"`
 	StadaURL             string   `toml:"stada_url"`
 	BahnhofslisteAbstand Dauer    `toml:"bahnhofsliste_abstand"`
-	ProTakt              int      `toml:"pro_takt"`
+	ProTakt              int      `toml:"pro_takt"` // Abrufe je Takt
 	PlanVorlaufStunden   int      `toml:"plan_vorlauf_stunden"`
+	// Wie oft die Quelle an einem Bahnhof nach Änderungen fragt (quellen.IRIS)
+	GrossAb        int   `toml:"gross_ab"`        // Bahnhof mit so vielen Zügen in der nächsten Stunde gilt als groß
+	GrossAbstand   Dauer `toml:"gross_abstand"`   // große Bahnhöfe so oft; auch der kleinste Abstand an allen anderen
+	VollAbstand    Dauer `toml:"voll_abstand"`    // dazwischen reicht rchg (letzte zwei Minuten), spätestens danach wieder fchg
+	VorHalt        Dauer `toml:"vor_halt"`        // so kurz vor jedem Zug noch einmal
+	HoechstAbstand Dauer `toml:"hoechst_abstand"` // Bahnhöfe, an denen in der nächsten Stunde ein Zug fährt, spätestens nach
+	RuheAbstand    Dauer `toml:"ruhe_abstand"`    // Bahnhöfe, an denen in der nächsten Stunde keiner fährt
 }
 
 // Formate nennt die Parser des Verarbeiters. Leer heißt: nur Betriebsereignisse, keine fachlichen Zeilen.

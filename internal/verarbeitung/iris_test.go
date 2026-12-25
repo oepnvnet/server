@@ -98,3 +98,38 @@ func TestIRISKaputt(t *testing.T) {
 		t.Fatal("kaputtes XML soll in die Quarantäne")
 	}
 }
+
+// rchg nennt einen Teil von fchg in derselben Form: Neues zählt, schon Bekanntes nicht noch einmal.
+func TestIRISJuengsteAenderungen(t *testing.T) {
+	p := NeuIRIS()
+	zeit := time.Date(2026, 10, 6, 5, 0, 0, 0, time.UTC)
+	verarbeite := func(strom, inhalt string) int {
+		k := Kontext{Quelle: "iris", Zone: time.UTC, Datensatz: rohspeicher.Datensatz{Zeit: zeit, Strom: strom, Art: rohspeicher.ArtAntwort, Inhalt: []byte(inhalt)}}
+		aus := &sammler{}
+		if err := p.Verarbeite(k, aus); err != nil {
+			t.Fatal(err)
+		}
+		zeit = zeit.Add(time.Minute)
+		if len(aus.z["iris_plan"]) != 0 {
+			t.Fatalf("%s als Plan gelesen", strom)
+		}
+		return len(aus.z["iris_aenderung"])
+	}
+	halt := func(ct string) string {
+		return `<timetable station="X"><s id="1-2610060500-1" eva="8000128"><dp ct="` + ct + `"/></s></timetable>`
+	}
+	for i, x := range []struct {
+		strom, inhalt string
+		neu           int
+	}{
+		{"fchg/8000128", halt("2610060510"), 1},
+		{"rchg/8000128", halt("2610060510"), 0},
+		{"rchg/8000128", `<timetable/>`, 0},
+		{"rchg/8000128", halt("2610060512"), 1},
+		{"fchg/8000128", halt("2610060512"), 0},
+	} {
+		if n := verarbeite(x.strom, x.inhalt); n != x.neu {
+			t.Fatalf("Schritt %d (%s): %d neue Änderungen, erwartet %d", i, x.strom, n, x.neu)
+		}
+	}
+}
