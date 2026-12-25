@@ -94,7 +94,7 @@ var tagesarten = map[string]func(time.Weekday) bool{
 	"sonntag": func(w time.Weekday) bool { return w == time.Sunday },
 }
 
-// reiseSpeicher hält die Ergebnisse abgeschlossener Tage je Paar und Raster (auskunft.reise_zeiten_speicher).
+// reiseSpeicher hält die Ergebnisse je Tag, Paar und Raster, die offener Tage unter ihrer geladenen Fassung (auskunft.reise_zeiten_speicher).
 type reiseSpeicher struct {
 	mu    sync.Mutex
 	m     map[string][]ReiseFahrt
@@ -297,6 +297,11 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	for i, d := range tage {
 		ant.Tage = append(ant.Tage, d.String())
 		f, ok := a.reise.hole(schluesselVon(d))
+		if !ok { // vielleicht aus Tagen, die noch offen sind: gilt, bis einer davon neu lädt
+			if h, da := a.geladeneTage(a.reiseTage(p, d, minuten)); da {
+				f, ok = a.reise.hole(schluesselVon(d) + "|" + h.stand)
+			}
+		}
 		speicherReiseZeiten.Zugriff(ok)
 		if ok {
 			ergebnis[i] = f
@@ -314,6 +319,7 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	if len(offen) > 0 && nachrangAus(ctx) == nil {
 		defer a.vorfahrt.seite()() // Rechnungen der API machen Platz
 	}
+	aus := make([]ausTagen, len(tage))
 	rechneTag := func(ctx context.Context, i int) (f []ReiseFahrt, err error) {
 		defer a.fange("Reisezeiten eines Tages", &err)
 		reiseTageWartend.Add(1)
@@ -324,7 +330,8 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 		}
 		defer frei()
 		d := tage[i]
-		return a.reisezeitenTag(ctx, p, n, r, d, zugang, abgang, direkt, minuten, func(s ReiseSchritt) { sage(d.String(), s.Text, i, s) })
+		f, aus[i], err = a.reisezeitenTag(ctx, p, n, r, d, zugang, abgang, direkt, minuten, func(s ReiseSchritt) { sage(d.String(), s.Text, i, s) })
+		return f, err
 	}
 	rechne := func(i int) (err error) {
 		defer a.fange("Reisezeiten eines Tages", &err)
@@ -332,6 +339,12 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 		f, err := a.vorfahrt.mitNachrang(tagCtx, func(ctx context.Context) ([]ReiseFahrt, error) { return rechneTag(ctx, i) })
 		if err != nil {
 			return err
+		}
+		h := aus[i]
+		if !h.fest {
+			a.legeAus(p, h.marken, func() { a.reise.lege(schluesselVon(d)+"|"+h.stand, f, a.e.ReiseZeitenSpeicher) })
+			ergebnis[i] = f
+			return nil
 		}
 		a.reise.lege(schluesselVon(d), f, a.e.ReiseZeitenSpeicher)
 		if mitSpeicher {
@@ -386,9 +399,15 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	return ant, nil
 }
 
-// reisezeitenTag rechnet alle Abfahrtszeiten (Minuten ab Mitternacht) eines Tages.
+// reiseTage sind der erste und letzte Betriebstag, deren Echtzeit die Reisen eines Tages brauchen.
+func (a *Auskunft) reiseTage(p *Fahrplan, d Datum, minuten []int) (von, bis Datum) {
+	return d - 1, DatumAus(unixZeit(d.Basis(p.Zone) + int64(minuten[len(minuten)-1])*60 + int64(a.e.ReiseZeitenSpanne.D().Seconds())).In(a.zone))
+}
+
+// reisezeitenTag rechnet alle Abfahrtszeiten (Minuten ab Mitternacht) eines Tages. Wird einer der Tage währenddessen verworfen,
+// ist das Ergebnis ein Fehler.
 // melde erfährt Schritt, Anteil des Tages (0 bis 1), gerechnete Abfahrtszeiten und gebaute Verbindungen.
-func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *Router, d Datum, zugang, abgang []Fussweg, direkt int32, minuten []int, meldeTag func(ReiseSchritt)) ([]ReiseFahrt, error) {
+func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *Router, d Datum, zugang, abgang []Fussweg, direkt int32, minuten []int, meldeTag func(ReiseSchritt)) ([]ReiseFahrt, ausTagen, error) {
 	gerechnet := 0
 	melde := func(text string, anteil float64, verbindungen ...int) {
 		s := ReiseSchritt{Text: text, TagAnteil: anteil, Fertig: gerechnet}
@@ -399,20 +418,21 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 	}
 	spanne := int64(a.e.ReiseZeitenSpanne.D().Seconds())
 	basis := d.Basis(p.Zone)
-	letzter := DatumAus(unixZeit(basis + int64(minuten[len(minuten)-1])*60 + spanne).In(a.zone))
+	erster, letzter := a.reiseTage(p, d, minuten)
 	var tage []Tag
 	const ladeAnteil = 0.15 // Anteil des Ladens der Echtzeit am Tag, für die Ladeanzeige
-	for t := d - 1; t <= letzter; t++ {
+	for t := erster; t <= letzter; t++ {
 		anteil := ladeAnteil * float64(t-d+1) / float64(letzter-d+2)
 		melde(fmt.Sprintf("Echtzeit vom %s wird bereitgestellt", t), anteil)
 		z, err := a.tag(ctx, p, t)
 		if err != nil {
-			return nil, err
+			return nil, ausTagen{}, err
 		}
 		zeilen, _ := z.Umfang()
 		melde(fmt.Sprintf("Echtzeit vom %s: %s Änderungen", t, tausender(zeilen)), anteil)
 		tage = append(tage, Tag{t, z})
 	}
+	aus := ausTagenVon(tage)
 	anteil := func(k int) float64 { return ladeAnteil + (1-ladeAnteil)*float64(k)/float64(len(minuten)) }
 	startAb := func(t0 int64) []Startpunkt {
 		s := make([]Startpunkt, len(zugang))
@@ -486,7 +506,7 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 	}
 	for i := 0; i < len(minuten); {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, aus, err
 		}
 		t0 := basis + int64(minuten[i])*60
 		j := i
@@ -514,7 +534,7 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 			return alle
 		})
 		if err != nil {
-			return nil, err
+			return nil, aus, err
 		}
 		// erst fahren, wie der Tag wirklich lief; was reißt, sucht danach gemeinsam im Netz nach Ist-Zeiten weiter
 		type gerissen struct {
@@ -578,7 +598,7 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 				return alle
 			})
 			if err != nil {
-				return nil, err
+				return nil, aus, err
 			}
 			for _, x := range risse {
 				f := &ergebnis[x.k]
@@ -595,7 +615,10 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 		melde(fmt.Sprintf("Abfahrten %s–%s Uhr gerechnet", uhrMin(p, t0), uhrMin(p, tEnde)), anteil(j))
 		i = j
 	}
-	return ergebnis, nil
+	if !aus.marken.gelten() {
+		return nil, aus, errVerworfen
+	}
+	return ergebnis, aus, nil
 }
 
 // weitereBis: Nur bei Reisen bis zu dieser Dauer (Sekunden) zählt die Auskunft Abfahrten zwischen dem Raster; auf langen

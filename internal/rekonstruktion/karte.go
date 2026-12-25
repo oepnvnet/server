@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/zwischenspeicher"
 )
 
@@ -142,7 +144,7 @@ func (a *Auskunft) kartenTage(p *Fahrplan, t time.Time) []Datum {
 // Mit arbeiter > 1 laufen die Aufrufe auf so vielen Goroutinen; w ist die Nummer der Goroutine,
 // damit f ohne Sperren je Goroutine eigene Ergebnisse sammeln kann.
 // muster (nil: alle) beschränkt auf markierte Muster des Index.
-func (a *Auskunft) kartenFahrten(ctx context.Context, p *Fahrplan, t time.Time, ist bool, verkehr map[string]bool, arbeiter int, muster []bool, f func(w int, basis int64, fahrt int32, l *Lage, von, bis int64)) error {
+func (a *Auskunft) kartenFahrten(ctx context.Context, p *Fahrplan, t time.Time, ist bool, verkehr map[string]bool, arbeiter int, muster []bool, f func(w int, basis int64, fahrt int32, l *Lage, von, bis int64)) (aus marken, err error) {
 	halb := int64(a.e.KarteFenster.D().Seconds() / 2)
 	von, bis := t.Unix()-halb, t.Unix()+halb
 	wissen := uint32(t.Unix())
@@ -159,8 +161,9 @@ func (a *Auskunft) kartenFahrten(ctx context.Context, p *Fahrplan, t time.Time, 
 	for _, tag := range a.kartenTage(p, t) {
 		z, err := a.tag(ctx, p, tag)
 		if err != nil {
-			return err
+			return nil, err
 		}
+		aus = append(aus, z.marke)
 		basis := tag.Basis(p.Zone)
 		fahrten := p.Aktiv(tag)
 		if idx := p.index(); idx != nil { // nur Fahrten, die im Fenster unterwegs sein können; Reihenfolge wie Aktiv
@@ -183,20 +186,24 @@ func (a *Auskunft) kartenFahrten(ctx context.Context, p *Fahrplan, t time.Time, 
 	}
 	arbeiter = max(1, min(arbeiter, len(liste)))
 	var wg sync.WaitGroup
-	for w := 0; w < arbeiter; w++ {
-		wg.Add(1)
-		go func(w int) {
-			defer wg.Done()
+	fehler := make([]error, arbeiter)
+	for w := range arbeiter {
+		wg.Go(func() {
+			defer absturz.Fange(&fehler[w])
 			var l Lage
 			for i := w; i < len(liste); i += arbeiter { // verschränkt: Tage und Linien verteilen sich gleichmäßig
 				k := liste[i]
 				k.z.Lage(p, k.fahrt, k.basis, wissen, &l)
 				f(w, k.basis, k.fahrt, &l, von, bis)
 			}
-		}(w)
+		})
 	}
 	wg.Wait()
-	return ctx.Err()
+	if err := errors.Join(fehler...); err != nil {
+		a.meldeAbsturz("Rechnen einer Kartenlage", err)
+		return nil, err
+	}
+	return aus, ctx.Err()
 }
 
 // Kartenlage berechnet die Lage für einen Zeitpunkt in ganz Deutschland (zwischengespeichert je Minute).
@@ -247,7 +254,7 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 	for i := range teile {
 		teile[i] = &Kartenlage{p: p, netz: netz, gleis: gleis, halte: map[int32]*kartenHalt{}, kanten: map[[2]int32]*kartenKante{}}
 	}
-	err := a.kartenFahrten(ctx, p, t, ist, verkehr, arbeiter, muster, func(w int, basis int64, fahrt int32, l *Lage, von, bis int64) {
+	aus, err := a.kartenFahrten(ctx, p, t, ist, verkehr, arbeiter, muster, func(w int, basis int64, fahrt int32, l *Lage, von, bis int64) {
 		bis = min(bis, bisJetzt)
 		k := teile[w]
 		s := p.Start[fahrt]
@@ -306,7 +313,7 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 	for _, t := range teile[1:] {
 		k.fuegeHinzu(t)
 	}
-	a.legeFuer(p, func() { a.karte.lagen.Lege(sch, k, k.groesse()) })
+	a.legeAus(p, aus, func() { a.karte.lagen.Lege(sch, k, k.groesse()) })
 	return k, nil
 }
 
@@ -501,7 +508,7 @@ func (a *Auskunft) HaltFahrten(ctx context.Context, id string, t time.Time, ist 
 	var liste []HaltFahrt
 	netz := a.streckennetz(p)
 	zh := p.Halte[ziel]
-	err := a.kartenFahrten(ctx, p, t, ist, verkehr, 1, nil, func(_ int, basis int64, fahrt int32, l *Lage, von, bis int64) {
+	_, err := a.kartenFahrten(ctx, p, t, ist, verkehr, 1, nil, func(_ int, basis int64, fahrt int32, l *Lage, von, bis int64) {
 		s, e := p.Positionen(fahrt)
 		if netz != nil {
 			if x, ok := durchfahrt(p, netz, zh, ziel, fahrt, l, basis, von, bis); ok {

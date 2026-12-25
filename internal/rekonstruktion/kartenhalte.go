@@ -334,7 +334,7 @@ func (a *Auskunft) halteRouten(mux *frische.Mux) {
 				a.kartenFehler(w, err)
 				return
 			}
-			a.legeFuer(x.p, func() { a.fahrzeuge.kacheln.Lege(sch, b, int64(len(b))) })
+			a.legeAus(x.p, x.aus, func() { a.fahrzeuge.kacheln.Lege(sch, b, int64(len(b))) })
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Write(b)

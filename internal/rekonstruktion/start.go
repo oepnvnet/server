@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/gattung"
 )
@@ -144,7 +145,12 @@ func (a *Auskunft) Startzahlen(ctx context.Context) (*Startzahlen, error) {
 		warte = make(chan struct{})
 		s.erste = warte
 		go func() {
-			_, err := a.berechneStart(context.WithoutCancel(ctx))
+			err := func() (err error) {
+				defer absturz.Fange(&err)
+				_, err = a.berechneStart(context.WithoutCancel(ctx))
+				return err
+			}()
+			a.meldeAbsturz("Rechnen der Startseite", err)
 			s.mu.Lock()
 			s.erste, s.fehler = nil, err
 			s.mu.Unlock()

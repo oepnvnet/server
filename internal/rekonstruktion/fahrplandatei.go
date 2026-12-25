@@ -17,6 +17,8 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/oepnvnet/server/internal/absturz"
 )
 
 // Fahrplandatei: Der fertig vorbereitete Fahrplan (Sollzeiten ersetzt, Gattungen aus IRIS, Typen der Linien ohne Gleis)
@@ -457,6 +459,9 @@ func (a *Auskunft) speichereFahrplan(p *Fahrplan) {
 	a.tagDateienLaufen.Add(1)
 	go func() {
 		defer a.tagDateienLaufen.Done()
+		var absturzFehler error
+		defer func() { a.meldeAbsturz("Schreiben der Fahrplandatei", absturzFehler) }()
+		defer absturz.Fange(&absturzFehler)
 		start := time.Now()
 		pfad := a.fahrplanDateiPfad()
 		groesse, err := schreibeDateiSicher(pfad, func(w io.Writer) error {

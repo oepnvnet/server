@@ -83,14 +83,32 @@ func (q *absturzQuelle) SchreibeReisezeiten(context.Context, Reiseschluessel, Da
 	panic("Absturz beim Schreiben")
 }
 
+// sicheresLog darf man lesen, während ein Tag im Hintergrund noch lädt und schreibt.
+type sicheresLog struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *sicheresLog) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(b)
+}
+
+func (l *sicheresLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
 // Ein Absturz in einer Rechnung beendet nur sie: Wer wartet, bekommt einen Fehler, der Stapel steht im Log, und der Platz ist frei.
 func TestReiseAbsturz(t *testing.T) {
 	for _, beimLesen := range []bool{true, false} {
 		p := testPlan(t)
 		q := &absturzQuelle{&speicherQuelle{testQuelle: &testQuelle{p: p}, zeiten: map[string][]ReiseFahrt{}}, beimLesen}
-		var log bytes.Buffer
+		var log sicheresLog
 		a, _ := NeueAuskunft(testEinstellungen(), q, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.NewTextHandler(&log, nil)))
-		a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
+		a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+5*86400, 0) }
 		if err := a.Aktualisiere(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -119,10 +137,10 @@ func TestReisespeicher(t *testing.T) {
 	p := testPlan(t)
 	q := &speicherQuelle{testQuelle: &testQuelle{p: p}, zeiten: map[string][]ReiseFahrt{}}
 	e := testEinstellungen()
-	e.ReiseZeitenRasterMin, e.ReiseZeitenMaxTage = 30, 2
+	e.ReiseZeitenRasterMin, e.ReiseZeitenMaxTage = 30, 3 // gestern ist noch offen und bleibt nicht
 	neu := func() *Auskunft {
 		a, _ := NeueAuskunft(e, q, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.NewTextHandler(io.Discard, nil)))
-		a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
+		a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+5*86400, 0) }
 		if err := a.Aktualisiere(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +156,7 @@ func TestReisespeicher(t *testing.T) {
 	if s := schritte(neu()); !strings.Contains(s, "Verbindungen laut Plan") || len(q.zeiten) != 2 || len(q.anfragen) != 1 || q.anfragen[0].Von != "halt:A" {
 		t.Fatalf("erste Rechnung: %d gespeichert, %d Anfragen\n%s", len(q.zeiten), len(q.anfragen), s)
 	}
-	if s := schritte(neu()); strings.Contains(s, "Verbindungen laut Plan") || strings.Count(s, "aus der Datenbank") != 2 {
+	if s := schritte(neu()); strings.Count(s, "aus der Datenbank") != 2 {
 		t.Fatalf("nach Neustart aus der Datenbank erwartet:\n%s", s)
 	}
 	e.ReiseZeitenStand++ // neue Rechenweise

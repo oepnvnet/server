@@ -315,6 +315,8 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 	return errors.Join(fehler...)
 }
 
+var errVerworfen = errors.New("Das Laden der Echtzeit eines Tages stürzte ab, während er gebraucht wurde. Er lädt von vorn, danach geht es weiter.")
+
 // schreibeRunde schreibt die Zeilen eines Tages. Was sie dafür lädt, auch einen früheren Fahrplan, ist danach wieder frei.
 func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, tag Datum) error {
 	a := fs.a
@@ -377,6 +379,9 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 	}
 	var ruhig bool
 	k.gescheitert, ruhig = k.z.warteAufNachladen(ctx, a.e.Nachladen.D())
+	if k.z.marke.verworfen.Load() {
+		return errVerworfen
+	}
 	if !k.z.Abgeschlossen() {
 		// Endgültig wird eine Fahrt nur, wenn der Tag nach ihrem Ende und dem Puffer am Stück geladen ist (Auskunft.ladeFaellige):
 		// Nachgeladen fehlte ihr vielleicht eine Meldung, die später mit älterer Zeit kam. Die übrigen bleiben bis dahin vorläufig.
@@ -490,6 +495,9 @@ func (fs *Faktenschreiber) zeigeTag(ctx context.Context, r *faktenRunde, k *fakt
 	n, err := fs.schreibe(ctx, &offen, fahrten, k.tag.Basis(k.p.Zone), min(fs.e.SchreibStapel, offenerStapel), func(z [][]any) error { return ziel.SchreibeOffene(ctx, k.tag, z) })
 	if err != nil {
 		return err
+	}
+	if k.z.marke.verworfen.Load() { // während die Zeilen entstanden
+		return errVerworfen
 	}
 	if err := ziel.TauscheOffene(ctx, k.tag, r.verdichten); err != nil {
 		return err
@@ -615,7 +623,7 @@ func (fs *Faktenschreiber) schreibeTag(ctx context.Context, k *faktenKontext, vo
 	if err != nil || n == 0 {
 		return n, err
 	}
-	if g, ruhig := k.z.warteAufNachladen(ctx, fs.a.e.Nachladen.D()); !ruhig || g != k.gescheitert {
+	if g, ruhig := k.z.warteAufNachladen(ctx, fs.a.e.Nachladen.D()); !ruhig || g != k.gescheitert || k.z.marke.verworfen.Load() {
 		return n, errors.New("Während die endgültigen Fahrten entstanden, lud die Echtzeit nicht vollständig nach. Die nächste Runde schreibt sie noch einmal.")
 	}
 	return n, nil

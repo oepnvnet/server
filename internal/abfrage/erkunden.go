@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/zwischenspeicher"
 )
@@ -419,7 +420,7 @@ func (d *Dienst) nebeneinander(ctx context.Context, aufgaben []func(context.Cont
 				return
 			}
 			defer d.frei()
-			if err := f(d.grenzen(ctx)); err != nil {
+			if err := sicher(func() error { return f(d.grenzen(ctx)) }); err != nil {
 				mu.Lock()
 				erster = cmpFehler(erster, err)
 				mu.Unlock()
@@ -436,6 +437,17 @@ func (d *Dienst) nebeneinander(ctx context.Context, aufgaben []func(context.Cont
 		return uebersetze(erster)
 	}
 	return nil
+}
+
+// sicher ruft f in einer eigenen Goroutine auf: Ein Absturz dort wird ein Fehler dieser Frage, statt den Dienst zu beenden.
+func sicher(f func() error) (err error) {
+	defer func() {
+		if x := absturz.Aus(err); x != nil {
+			slog.Error("Abfrage abgestürzt", "fehler", x.Wert, "stapel", x.Stapel)
+		}
+	}()
+	defer absturz.Fange(&err)
+	return f()
 }
 
 func cmpFehler(alt, neu error) error {

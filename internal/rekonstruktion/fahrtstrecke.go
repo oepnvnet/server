@@ -3,12 +3,15 @@ package rekonstruktion
 import (
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oepnvnet/server/internal/absturz"
 )
 
 // Länge jeder Fahrt laut Plan: je Paar aufeinanderfolgender Halte der Weg auf den Gleisen (Streckendatei des Dienstes
@@ -64,7 +67,7 @@ func liesStreckenMeter(pfad string) (*streckenDatei, error) {
 
 // berechneFahrtStrecken rechnet die Längen aller Fahrten von p. dateien sind Streckendateien (erst Gleise, dann
 // Straßen; ein Paar aus der ersten gilt); fehlt eine, bleibt es dort bei der Luftlinie.
-func berechneFahrtStrecken(p *Fahrplan, dateien []string, log func(msg string, args ...any)) *fahrtStrecken {
+func berechneFahrtStrecken(p *Fahrplan, dateien []string, log func(msg string, args ...any)) (*fahrtStrecken, error) {
 	weg := map[[2]int32]float32{} // je Paar von Stationen (kleinere zuerst)
 	for _, pfad := range dateien {
 		if pfad == "" {
@@ -93,8 +96,10 @@ func berechneFahrtStrecken(p *Fahrplan, dateien []string, log func(msg string, a
 	teile := runtime.GOMAXPROCS(0)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
+	fehler := make([]error, teile)
 	for t := range teile {
 		wg.Go(func() {
+			defer absturz.Fange(&fehler[t])
 			paare, wegPaar := 0, 0
 			for f := t * n / teile; f < (t+1)*n/teile; f++ {
 				a, e := p.Positionen(int32(f))
@@ -123,13 +128,17 @@ func berechneFahrtStrecken(p *Fahrplan, dateien []string, log func(msg string, a
 		})
 	}
 	wg.Wait()
-	return fs
+	return fs, errors.Join(fehler...)
 }
 
 // rechneFahrtStrecken rechnet die Längen zum Fahrplan p (StreckenBereit startet es im Hintergrund).
 func (a *Auskunft) rechneFahrtStrecken(p *Fahrplan) {
 	start := time.Now()
-	fs := berechneFahrtStrecken(p, []string{a.e.KarteStreckenDatei, a.e.KarteStrassenDatei}, a.log.Warn)
+	fs, err := berechneFahrtStrecken(p, []string{a.e.KarteStreckenDatei, a.e.KarteStrassenDatei}, a.log.Warn)
+	if err != nil {
+		a.meldeAbsturz("Rechnen der Längen der Fahrten", err)
+		return
+	}
 	a.legeFuer(p, func() { a.strecken.Store(fs) })
 	a.log.Info("Längen der Fahrten gerechnet", "fahrten", len(fs.meter), "paare", fs.paare, "paare_mit_weg", fs.wegPaar,
 		"sekunden", time.Since(start).Seconds())

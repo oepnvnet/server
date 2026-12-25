@@ -254,6 +254,8 @@ type Zeitleiste struct {
 	// getauscht wurde; so lange wird keine Fahrt endgültig, und der Tag schließt nicht.
 	bestaetigt  atomic.Bool
 	gescheitert atomic.Int64 // so oft brach das Nachladen ab; ein Teil kam dabei vielleicht an
+	marke       *marke       // siehe verworfen.go
+	lueckenhaft atomic.Bool  // schloss nach auskunft.echtzeit_abschluss_frist mit dem, was er hatte
 
 	mu         sync.RWMutex
 	jeFahrt    map[int32][]aenderung
@@ -441,7 +443,7 @@ func NeueZeitleiste(d Datum) *Zeitleiste { return NeueZeitleisteMit(d, VorgabeAb
 // NeueZeitleisteMit legt die Zeitleiste mit raster Sekunden je Schritt der Abrufzeit an (auskunft.echtzeit_abruf_raster).
 func NeueZeitleisteMit(d Datum, raster int) *Zeitleiste {
 	r := uint32(max(raster, 1))
-	return &Zeitleiste{Datum: d, jeFahrt: map[int32][]aenderung{}, quelleVon: map[int32]string{}, stand: map[string]uint32{},
+	return &Zeitleiste{Datum: d, marke: &marke{}, jeFahrt: map[int32][]aenderung{}, quelleVon: map[int32]string{}, stand: map[string]uint32{},
 		verdraengt: map[string]int{}, ohneHaltJe: map[string]int{}, fremd: map[string]*fremdStand{},
 		raster: r, t0: uint32(max(d.Zeit().Unix()-int64(r)*vorTag, 0))}
 }

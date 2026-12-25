@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/datenbank"
 )
 
@@ -456,14 +457,19 @@ func (q CHQuelle) ladeFremd(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq 
 	defer stop()
 	go func() {
 		defer close(vorab)
+		hole := func(teil []string) (g geladen) {
+			defer absturz.Fange(&g.err)
+			g.neu, g.err = q.fremdeZeilen(ctx, eq.Name, z.Datum, ab, teil)
+			return g
+		}
 		for _, teil := range stapel {
-			neu, err := q.fremdeZeilen(ctx, eq.Name, z.Datum, ab, teil)
+			g := hole(teil)
 			select {
-			case vorab <- geladen{neu, err}:
+			case vorab <- g:
 			case <-ctx.Done():
 				return
 			}
-			if err != nil {
+			if g.err != nil {
 				return
 			}
 		}

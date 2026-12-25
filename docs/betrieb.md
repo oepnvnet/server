@@ -1219,6 +1219,9 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
 - **Nach jeder Änderung an Suche, Reisender oder `Zeitleiste.Lage` `auskunft.reise_zeiten_stand` erhöhen**
   (Vorgabe im Code und in `fahrtenschreiber.toml`): gespeicherte Ergebnisse älterer Stände gelten dann nicht
   mehr und werden nachts abgeräumt.
+- In die Datenbank kommen nur Ergebnisse endgültiger Tage: abgeschlossen, ohne Lücke, samt der Nachbartage, die die Reise braucht.
+  Gestern ist noch offen, bis der Folgetag vorbei ist. Seine Ergebnisse gelten nur im Speicher und nur, bis er wieder am Stück lädt.
+  Bis Stand 15 kam auch gestern in die Datenbank und behielt dort für immer, was um diese Zeit bekannt war.
 - Nachts zur Stunde `auskunft.reise_zeiten_nacht_stunde` (Vorgabe 5 Uhr Ortszeit) räumt die Auskunft ab
   (anderer Stand, älter als `auskunft.reise_zeiten_aufbewahrung`, Vorgabe 90 Tage) und ergänzt jede in dieser
   Zeit gefragte Strecke um die neuen Tage; Log „Reisezeiten nachts ergänzt“.
@@ -1507,6 +1510,11 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
   Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er ein letztes Mal am Stück, schließt und
   kommt in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit dem, was
   er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch hängt, bricht dafür ab.
+- Stürzt das Laden eines Tages ab (ein Fehler im Programm, nicht in der Datenbank), weiß niemand, was ihm fehlt. Früher endete dann
+  die ganze Auskunft, und nach dem Neustart lud er von vorn. Jetzt gilt das nur für ihn (`internal/rekonstruktion/verworfen.go`):
+  Er verlässt den Speicher samt allem, was aus ihm entstand, und lädt von vorn, sobald ihn jemand braucht, erst gleich, dann nach
+  1, 2, 4, höchstens 5 Minuten. So lange fehlt er auf Karte und Tafel, `EchtzeitSteht` meldet ihn, und seine Fakten bleiben offen,
+  auch über die Frist oben hinaus. Log „Tag verworfen“, der Stapel steht unter „Laden der Echtzeit eines Tages abgestürzt“.
 - Endgültig werden Fahrten nur zwischen zwei ganzen Abrufen. Scheitert ein Nachladen, während sie entstehen, schreibt die nächste
   Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages, der vorbei ist, warten,
   bis er geschlossen ist.

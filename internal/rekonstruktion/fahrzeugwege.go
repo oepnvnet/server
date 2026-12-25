@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/gleise"
 )
 
@@ -431,6 +432,18 @@ func (a *Auskunft) liesFahrzeugWege(p *Fahrplan, alt *fahrzeugWege) *fahrzeugWeg
 	return w
 }
 
+// liesFahrzeugWegeSicher ist liesFahrzeugWege für eine eigene Goroutine: nil nach einem Absturz.
+func (a *Auskunft) liesFahrzeugWegeSicher(p *Fahrplan, alt *fahrzeugWege) (w *fahrzeugWege) {
+	var err error
+	defer func() {
+		if a.meldeAbsturz("Lesen der Verläufe der Fahrzeugkarte", err) {
+			w = nil
+		}
+	}()
+	defer absturz.Fange(&err)
+	return a.liesFahrzeugWege(p, alt)
+}
+
 // fahrzeugWegeVon liefert die Verläufe zum Fahrplan p und liest sie beim ersten Aufruf (beide Dateien, einige Sekunden).
 // Liegt später eine neue Datei da, gelten die bisherigen Verläufe weiter, bis die neue gelesen ist.
 func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
@@ -444,7 +457,7 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 		l.p, l.fertig, l.w, l.geprueft = p, make(chan struct{}), nil, time.Now()
 		fertig := l.fertig
 		go func() {
-			w := a.liesFahrzeugWege(p, nil)
+			w := a.liesFahrzeugWegeSicher(p, nil)
 			l.mu.Lock()
 			if l.p == p {
 				l.w = w
@@ -457,9 +470,9 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 		if w := l.w; w.veraltet(a.e.KarteStreckenDatei, a.e.KarteStrassenDatei) {
 			l.liest = true
 			go func() {
-				neu := a.liesFahrzeugWege(p, w)
+				neu := a.liesFahrzeugWegeSicher(p, w)
 				l.mu.Lock()
-				if l.p == p {
+				if l.p == p && neu != nil {
 					l.w = neu
 				}
 				l.liest = false

@@ -2,12 +2,15 @@ package rekonstruktion
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
@@ -96,7 +99,7 @@ func TestFindeFahrt(t *testing.T) {
 	halte := map[string][]int32{"a": {0}, "c": {3}}
 	gesucht := make([]bool, len(p.Halte))
 	gesucht[0] = true
-	index := baueIndex(p, testTag, gesucht, 2)
+	index, _ := baueIndex(p, testTag, gesucht, 2)
 	soll := &FremdeFahrt{Linie: "RE 5", Halte: []FremdeHaltzeit{{Seq: 1, StopID: "a", An: uhr(8, 0), Ab: uhr(8, 0)}, {Seq: 2, StopID: "c", An: uhr(8, 30), Ab: uhr(8, 30)}}}
 
 	zu, erg := finde(p, punkte(nil, soll, halte, basis, r.Pruefhalte), index, basis, r, "")
@@ -302,7 +305,7 @@ func TestFindeGleichstandFest(t *testing.T) {
 	basis := testTag.Basis(p.Zone)
 	gesucht := make([]bool, len(p.Halte))
 	gesucht[0] = true
-	index := baueIndex(p, testTag, gesucht, 1)
+	index, _ := baueIndex(p, testTag, gesucht, 1)
 	// Soll 8:02:30 an A: F1 (8:00) und F5 (8:05) liegen gleich weit weg
 	pk := []punkt{{halte: []int32{0}, soll: int64(uhr(8, 2) + 30), mitSoll: true}}
 	for range 200 {
@@ -360,4 +363,28 @@ func TestOrdneZuUnabhaengigVonReihenfolge(t *testing.T) {
 			t.Fatalf("Lauf %d: anderes Ergebnis\n%+v %v\n%+v %v", i, st2, jeFahrt2, st, jeFahrt)
 		}
 	}
+}
+
+// Ein Absturz in einer der Goroutinen beendet nicht den Dienst, sondern kommt als Fehler zurück, und der Tag bleibt lesbar.
+func TestZuordnungAbsturz(t *testing.T) {
+	var x *absturz.Fehler
+	if err := jeKern(50, 4, func(i int) {
+		if i == 7 {
+			panic("kaputt")
+		}
+	}); !errors.As(err, &x) || !strings.Contains(x.Stapel, "zuordnung_test.go") {
+		t.Errorf("jeKern: %v", err)
+	}
+	p := testPlan(t)
+	r, _ := vorgabeRegeln()
+	r.Kerne = 2
+	l := &fremdTestLader{halte: []FremderHalt{{ID: "fa", Name: "Anfang", Lat: 52.0002, Lon: 13.0}, {ID: "fb", Name: "Bahnhof", Lat: 52.1, Lon: 13.0}}, fahrten: map[string]*FremdeFahrt{}}
+	z, t0 := NeueZeitleiste(testTag), uint32(zeit(p, 7, 55))
+	zeilen := []fremdeZeile{{stop: "fa", seq: 1, t: t0, ab: zeit(p, 8, 1)}, {stop: "fb", seq: 2, t: t0, an: zeit(p, 8, 14)}}
+	p.An, p.Ab = nil, nil // ein Fahrplan, den es so nicht geben darf
+	err := z.ordneZu(context.Background(), p, Echtzeitquelle{Name: "fremd", Halte: "g", Fahrten: "g"}, r, map[string][]fremdeZeile{"X": zeilen, "Y": zeilen}, t0, l)
+	if !errors.As(err, &x) {
+		t.Errorf("ordneZu: %v", err)
+	}
+	z.Umfang()
 }

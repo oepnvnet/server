@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 	"slices"
 	"time"
+
+	"github.com/oepnvnet/server/internal/absturz"
 )
 
 // Jeder Tag steht für sich. Ein Tag, der sich nicht laden lässt, leer ist oder keinen Fahrplan hat, hält keinen anderen auf: Er
@@ -22,13 +24,16 @@ import (
 // versuch zählt, wie oft etwas hintereinander scheiterte, und nennt den nächsten Zeitpunkt dafür.
 type versuch struct {
 	fehler    int
+	seit      time.Time // der erste davon
 	naechster time.Time
 	text      string
 }
 
 // scheitert vermerkt einen Fehler. Der nächste Versuch darf gleich folgen, danach verdoppelt sich der Abstand bis hoechstens.
 func (v *versuch) scheitert(jetzt time.Time, err error, takt, hoechstens time.Duration) {
-	v.fehler++
+	if v.fehler++; v.fehler == 1 {
+		v.seit = jetzt
+	}
 	v.text, v.naechster = err.Error(), jetzt
 	if v.fehler > 1 {
 		v.naechster = jetzt.Add(min(takt<<min(v.fehler-2, 16), hoechstens))
@@ -40,6 +45,7 @@ const (
 	tagErstesLaden = iota // der Tag kommt neu in den Speicher (tag)
 	tagNachladen
 	tagAmStueck
+	tagAbsturz // das Laden stürzte ab, und der Tag ist verworfen (verwirf)
 )
 
 // erstesLadenHoechstens: So lange wartet ein Tag, der sich mehrmals nicht laden ließ, höchstens auf den nächsten Versuch.
@@ -60,7 +66,7 @@ func (a *Auskunft) stand(d Datum, was int) versuch {
 // scheitert vermerkt einen Fehlversuch. Nachladen läuft je Tag nebeneinander und hält niemanden auf: Es versucht es jede Minute
 // wieder, damit die Tafel gleich nach einer Störung stimmt. Auch ein Tag, der noch ganz fehlt, wartet nicht lange.
 func (a *Auskunft) scheitert(d Datum, was int, err error) {
-	hoechstens := [...]time.Duration{tagErstesLaden: erstesLadenHoechstens, tagNachladen: 0, tagAmStueck: a.e.EchtzeitGanzTakt.D()}[was]
+	hoechstens := [...]time.Duration{tagErstesLaden: erstesLadenHoechstens, tagNachladen: 0, tagAmStueck: a.e.EchtzeitGanzTakt.D(), tagAbsturz: erstesLadenHoechstens}[was]
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	v := a.versuche[tagSache{d, was}]
@@ -116,12 +122,8 @@ func (a *Auskunft) offeneTage() (*Fahrplan, []*Zeitleiste) {
 
 // ladeEchtzeit lädt neue Echtzeit in z, höchstens auskunft.tag_laden_zeitlimit lang. Ein Absturz dabei ist ein Fehler dieses Tages.
 func (a *Auskunft) ladeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			a.log.Error("Laden der Echtzeit eines Tages abgestürzt", "tag", z.Datum.String(), "fehler", r, "stapel", string(debug.Stack()))
-			err = fmt.Errorf("interner Fehler: %v", r)
-		}
-	}()
+	defer func() { a.meldeAbsturz("Laden der Echtzeit eines Tages", err, "tag", z.Datum.String()) }()
+	defer absturz.Fange(&err)
 	ctx, stop := context.WithTimeout(ctx, a.e.TagLadenZeitlimit.D())
 	defer stop()
 	return a.q.LadeEchtzeit(ctx, p, z, a.echtzeit)
@@ -149,6 +151,7 @@ func (a *Auskunft) ladeNach(ctx context.Context) error {
 			defer stop(nil)
 			beginn, ab := a.jetzt(), z.staende()
 			err := a.ladeEchtzeit(lauf, p, z)
+			abgestuerzt := absturz.Aus(err) != nil
 			if err != nil { // ein Teil kam vielleicht an: Das nächste Mal liest noch einmal ab demselben Stand
 				z.setzeZurueck(ab)
 				z.gescheitert.Add(1)
@@ -164,6 +167,9 @@ func (a *Auskunft) ladeNach(ctx context.Context) error {
 				a.gelingt(z.Datum, tagNachladen)
 			} else if err = fmt.Errorf("Der %s lädt nicht nach: %w", z.Datum, err); ctx.Err() == nil {
 				a.scheitert(z.Datum, tagNachladen, err)
+			}
+			if abgestuerzt { // bevor ihn jemand schließen kann
+				a.verwirf(z, err)
 			}
 			z.laden.Unlock()
 			fertig <- err
@@ -243,6 +249,10 @@ func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) 
 		return cmp.Or(cmp.Compare(x.fehler, y.fehler), x.z.geladen.Compare(y.z.geladen), cmp.Compare(x.z.Datum, y.z.Datum))
 	})
 	if err := a.ladeGanz(lauf, p, x.z); err != nil {
+		if absturz.Aus(err) != nil {
+			a.verwirf(x.z, err)
+			return true, err
+		}
 		if ctx.Err() != nil || errors.Is(context.Cause(lauf), errPause) {
 			return true, ctx.Err()
 		}
@@ -271,13 +281,18 @@ func (a *Auskunft) schliesse(p *Fahrplan, z *Zeitleiste, ganz, frist bool) {
 		z.laden.Lock()
 	}
 	defer z.laden.Unlock()
+	if z.marke.verworfen.Load() {
+		return
+	}
 	gut := ganz && z.bestaetigt.Load() // erst hier: Bis eben lud er vielleicht nach
 	if !gut && !frist {
 		return
 	}
+	z.lueckenhaft.Store(!gut)
 	a.schliesseAb(p, z, gut)
 	a.gelingt(z.Datum, tagAmStueck)
 	a.gelingt(z.Datum, tagNachladen)
+	a.gelingt(z.Datum, tagAbsturz)
 }
 
 // haltAn bricht ein laufendes Nachladen ab und lässt keins mehr beginnen. Danach ist laden frei.
@@ -331,6 +346,7 @@ func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) err
 	a.mu.Lock()
 	if a.p == p && a.tage[z.Datum] == z {
 		a.tage[z.Datum] = neu
+		delete(a.versuche, tagSache{z.Datum, tagAbsturz}) // hielt einen ganzen Takt und lud noch einmal am Stück
 	}
 	a.mu.Unlock()
 	if a.e.SpeicherZurueckgeben {
@@ -369,15 +385,37 @@ func (a *Auskunft) Veraltet() []string {
 			alt = append(alt, fmt.Sprintf("Echtzeit %s, zuletzt nachgeladen %s", z.Datum, t.In(a.zone).Format("02.01.2006 15:04")))
 		}
 	}
+	for d, v := range a.verworfene() {
+		if a.jetzt().Sub(v.seit) >= a.e.EchtzeitVeraltetNach.D() {
+			alt = append(alt, fmt.Sprintf("Echtzeit %s, verworfen nach %d Abstürzen beim Laden seit %s", d, v.fehler, v.seit.In(a.zone).Format("02.01.2006 15:04")))
+		}
+	}
+	slices.Sort(alt)
 	return alt
 }
 
-// rueckstand ist das Alter der Echtzeit des offenen Tages, der am längsten nicht nachlud.
+// verworfene liefert die Tage, die nach einem Absturz fehlen.
+func (a *Auskunft) verworfene() map[Datum]versuch {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	aus := map[Datum]versuch{}
+	for s, v := range a.versuche {
+		if s.was == tagAbsturz && a.tage[s.d] == nil {
+			aus[s.d] = v
+		}
+	}
+	return aus
+}
+
+// rueckstand ist das Alter der Echtzeit des offenen Tages, der am längsten nicht nachlud oder nach einem Absturz fehlt.
 func (a *Auskunft) rueckstand() time.Duration {
 	_, offen := a.offeneTage()
 	var r time.Duration
 	for _, z := range offen {
 		r = max(r, a.jetzt().Sub(time.Unix(z.frisch.Load(), 0)))
+	}
+	for _, v := range a.verworfene() {
+		r = max(r, a.jetzt().Sub(v.seit))
 	}
 	return r
 }

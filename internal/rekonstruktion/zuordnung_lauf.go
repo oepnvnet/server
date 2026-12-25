@@ -84,7 +84,9 @@ func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle,
 		s.offen[trip] = alt
 		versuchen = append(versuchen, trip)
 	}
-	jeKern(len(direkt), r.Kerne, func(i int) { z.gibAus(p, q.Name, direkt[i].zu, direkt[i].zeilen, s.halt, basis) })
+	if err := jeKern(len(direkt), r.Kerne, func(i int) { z.gibAus(p, q.Name, direkt[i].zu, direkt[i].zeilen, s.halt, basis) }); err != nil {
+		return err
+	}
 
 	// Sollfahrten der Quelle für neue wartende Fahrten
 	if q.Fahrten != "" {
@@ -140,9 +142,11 @@ func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle,
 
 	// zuordnen: Prüfhalte und Suche parallel (nur lesend), Ergebnisse danach der Reihe nach übernehmen
 	pk := make([][]punkt, len(versuchen))
-	jeKern(len(versuchen), r.Kerne, func(i int) {
+	if err := jeKern(len(versuchen), r.Kerne, func(i int) {
 		pk[i] = punkte(s.offen[versuchen[i]], s.soll[versuchen[i]], s.halt, basis, r.Pruefhalte)
-	})
+	}); err != nil {
+		return err
+	}
 	gesucht := make([]bool, len(p.Halte))
 	for _, x := range pk {
 		if len(x) > 0 {
@@ -151,20 +155,25 @@ func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle,
 			}
 		}
 	}
-	index := baueIndex(p, z.Datum, gesucht, r.Kerne)
+	index, err := baueIndex(p, z.Datum, gesucht, r.Kerne)
+	if err != nil {
+		return err
+	}
 	type fund struct {
 		zu  zugeordnet
 		erg zuordnungErgebnis
 	}
 	funde := make([]fund, len(versuchen))
-	jeKern(len(versuchen), r.Kerne, func(i int) {
+	if err := jeKern(len(versuchen), r.Kerne, func(i int) {
 		trip := versuchen[i]
 		linie := s.linie[s.route[trip]]
 		if f := s.soll[trip]; f != nil {
 			linie = f.Linie
 		}
 		funde[i].zu, funde[i].erg = finde(p, pk[i], index, basis, r, linie)
-	})
+	}); err != nil {
+		return err
+	}
 	var gefunden []ausgabe
 	for i, trip := range versuchen {
 		zu, erg := funde[i].zu, funde[i].erg
@@ -194,7 +203,10 @@ func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle,
 		delete(s.soll, trip)
 		delete(s.route, trip)
 	}
-	jeKern(len(gefunden), r.Kerne, func(i int) { z.gibAus(p, q.Name, gefunden[i].zu, gefunden[i].zeilen, s.halt, basis) })
+	// Stürzt es hier ab, warten die Zeilen nicht mehr und stehen noch nicht im Tag: Er wird dann verworfen (verwirf)
+	if err := jeKern(len(gefunden), r.Kerne, func(i int) { z.gibAus(p, q.Name, gefunden[i].zu, gefunden[i].zeilen, s.halt, basis) }); err != nil {
+		return err
+	}
 	z.MerkeStand(q.Name, hoechste)
 	return nil
 }

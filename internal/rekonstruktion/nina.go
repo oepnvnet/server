@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oepnvnet/server/internal/absturz"
 )
 
 // Nina holt die aktuellen Warnungen der Warn-App NINA (bund.dev) samt Fläche je Warnung.
@@ -145,7 +148,13 @@ func (n *Nina) Stand(ctx context.Context, jetzt time.Time) (*NinaStand, error) {
 					Geometry json.RawMessage `json:"geometry"`
 				} `json:"features"`
 			}
-			err := n.hole(ctx, n.URL+"/warnings/"+e.ID+".geojson", &fc)
+			err := func() (err error) {
+				defer absturz.Fange(&err)
+				return n.hole(ctx, n.URL+"/warnings/"+e.ID+".geojson", &fc)
+			}()
+			if x := absturz.Aus(err); x != nil {
+				slog.Error("Holen einer Warnfläche abgestürzt", "fehler", x.Wert, "stapel", x.Stapel)
+			}
 			fmu.Lock()
 			defer fmu.Unlock()
 			if err != nil {

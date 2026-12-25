@@ -5,6 +5,12 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Stürzt das Laden eines Tages ab, beendet das nicht mehr die ganze Auskunft. Nur dieser Tag ist weg, samt allem, was aus ihm
+  entstand, und lädt von vorn. Seine Fakten bleiben so lange offen. Auch ein Absturz beim Rechnen von Karte, Startseite, Fahrzeugen
+  oder einer Auswertung ist nur noch ein Fehler dieser Anfrage. #205
+- Reisen: In die Datenbank kommen nur noch Ergebnisse endgültiger Tage. Bisher blieb für gestern für immer stehen, was am nächsten
+  Morgen bekannt war, ohne spätere Berichtigungen. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 16).
+
 ## 0.18.27 (25.12.2026)
 
 - Ein Absturz beim Rechnen einer Reise beendet nur noch diese Rechnung, nicht mehr die ganze Auskunft. Der Stapel steht im Log.

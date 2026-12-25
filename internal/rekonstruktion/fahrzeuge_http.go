@@ -172,7 +172,7 @@ func (a *Auskunft) kachel(x *fahrzeugStand, z, kx, ky int) ([]byte, error) {
 		return nil, err
 	}
 	b = append(b, '\n')
-	a.legeFuer(x.p, func() { a.fahrzeuge.kacheln.Lege(sch, b, int64(len(b))) })
+	a.legeAus(x.p, x.aus, func() { a.fahrzeuge.kacheln.Lege(sch, b, int64(len(b))) })
 	return b, nil
 }
 

@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/gleise"
 	"github.com/oepnvnet/server/internal/zwischenspeicher"
@@ -84,6 +86,7 @@ type fahrzeugStand struct {
 	stufen    []fzStufe
 	ausfaelle ausfallZaehler // ausgefallene Abfahrten der nächsten Stunde je Station
 	dauer     time.Duration  // Rechenzeit
+	aus       marken         // der Tage, aus denen er entstand
 }
 
 // fahrzeugSpeicher hält die jüngsten Stände, vergangene Zeitpunkte und fertige Kacheln.
@@ -175,7 +178,7 @@ func (a *Auskunft) fahrzeugStand(ctx context.Context, t time.Time) (*fahrzeugSta
 	if err != nil {
 		return nil, err
 	}
-	a.legeFuer(p, func() { a.legeFahrzeugStand(x, laufend, jetzt) })
+	a.legeAus(p, x.aus, func() { a.legeFahrzeugStand(x, laufend, jetzt) })
 	return x, nil
 }
 
@@ -269,6 +272,7 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 		fahrten []int32
 	}
 	var gruppen []gruppe
+	var aus marken
 	summe := 0
 	for _, tag := range a.kartenTage(p, time.Unix(stand, 0)) {
 		if p.Gueltig(tag) != nil {
@@ -278,6 +282,7 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 		if err != nil {
 			return nil, err
 		}
+		aus = append(aus, z.marke)
 		g := gruppe{tag: tag, basis: tag.Basis(p.Zone), z: z}
 		if idx := p.index(); idx != nil {
 			k := idx.fahrtenImFenster(p, tag, g.basis, von, bis, puffer, p.aktivBits(tag), z.HatEchtzeit, nil, nil)
@@ -310,8 +315,10 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 	arbeiter := max(1, min(a.e.KarteRechenkerne, len(liste)))
 	teile, ausfaelle := make([][]fahrzeug, arbeiter), make([]ausfallZaehler, arbeiter)
 	var wg sync.WaitGroup
+	fehler := make([]error, arbeiter)
 	for w := range arbeiter {
 		wg.Go(func() {
+			defer absturz.Fange(&fehler[w])
 			var l Lage
 			var bedient []int32
 			ausfaelle[w] = ausfallZaehler{}
@@ -330,10 +337,14 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 		})
 	}
 	wg.Wait()
+	if err := errors.Join(fehler...); err != nil {
+		a.meldeAbsturz("Rechnen eines Stands der Fahrzeugkarte", err)
+		return nil, err
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	x := &fahrzeugStand{p: p, wege: wege, stand: stand, takt: takt, ausfaelle: ausfallZaehler{}}
+	x := &fahrzeugStand{p: p, aus: aus, wege: wege, stand: stand, takt: takt, ausfaelle: ausfallZaehler{}}
 	for _, t := range ausfaelle {
 		for s, n := range t {
 			x.ausfaelle[s] += n

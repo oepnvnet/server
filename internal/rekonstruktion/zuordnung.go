@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
@@ -543,15 +545,15 @@ func finde(p *Fahrplan, pk []punkt, index map[int32][]kandidat, basis int64, r Z
 
 // baueIndex sammelt je gesuchtem Halt die Positionen der am Tag aktiven Fahrten, auf kerne Goroutinen
 // verteilt (je Teil der Fahrten ein eigener Index, danach zusammengeführt in Reihenfolge der Fahrten).
-func baueIndex(p *Fahrplan, d Datum, gesucht []bool, kerne int) map[int32][]kandidat {
+func baueIndex(p *Fahrplan, d Datum, gesucht []bool, kerne int) (map[int32][]kandidat, error) {
 	index := map[int32][]kandidat{}
 	if !slices.Contains(gesucht, true) {
-		return index
+		return index, nil
 	}
 	aktiv := p.Aktiv(d)
 	teile := max(1, min(kerne, len(aktiv)/1000+1))
 	je := make([]map[int32][]kandidat, teile)
-	jeKern(teile, teile, func(t int) {
+	if err := jeKern(teile, teile, func(t int) {
 		m := map[int32][]kandidat{}
 		for _, f := range aktiv[t*len(aktiv)/teile : (t+1)*len(aktiv)/teile] {
 			a, e := p.Positionen(f)
@@ -562,39 +564,39 @@ func baueIndex(p *Fahrplan, d Datum, gesucht []bool, kerne int) map[int32][]kand
 			}
 		}
 		je[t] = m
-	})
+	}); err != nil {
+		return nil, err
+	}
 	for _, m := range je {
 		for h, l := range m {
 			index[h] = append(index[h], l...)
 		}
 	}
-	return index
+	return index, nil
 }
 
-// jeKern ruft f für 0 ≤ i < n auf, verteilt auf höchstens kerne Goroutinen.
-func jeKern(n, kerne int, f func(i int)) {
-	if kerne <= 1 || n <= 1 {
-		for i := range n {
-			f(i)
-		}
-		return
-	}
+// jeKern ruft f für 0 ≤ i < n auf, verteilt auf höchstens kerne Goroutinen. Stürzt ein Aufruf ab, beginnt kein weiterer, und der
+// Absturz kommt als Fehler zurück.
+func jeKern(n, kerne int, f func(i int)) error {
 	var wg sync.WaitGroup
 	var naechster atomic.Int64
-	for range min(kerne, n) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				i := int(naechster.Add(1) - 1)
-				if i >= n {
-					return
-				}
-				f(i)
-			}
-		}()
+	fehler := make([]error, max(1, min(kerne, n)))
+	arbeite := func(err *error) {
+		defer naechster.Store(int64(n)) // am Ende ohnehin erreicht; nach einem Absturz hören die übrigen auf
+		defer absturz.Fange(err)
+		for i := naechster.Add(1) - 1; i < int64(n); i = naechster.Add(1) - 1 {
+			f(int(i))
+		}
+	}
+	if len(fehler) == 1 {
+		arbeite(&fehler[0])
+		return fehler[0]
+	}
+	for i := range fehler {
+		wg.Go(func() { arbeite(&fehler[i]) })
 	}
 	wg.Wait()
+	return errors.Join(fehler...)
 }
 
 // positionen ordnet die Zeilen einer zugeordneten fremden Fahrt Positionen der Fahrt zu (-1: kein Halt)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/frische"
 	"github.com/oepnvnet/server/internal/gattung"
@@ -323,11 +324,19 @@ func (a *Auskunft) tauscheFahrplan(ctx context.Context, alt *Fahrplan, v string,
 		}
 	}
 	// Musterindex für Tafel, Karte und Suche, bevor die erste Anfrage kommt; neben den Fußwegen gebaut (je rund 1,3 s)
-	indexFertig := make(chan struct{})
-	go func() { p.index(); close(indexFertig) }()
+	indexFertig := make(chan error, 1)
+	go func() {
+		var err error
+		defer func() { indexFertig <- err }()
+		defer absturz.Fange(&err)
+		p.index()
+	}()
 	n := NeuesNetz(p, a.e)
 	n.gemeinde = a.gemeindeAn
-	<-indexFertig
+	if err := <-indexFertig; err != nil {
+		a.meldeAbsturz("Index eines Fahrplans", err)
+		return fmt.Errorf("Der Index zum Fahrplan %s ließ sich nicht bauen: %w", v, err)
+	}
 	var namen *stationsnamen // gleich mit, damit gleichnamige Halte nach dem Tausch nicht ohne Stadt dastehen
 	if g := a.gemeinden.Load(); g != nil {
 		namen = baueStationsnamen(p, *g, float64(a.e.BahnhofUmkreis))
@@ -524,7 +533,11 @@ func (a *Auskunft) tag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, 
 	speicherTage.Zugriff(false)
 	l := a.ladungen[d]
 	if l == nil || l.p != p {
-		if v := a.versuche[tagSache{d, tagErstesLaden}]; a.p == p && a.jetzt().Before(v.naechster) { // sonst hielte jede Anfrage danach die anderen Tage auf
+		v := a.versuche[tagSache{d, tagErstesLaden}]
+		if x := a.versuche[tagSache{d, tagAbsturz}]; x.naechster.After(v.naechster) {
+			v = x
+		}
+		if a.p == p && a.jetzt().Before(v.naechster) { // sonst hielte jede Anfrage danach die anderen Tage auf
 			a.mu.Unlock()
 			return nil, fmt.Errorf("Die Echtzeit für den %s ließ sich %d-mal nicht laden, der nächste Versuch folgt um %s Uhr: %s", d, v.fehler, v.naechster.In(a.zone).Format("15:04"), v.text)
 		}
@@ -549,6 +562,9 @@ func (a *Auskunft) ladeTag(basis context.Context, l *tagLadung, d Datum) {
 		a.scheitert(d, tagErstesLaden, err)
 	} else {
 		a.gelingt(d, tagErstesLaden)
+		if z.Abgeschlossen() {
+			a.gelingt(d, tagAbsturz)
+		}
 	}
 	a.mu.Lock()
 	if a.ladungen[d] == l {
@@ -606,6 +622,7 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	z.geladen = a.jetzt()
 	z.frisch.Store(z.geladen.Unix())
 	if err := a.q.LadeEchtzeit(ctx, p, z, a.echtzeit); err != nil {
+		a.meldeAbsturz("Laden der Echtzeit eines Tages", err, "tag", d.String())
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("Die Echtzeit für den %s war nach %s (auskunft.tag_laden_zeitlimit) nicht fertig geladen. Später erneut versuchen; tritt das öfter auf, ClickHouse prüfen oder auskunft.tag_laden_zeitlimit erhöhen: %w", d, grenze, err)
 		}
