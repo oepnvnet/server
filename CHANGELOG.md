@@ -13,6 +13,10 @@ in Konfiguration, Datenformat oder API.
   das nächste noch einmal ab derselben Stelle.
 - Zwei Fahrpläne, die zugleich laden wollen, warten nicht mehr aufeinander.
 
+## 0.18.19 (25.12.2026)
+
+- Die Seite Zusammenhänge antwortet: Dem lesenden Benutzer der Datenbank fehlte das Recht an ihrer Tabelle.
+
 ## 0.18.18 (25.12.2026)
 
 - Lädt ein Tag am Stück neu, geht nichts mehr verloren, was in dieser Zeit gemeldet wird. Beim letzten Laden fehlte eine solche
