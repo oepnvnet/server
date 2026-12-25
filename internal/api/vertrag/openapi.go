@@ -57,7 +57,7 @@ func OpenAPI(adresse, version, grenzen string) ([]byte, error) {
 		"openapi": "3.1.0",
 		"info": objekt{"title": "oepnv.net", "version": version, "summary": "Wie pünktlich Bus und Bahn in Deutschland fahren",
 			"x-grenzen":   grenzen,
-			"description": "Ohne Anmeldung und ohne Schlüssel. " + grenzen + " Quellen, Lizenzen und die nötige Namensnennung stehen unter " + Basis + "/daten."},
+			"description": "Ohne Anmeldung und ohne Schlüssel. " + grenzen + " " + LizenzText(Basis+"/daten")},
 		"servers":    []any{objekt{"url": adresse}},
 		"paths":      pfade,
 		"components": objekt{"schemas": schemata},

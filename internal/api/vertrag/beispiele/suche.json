@@ -22,5 +22,6 @@
       "lon": 6.95867
     }
   ],
-  "weiter": "/api/v1/suche?text=koeln%20h&anzahl=3&ab_eintrag=3"
+  "weiter": "/api/v1/suche?text=koeln%20h&anzahl=3&ab_eintrag=3",
+  "nennung": "Daten: oepnv.net, CC BY-SA 4.0, Quellen: https://oepnv.net/api/v1/daten. Die Daten der Deutschen Bahn (IRIS) kommen ohne Lizenzangabe und fallen nicht unter diese Lizenz."
 }

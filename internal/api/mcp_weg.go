@@ -45,7 +45,7 @@ func (a *API) llms() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# oepnv.net\n\n> Wie pünktlich Bus und Bahn in Deutschland fahren: Abfahrten, Verspätungen, Ausfälle und Aufzüge, aufgezeichnet jeden Tag und frei abrufbar.\n\n"+
 		"Die Seiten zeichnen ihre Zahlen erst im Browser. Für Daten bitte die API oder den MCP-Server nehmen, beide ohne Anmeldung. %s\n\n"+
-		"Wer Zahlen weitergibt, nennt oepnv.net und die Quellen; den Text liefert %s%s.\n\n## Zugänge\n\n", a.GrenzenText(), a.adresse, vertrag.Finde("daten").Pfad())
+		"%s\n\n## Zugänge\n\n", a.GrenzenText(), vertrag.LizenzText(a.adresse+vertrag.Finde("daten").Pfad()))
 	fmt.Fprintf(&b, "- [MCP-Server](%s/mcp): Streamable HTTP, nur lesend, mit denselben Fragen als Werkzeugen\n", a.adresse)
 	fmt.Fprintf(&b, "- [OpenAPI](%s%s/openapi.json): vollständige Beschreibung der API mit echten Antworten\n", a.adresse, vertrag.Basis)
 	fmt.Fprintf(&b, "- [Erklärung für Menschen](%s/api)\n\n## Fragen an die API\n\n", a.adresse)

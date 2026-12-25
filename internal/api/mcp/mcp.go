@@ -52,10 +52,10 @@ type Server struct {
 	Geduld time.Duration // so lange wartet ein Werkzeug auf eine Reise, die noch rechnet
 }
 
-const anweisung = "Daten zu Bus und Bahn in Deutschland von oepnv.net: Abfahrten jetzt und früher, Pünktlichkeit, einzelne Fahrten, wie verlässlich eine Reise ist, Aufzüge. " +
+var anweisung = "Daten zu Bus und Bahn in Deutschland von oepnv.net: Abfahrten jetzt und früher, Pünktlichkeit, einzelne Fahrten, wie verlässlich eine Reise ist, Aufzüge. " +
 	"Zeiten sind deutsche Zeit. Ist ein Name nicht sicher, zuerst suche aufrufen und den Namen von dort übernehmen. " +
 	"tatsaechlich ist, was wirklich geschah, bei Zeiten in der Zukunft die Vorhersage; fehlt es, gab es keine Echtzeit. " +
-	"Fahrpläne für morgen oder Fahrkarten gibt es hier nicht. Wer Zahlen weitergibt, nennt oepnv.net; die vollständige Nennung liefert daten."
+	"Fahrpläne für morgen oder Fahrkarten gibt es hier nicht. " + vertrag.LizenzText("daten")
 
 type nachricht struct {
 	JSONRPC string          `json:"jsonrpc"`

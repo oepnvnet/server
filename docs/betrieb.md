@@ -974,6 +974,9 @@ Die Seite `/api` der Oberfläche erklärt sie Besuchern.
   und kommen nicht in das nächtliche Ergänzen. Adressen mit Straße löst die API nicht auf, denn die Adresssuche (Photon) gehört
   einem Dritten.
 - **Quellen und Lizenzen** nennt `internal/api/quellen.go`. Eine neue Quelle, aus der Antworten entstehen, gehört dorthin.
+  Die Daten gehen unter CC BY-SA 4.0 hinaus. Ausgenommen ist, was aus IRIS kommt: Zum Zugang ohne Schlüssel nennt die Bahn keine Lizenz.
+  Beides steht in `internal/api/vertrag/lizenz.go` und von dort in jeder Antwort (`nennung`), in der OpenAPI-Datei, in
+  `/llms.txt`, in der Anleitung des MCP-Servers und in `oepnv hilfe`.
 - **Beispiele** in der Beschreibung sind echte Antworten aus `internal/api/vertrag/beispiele`. Hat eine Antwort ein neues Feld,
   schlägt `TestBeispieleGelten` fehl, bis sie neu aufgenommen sind:
   `OEPNV_AUFNEHMEN=https://oepnv.net go test ./internal/api/vertrag -run Aufnehmen`.

@@ -1,7 +1,7 @@
 {
   "von": "2026-12-18",
   "bis": "2026-12-23",
-  "nennung": "Daten: oepnv.net (https://oepnv.net), bearbeitet, aus Daten von DELFI e. V., gtfs.de, VBB Verkehrsverbund Berlin-Brandenburg GmbH, VBN, Connect Fahrplanauskunft GmbH, NAH.SH, Deutsche Bahn, GeoBasis-DE / BKG. Lizenz: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/deed.de",
+  "nennung": "Daten: oepnv.net (https://oepnv.net), bearbeitet, aus Daten von DELFI e. V., gtfs.de, VBB Verkehrsverbund Berlin-Brandenburg GmbH, VBN, Connect Fahrplanauskunft GmbH, NAH.SH, Deutsche Bahn (IRIS), Deutsche Bahn AG, GeoBasis-DE / BKG. Lizenz: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/deed.de. Die Daten der Deutschen Bahn (IRIS) kommen ohne Lizenzangabe und fallen nicht unter diese Lizenz.",
   "quellen": [
     {
       "name": "DELFI",
@@ -61,17 +61,26 @@
       "name": "Deutsche Bahn, IRIS",
       "inhalt": "Zeiten, Ausfälle und Gleise der Züge an Bahnhöfen",
       "lizenz": "vom Anbieter nicht angegeben",
-      "nennung": "Deutsche Bahn",
+      "nennung": "Deutsche Bahn (IRIS)",
       "url": "https://iris.noncd.db.de/",
       "stand": "2026-12-24T22:39:20+01:00"
     },
     {
+      "name": "Deutsche Bahn, FaSta",
+      "inhalt": "Aufzüge und Rolltreppen",
+      "lizenz": "CC BY 4.0",
+      "lizenz_url": "https://creativecommons.org/licenses/by/4.0/deed.de",
+      "nennung": "Deutsche Bahn AG",
+      "url": "https://developers.deutschebahn.com/db-api-marketplace/apis/product/fasta",
+      "stand": null
+    },
+    {
       "name": "DB InfraGO, OpenStation",
-      "inhalt": "Aufzüge, Rolltreppen und Bahnhöfe",
+      "inhalt": "Bahnhöfe der Aufzüge und Rolltreppen",
       "lizenz": "CC0 1.0",
       "lizenz_url": "https://creativecommons.org/publicdomain/zero/1.0/deed.de",
       "url": "https://github.com/dbinfrago/openstation-docs",
-      "stand": "2026-12-24T22:38:29+01:00"
+      "stand": null
     },
     {
       "name": "Bundesamt für Kartographie und Geodäsie",

@@ -65,5 +65,6 @@
       "gleis_neu": null
     }
   ],
-  "weitere": []
+  "weitere": [],
+  "nennung": "Daten: oepnv.net, CC BY-SA 4.0, Quellen: https://oepnv.net/api/v1/daten. Die Daten der Deutschen Bahn (IRIS) kommen ohne Lizenzangabe und fallen nicht unter diese Lizenz."
 }
