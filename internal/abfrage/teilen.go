@@ -161,10 +161,16 @@ func (d *Dienst) teilKarte(ctx context.Context, t teilAnsicht) (teilKarte, error
 	var fehlerFrage, fehlerOrte error
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		a, fehlerFrage = d.Frage(ctx, Frage{Kennzahl: "puenktlichkeit", ToleranzMin: t.Tol, Von: t.Von, Bis: t.Bis, Filter: t.Filter})
+		fehlerFrage = sicher(func() (err error) {
+			a, err = d.Frage(ctx, Frage{Kennzahl: "puenktlichkeit", ToleranzMin: t.Tol, Von: t.Von, Bis: t.Bis, Filter: t.Filter})
+			return err
+		})
 	})
 	wg.Go(func() {
-		k.Orte, fehlerOrte = d.Orte(ctx, Kartenfrage{Von: t.Von, Bis: t.Bis, ToleranzMin: t.Tol, Filter: rest})
+		fehlerOrte = sicher(func() (err error) {
+			k.Orte, err = d.Orte(ctx, Kartenfrage{Von: t.Von, Bis: t.Bis, ToleranzMin: t.Tol, Filter: rest})
+			return err
+		})
 	})
 	wg.Wait()
 	if err := cmp.Or(fehlerFrage, fehlerOrte); err != nil {

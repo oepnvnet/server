@@ -471,8 +471,9 @@ func (a *Auskunft) speichereFahrplan(p *Fahrplan) {
 	}()
 }
 
-// schreibeDateiSicher schreibt über schreibe zuerst in eine Zwischendatei und gibt ihr erst fertig den Namen pfad.
-func schreibeDateiSicher(pfad string, schreibe func(io.Writer) error) (int64, error) {
+// schreibeDateiSicher schreibt über schreibe zuerst in eine Zwischendatei und gibt ihr erst fertig den Namen pfad. Sonst löscht es
+// sie, auch nach einem Absturz.
+func schreibeDateiSicher(pfad string, schreibe func(io.Writer) error) (groesse int64, err error) {
 	if err := os.MkdirAll(filepath.Dir(pfad), 0o755); err != nil {
 		return 0, err
 	}
@@ -481,20 +482,29 @@ func schreibeDateiSicher(pfad string, schreibe func(io.Writer) error) (int64, er
 	if err != nil {
 		return 0, err
 	}
-	err = schreibe(f)
-	if err == nil {
-		err = f.Sync()
-	}
-	info, _ := f.Stat()
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	if err == nil {
-		err = os.Rename(neu, pfad)
-	}
-	if err != nil {
-		os.Remove(neu)
+	fertig := false
+	defer func() {
+		if !fertig {
+			f.Close()
+			os.Remove(neu)
+		}
+	}()
+	if err := schreibe(f); err != nil {
 		return 0, err
 	}
+	if err := f.Sync(); err != nil {
+		return 0, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	if err := f.Close(); err != nil {
+		return 0, err
+	}
+	if err := os.Rename(neu, pfad); err != nil {
+		return 0, err
+	}
+	fertig = true
 	return info.Size(), nil
 }
