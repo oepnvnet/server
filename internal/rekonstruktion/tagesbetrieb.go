@@ -227,8 +227,8 @@ func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) 
 		zu, ab := a.vorbei(p, z.Datum)
 		v := a.stand(z.Datum, tagAmStueck)
 		switch {
-		case zu && !z.geladen.Before(ab):
-			a.schliesse(p, z, true, !jetzt.Before(ab.Add(a.e.EchtzeitAbschlussFrist.D())))
+		case zu && !z.geladen.Before(ab): // die Frist zählt ab dem Laden: Ein Tag, der erst nach ihr zum ersten Mal lädt, soll noch nachholen
+			a.schliesse(p, z, true, !jetzt.Before(z.geladen.Add(a.e.EchtzeitAbschlussFrist.D())))
 		case zu && v.fehler > 0 && !jetzt.Before(ab.Add(a.e.EchtzeitAbschlussFrist.D())):
 			a.log.Warn("Tag schließt mit dem, was er hat: Er ließ sich bis auskunft.echtzeit_abschluss_frist nicht am Stück laden", "tag", z.Datum.String(), "fehler", v.text)
 			a.schliesse(p, z, false, true)
@@ -362,8 +362,11 @@ func (a *Auskunft) holeNach(ctx context.Context, p *Fahrplan, neu *Zeitleiste, a
 
 // holeRest macht einen Tag, dessen Fahrten schon beim ersten Laden vorbei waren, so vollständig wie einen, der vor dem Schließen am
 // Stück neu lud: Es holt nach, was ankam, während er las, und danach noch einmal, was dabei kam (bestaetigt). Beides liest ab dem
-// Ende seiner Fahrten: Wann das Laden welche Zeile sah, weiß niemand, und was erst jetzt kommt, ist jünger. Scheitert es, bleibt der
+// Ende seiner Fahrten: Wann das Laden welche Zeile sah, weiß niemand, und was jetzt noch kommt, ist jünger. Scheitert es, bleibt der
 // Tag offen und lädt weiter nach.
+//
+// Eine Zeile mit älterer Abrufzeit fehlt, wenn sie jetzt erst kommt, also mehr als auskunft.verspaetung_puffer nach der letzten Fahrt.
+// Das gilt für ladeGanz ebenso und für jede Zeile, die nach dem Schließen kommt: Wann eine Zeile ankam, steht nicht in der Datenbank.
 func (a *Auskunft) holeRest(ctx context.Context, p *Fahrplan, z *Zeitleiste) error {
 	ab, ende := z.staende(), uint32(z.Datum.Basis(p.Zone)+int64(p.TagesEnde(z.Datum)))
 	for quelle, t := range ab {
