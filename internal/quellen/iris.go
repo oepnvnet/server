@@ -318,8 +318,11 @@ func (q *IRIS) Antwort(a abruf.Anfrage, erg abruf.Ergebnis, jetzt time.Time) {
 			return
 		}
 		stunde := irisStunde(t)
-		if i := stunde - q.basis; i >= 0 && i < 64 {
-			s.geplant |= 1 << i
+		// Wenn die Sommerzeit endet, heißen zwei Stunden gleich; IRIS hat für beide einen Plan.
+		for _, x := range []int64{stunde - 1, stunde, stunde + 1} {
+			if i := x - q.basis; i >= 0 && i < 64 && irisPlanStrom(eva, x) == a.Strom {
+				s.geplant |= 1 << i
+			}
 		}
 		if stunde == irisStunde(jetzt) {
 			s.bekannt = true

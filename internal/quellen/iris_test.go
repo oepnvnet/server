@@ -334,3 +334,23 @@ func TestIRISNachPauseWiederAlles(t *testing.T) {
 		t.Fatalf("nach der Pause: %+v", a)
 	}
 }
+
+// In der Nacht, in der die Sommerzeit endet, gibt es die Stunde 02 zweimal, ihren Plan nur einmal.
+func TestIRISHoltPlanDerDoppeltenStundeEinmal(t *testing.T) {
+	w := neueWelt(t)
+	beginn := time.Date(2026, 10, 24, 22, 0, 0, 0, time.UTC)
+	w.takt("100", beginn, 10*time.Minute, 60)
+	w.laufe(w.quelle(1, "100"), beginn, 5*time.Hour)
+	je := map[string]int{}
+	for _, a := range w.von("100", "plan") {
+		je[a.stunde.In(irisZone).Format("060102/15")]++
+	}
+	if len(je) < 6 {
+		t.Fatalf("Pläne: %v", je)
+	}
+	for k, n := range je {
+		if n != 1 {
+			t.Fatalf("Plan %s %d Mal geholt", k, n)
+		}
+	}
+}

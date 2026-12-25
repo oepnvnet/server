@@ -66,9 +66,9 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
 - Abrufe bei IRIS (`quellen.iris`): 600 in der Minute, mehr nicht. Bis 0.18.21 ging der Sammler reihum über alle 17.487 Stationen,
   eine Runde dauerte 57 Minuten, nach einem Neustart zwei Stunden. Seitdem bestimmt der Plan die Reihenfolge (`internal/quellen/iris.go`):
   - Pläne der Stationen mit Verkehr (rund 7.500 mit einem Zug in den letzten 14 Tagen) liegen mindestens eine Stunde im Voraus vor.
-  - Änderungen: Bahnhöfe ab `gross_ab` Zügen in der nächsten Stunde alle `gross_abstand`, jeder andere noch einmal in den
-    `vor_halt` vor einem Zug und spätestens nach `hoechst_abstand`; fährt in der nächsten Stunde keiner, nach `ruhe_abstand`. Reichen
-    die Abrufe nicht, kommt zuerst, wo mehr Züge gleich fahren.
+  - Änderungen: Bahnhöfe ab `gross_ab` Zügen in der nächsten Stunde alle `gross_abstand`, jeder andere spätestens nach
+    `hoechst_abstand` und, soweit die Abrufe reichen, noch einmal in den `vor_halt` vor einem Zug; zuerst, wo mehr Züge gleich fahren.
+    Fährt in der nächsten Stunde keiner, genügt `ruhe_abstand`. Eine Prognose verschiebt den Zug auch hier.
   - Zwischen zwei `fchg` (alle Änderungen eines Bahnhofs, bis 370 kB) fragt der Sammler bei kurzem Abstand `rchg`: dieselben Meldungen,
     aber nur die der letzten zwei Minuten, unter 1 kB. Beide landen in `iris_aenderung`. Spätestens nach `voll_abstand` kommt wieder `fchg`.
   - Die übrigen rund 10.000 Stationen fragt er alle sechs Stunden nach Änderungen; `fchg` nennt vergangene Züge noch mehr als zwölf
