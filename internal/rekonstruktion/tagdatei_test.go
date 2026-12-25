@@ -292,6 +292,18 @@ func TestEndgueltig(t *testing.T) {
 	}
 }
 
+// Stürzt das Schreiben ab, bleibt keine halbe Datei liegen.
+func TestSchreibeDateiSicherAbsturz(t *testing.T) {
+	dir := t.TempDir()
+	func() {
+		defer func() { recover() }()
+		schreibeDateiSicher(filepath.Join(dir, "x"), func(w io.Writer) error { w.Write([]byte("halb")); panic("kaputt") })
+	}()
+	if l, _ := os.ReadDir(dir); len(l) != 0 {
+		t.Errorf("liegt noch da: %v", l)
+	}
+}
+
 // Ohne auskunft.tag_dateien schreibt und liest die Auskunft keine Dateien.
 func TestAuskunftOhneTagDateien(t *testing.T) {
 	p := testPlan(t)
