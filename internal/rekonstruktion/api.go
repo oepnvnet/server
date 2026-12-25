@@ -62,7 +62,7 @@ func (a *Auskunft) SucheHalte(text string, anzahl int) ([]vertrag.Treffer, error
 	if err != nil {
 		return nil, err
 	}
-	q := woerter(text)
+	q := frageWoerter(text)
 	if len(q) == 0 {
 		return nil, nil
 	}
@@ -81,7 +81,7 @@ func (a *Auskunft) SucheLinien(text string, anzahl int) ([]vertrag.Treffer, erro
 	if err != nil {
 		return nil, err
 	}
-	q := woerter(text)
+	q := frageWoerter(text)
 	if len(q) == 0 {
 		return nil, nil
 	}

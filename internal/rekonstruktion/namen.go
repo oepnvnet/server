@@ -28,6 +28,18 @@ func woerter(s string) []string {
 	return f
 }
 
+// hoechstensWoerter hat eine Eingabe: Jedes Wort wird mit jedem Halt verglichen, und hundert einzelne Buchstaben kosteten eine
+// Sekunde. Der längste Haltename in Deutschland hat zwölf Wörter, dazu kommt die Gemeinde.
+const hoechstensWoerter = 16
+
+// frageWoerter sind die Wörter einer Eingabe; nil bei mehr als hoechstensWoerter, denn so heißt nichts.
+func frageWoerter(s string) []string {
+	if w := woerter(s); len(w) <= hoechstensWoerter {
+		return w
+	}
+	return nil
+}
+
 // namenIndex hält die Wörter der Haltestellennamen und, sobald bekannt, die Wörter ihrer Gemeinden.
 type namenIndex struct {
 	woerter [][]string
@@ -114,7 +126,7 @@ const hoechstensAuch = 4
 // sucheHalt findet wie SucheHalt den besten Halt und nennt dazu die Bahnhöfe anderer Städte, die die Eingabe ebenso
 // meinen kann, die mit den meisten Fahrten zuerst: „Frankfurt“ ist Frankfurt (Main) Hauptbahnhof und auch Frankfurt (Oder).
 func (n *Netz) sucheHalt(text string) (int32, []int32, bool) {
-	q := woerter(text)
+	q := frageWoerter(text)
 	var pflicht []string
 	bahnhof := false
 	gefragt := map[string]bool{}

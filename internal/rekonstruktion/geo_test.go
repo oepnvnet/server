@@ -60,6 +60,13 @@ func TestSucheHalt(t *testing.T) {
 	if _, ok := n.SucheHalt("Zoo"); ok {
 		t.Error("Zoo gibt es nicht")
 	}
+	// jedes Wort kostet einen Vergleich mit jedem Halt; so lang wie der längste Name samt Gemeinde darf die Eingabe sein
+	if _, ok := n.SucheHalt(strings.Repeat("c ", hoechstensWoerter)); !ok {
+		t.Errorf("%d Wörter sind erlaubt", hoechstensWoerter)
+	}
+	if h, ok := n.SucheHalt(strings.Repeat("c ", hoechstensWoerter+1)); ok {
+		t.Errorf("mehr als %d Wörter: gefunden %s", hoechstensWoerter, p.Halte[h].ID)
+	}
 	// ein Halt, der genau so heißt, gilt auch mit Komma oder Ziffer (#138)
 	p.Halte[p.HaltNach["D"]].Name = "Düren, Bf"
 	n = NeuesNetz(p, testEinstellungen())

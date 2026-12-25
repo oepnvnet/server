@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -203,7 +205,10 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 	go func() {
 		defer stop()
 		ctx = nutzung.MitBesucher(ctx, besucher) // zählt die Verbindung unter dem Besucher, der sie fragte
-		ant, err := a.reisezeiten(ctx, von, nach, vonH, bisH, art, func(s ReiseSchritt) { x.schritt(s) }, api == nil)
+		ant, err := func() (ant *Reisezeiten, err error) {
+			defer a.fange("Reisezeiten", &err)
+			return a.reisezeiten(ctx, von, nach, vonH, bisH, art, func(s ReiseSchritt) { x.schritt(s) }, api == nil)
+		}()
 		var f *fehlerAntwort
 		if err != nil {
 			_, fa := a.reiseFehler(err, von, nach)
@@ -212,6 +217,15 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 		x.beende(ant, err, f, a.jetzt())
 	}()
 	return x, nil
+}
+
+// fange macht aus einem Absturz den Fehler err. Eine Rechnung läuft ohne Anfrage in eigenen Goroutinen; dort beendete ein
+// Absturz sonst den ganzen Dienst. Aufruf nur mit defer.
+func (a *Auskunft) fange(was string, err *error) {
+	if r := recover(); r != nil {
+		a.log.Error(was+" abgestürzt", "fehler", r, "stapel", string(debug.Stack()))
+		*err = fmt.Errorf("%s: Absturz: %v", was, r)
+	}
 }
 
 // reiseFehler übersetzt einen Fehler der Reisezeiten in Status und Antwort.

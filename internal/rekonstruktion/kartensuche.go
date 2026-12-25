@@ -61,7 +61,7 @@ func (a *Auskunft) Kartensuche(ctx context.Context, text string) (*KartenTreffer
 		return nil, ErrNichtBereit
 	}
 	aus := &KartenTreffer{Halte: []KartenHalt{}, Linien: []KartenLinie{}}
-	q := woerter(text)
+	q := frageWoerter(text)
 	if len(q) == 0 || len(text) > 200 || len([]rune(strings.Join(q, ""))) < 2 {
 		return aus, nil
 	}
