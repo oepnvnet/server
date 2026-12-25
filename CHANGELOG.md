@@ -13,6 +13,8 @@ in Konfiguration, Datenformat oder API.
   das nächste noch einmal ab derselben Stelle.
 - Zwei Fahrpläne, die zugleich laden wollen, warten nicht mehr aufeinander.
 
+## 0.18.21 (25.12.2026)
+
 ## 0.18.20 (25.12.2026)
 
 - Züge, zu denen nur die Bahnhöfe der DB etwas melden, behalten ihre Verspätung nicht mehr bis zum Ziel, wenn sie sie an einem
