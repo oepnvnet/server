@@ -378,6 +378,7 @@ func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 			if _, err := b.a.ladeFaellige(context.Background()); err != nil || gelesen == 0 {
 				t.Fatal(err, gelesen)
 			}
+			b.a.ladeFaellige(context.Background()) // ohne ein Nachladen dazwischen schließt der Tag nicht
 			if s := b.lage(p, testTag, f); !spaet && s != "+9" || b.a.tage[testTag].Abgeschlossen() {
 				t.Fatalf("letztes Laden %v: %s nach dem Tausch, abgeschlossen %v", letztes, s, b.a.tage[testTag].Abgeschlossen())
 			}
@@ -417,11 +418,11 @@ func TestFahrplanwechselBehaeltFakten(t *testing.T) {
 		}
 		return nil
 	}
-	alt := halteJe(b.ziel.zeilen, testTag)
+	alt := halteJe(b.ziel.aktuell[testTag], testTag)
 	pruefe := func(wann string) {
 		t.Helper()
-		if g := halteJe(b.ziel.zeilen, testTag); b.a.p.Version != "neu" || g != alt || b.ziel.stand[testTag][0] == 0 {
-			t.Fatalf("%s: Fahrplan %s, Fakten %s, Stand %v", wann, b.a.p.Version, g, b.ziel.stand[testTag])
+		if g := halteJe(b.ziel.aktuell[testTag], testTag); b.a.p.Version != "neu" || g != alt {
+			t.Fatalf("%s: Fahrplan %s, Leser sehen %s", wann, b.a.p.Version, g)
 		}
 	}
 	b.schritt(5 * time.Minute)
@@ -473,8 +474,9 @@ func TestFahrplanwechselAbbruchUeberall(t *testing.T) {
 			b := neuerBetrieb(t, q, testTag, 11, testTag, nil)
 			b.fs.e.BisTag, b.fs.e.SchreibStapel = testTag.String(), 3
 			b.schritt(0)
-			b.vor(15 * time.Minute)
+			b.schritt(30 * time.Minute) // Gestern und heute laden nacheinander am Stück
 			b.schritt(0)
+			b.schritt(5 * time.Minute)
 			if b.zeilen(testTag) != 15 || zeilenAm(b.ziel.faktenSpeicher, testTag) == 0 {
 				t.Fatalf("Ausgangslage: Leser sehen %d Zeilen", b.zeilen(testTag))
 			}
@@ -520,13 +522,13 @@ func TestFahrplanwechselAbbruchUeberall(t *testing.T) {
 
 // Zwei, die alle Plätze der Reisen brauchen, warten nicht aufeinander, wenn die Plätze einzeln frei werden (Befund 66).
 func TestAllePlaetzeOhneVerklemmung(t *testing.T) {
-	x := rechenplaetze{tage: make(chan struct{}, 1), einzeln: make(chan struct{}, 2), ganz: make(chan struct{}, 1)}
+	x := rechenplaetze{tage: make(chan struct{}, 2), einzeln: make(chan struct{}, 1), ganz: make(chan struct{}, 1)}
 	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
 	for range 200 {
 		var reisen []func()
 		for range 2 {
-			frei, err := belege(ctx, x.einzeln)
+			frei, err := belege(ctx, x.tage)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -689,13 +691,14 @@ func TestFaktenAlterTagOhneFahrplan(t *testing.T) {
 		return nil
 	}
 	b.schritt(0)
-	if g := halteJe(b.ziel.zeilen, testTag+4); g != "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]" || geladen != 2 {
+	b.schritt(0) // nach dem ersten Nachladen
+	if g := halteJe(b.ziel.zeilen, testTag+4); g != "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]" || geladen != 3 {
 		t.Fatalf("Heute: %s, %d-mal ein Fahrplan geladen", g, geladen)
 	}
 	for range 12 {
 		b.schritt(5 * time.Minute)
 	}
-	if geladen > 7 { // eine Stunde in wachsenden Abständen: nach 0, 5, 10, 20 und 40 Minuten
+	if geladen > 8 { // eine Stunde in wachsenden Abständen: nach 0, 5, 10, 20 und 40 Minuten
 		t.Fatalf("%d-mal nach dem fehlenden Fahrplan gefragt", geladen)
 	}
 	// Jetzt ist er da, aber der Tag lässt sich erst nicht schreiben
@@ -888,7 +891,8 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 	}
 	b.schritt(0)
 	q.stoere, b.ziel.stoere = stoere, stoere
-	ruhig := map[Datum]int{} // so viele Schritte ist der Tag ohne eigene Störung
+	ruhig := map[Datum]int{}              // so viele Schritte ist der Tag ohne eigene Störung
+	bestaetigt := map[Datum]*Zeitleiste{} // lud vor dieser Runde schon nach: erst dann wird etwas endgültig
 	const schritt = 10 * time.Minute
 	for b.jetzt.Unix() < basis+int64(uhr(24*(tage+2)+2, 0)) {
 		if len(q.versionen) == 1 && b.jetzt.Unix() >= wechsel && b.jetzt.Unix() < basis+int64(uhr(24*tage, 0)) {
@@ -898,6 +902,9 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 		vorher := map[Datum]int{}
 		for d := testTag; d < testTag+tage; d++ {
 			vorher[d] = b.zeilen(d)
+			if z := b.a.tage[d]; z != nil && z.bestaetigt.Load() {
+				bestaetigt[d] = z
+			}
 		}
 		b.schritt(schritt)
 		p := b.a.p
@@ -922,7 +929,7 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 					soll += int(e - s)
 				}
 			}
-			if ist := zeilenAm(b.ziel.faktenSpeicher, d); alt > 70*time.Minute || frisch > schritt || ist < soll {
+			if ist := zeilenAm(b.ziel.faktenSpeicher, d); alt > 70*time.Minute || frisch > schritt || ist < soll && bestaetigt[d] == z {
 				t.Fatalf("%s: Der %s fällt zurück, ohne gestört zu sein: am Stück vor %s, nachgeladen vor %s, %d Zeilen statt %d\n%v", b.jetzt.In(p.Zone).Format("02.01. 15:04"), d, alt, frisch, ist, soll, liste)
 			}
 		}

@@ -114,7 +114,7 @@ func TestFaktenUndTafelMitStadt(t *testing.T) {
 	e.AbTag = testTag.String()
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	je := map[string]bool{}

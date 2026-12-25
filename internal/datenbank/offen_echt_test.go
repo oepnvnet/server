@@ -187,7 +187,7 @@ func tauschDatenbank(t *testing.T) (context.Context, *ClickHouse, func() string)
 	ctx, c := nachfuellDatenbank(t)
 	halte := func() string {
 		t.Helper()
-		teile := []string{"(SELECT count() FROM ankunft_aktuell)", "(SELECT uniqExact(fahrt, pos) FROM ankunft_aktuell)", "(SELECT count() FROM ankunft FINAL)"}
+		teile := []string{"(SELECT count() FROM ankunft_aktuell)", "(SELECT uniqExact(tag, fahrt, pos) FROM ankunft_aktuell)", "(SELECT count() FROM ankunft FINAL)"}
 		for _, v := range Verdichtungen {
 			teile = append(teile, "(SELECT sum(halte) FROM "+Aktuell(v.Tabelle)+")", "(SELECT sum(halte) FROM "+v.Tabelle+")")
 		}

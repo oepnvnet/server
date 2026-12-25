@@ -37,16 +37,14 @@ func rundeGanz(fs *Faktenschreiber) error {
 			}
 		}
 	}
-	for i := range 2 { // beim zweiten Mal schließen, die vorbei sind
+	for range 2 { // beim zweiten Mal schließen, die vorbei sind
 		for range len(a.tage) {
 			if _, err := a.ladeFaellige(ctx); err != nil {
 				return err
 			}
 		}
-		if i == 0 {
-			if err := a.ladeNach(ctx); err != nil {
-				return err
-			}
+		if err := a.ladeNach(ctx); err != nil {
+			return err
 		}
 	}
 	return fs.Runde(ctx)
@@ -696,16 +694,15 @@ func TestFaktenAbschlussNachVerdichten(t *testing.T) {
 	if err := rundeGanz(NeuerFaktenschreiber(a, ziel, e, nil, nil)); err == nil {
 		t.Fatal("Fehler beim Verdichten erwartet")
 	}
-	n := zeilenAm(ziel.faktenSpeicher, testTag)
-	if ziel.stand[testTag][1] == 1 || n == 0 {
+	if ziel.stand[testTag][1] == 1 {
 		t.Fatalf("Tag trotz fehlender Verdichtung abgeschlossen: %v", ziel.stand)
 	}
 	// Neustart: ein neuer Schreiber kennt den abgebrochenen Tag nicht
 	if err := rundeGanz(NeuerFaktenschreiber(a, ziel, e, nil, nil)); err != nil {
 		t.Fatal(err)
 	}
-	if ziel.stand[testTag][1] != 1 || zeilenAm(ziel.faktenSpeicher, testTag) != n || ziel.n[testTag] != uint64(n) {
-		t.Fatalf("Stand %v, Zeilen %d (vorher %d), gemeldet %d", ziel.stand, zeilenAm(ziel.faktenSpeicher, testTag), n, ziel.n[testTag])
+	if n := zeilenAm(ziel.faktenSpeicher, testTag); ziel.stand[testTag][1] != 1 || n != 15 || ziel.n[testTag] != uint64(n) {
+		t.Fatalf("Stand %v, Zeilen %d, gemeldet %d", ziel.stand, n, ziel.n[testTag])
 	}
 }
 

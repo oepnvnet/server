@@ -76,7 +76,7 @@ type Faktenschreiber struct {
 	abgeglichen  bool              // verdichtete Tabellen seit dem Start einmal mit ankunft abgeglichen
 	pruefen      map[Datum]bool    // Tage, deren Runde vor dem Ende abbrach: verdichtete Tabellen prüfen
 	versuche     map[Datum]versuch // Tage, deren letzte Runde scheiterte
-	sauber       map[Datum]bool    // Tage, deren letzte Runde mit Zeilen in diesem Lauf vollständig verdichtet ist
+	sauber       map[Datum]bool    // Tage ohne Reste einer abgebrochenen Runde: Ihre letzte lief in diesem Dienst durch
 	nachRunde    func()            // erfährt jede Runde, die Zeilen geschrieben hat, etwa der Zwischenspeicher des Editors
 	nachLoeschen func(tag string)  // erfährt jeden Tag, der neu entsteht (JJJJ-MM-TT), etwa der Zwischenspeicher des Editors
 }
@@ -392,6 +392,10 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 			fs.merkePruefen(tag)
 			return err
 		}
+	case !fs.sauber[tag]:
+		// Nach einem Start oder Fehler stehen vielleicht endgültige Zeilen einer Runde da, die vor ihrem Stand abbrach. Bis die nächste
+		// sie ersetzt, behalten die Leser den Tag von vorher: Hier zählten diese Fahrten auch als vorläufige.
+		return nil
 	default:
 		return fs.zeigeTag(ctx, r, k, stand.Bis)
 	}
@@ -427,10 +431,7 @@ func (fs *Faktenschreiber) beginneTag(ctx context.Context, r *faktenRunde, k *fa
 		return 0, err
 	}
 	delete(fs.pruefen, k.tag) // was eine frühere Runde offen ließ, ist ersetzt
-	if fs.sauber == nil {
-		fs.sauber = map[Datum]bool{}
-	}
-	fs.sauber[k.tag] = true
+	fs.merkeSauber(k.tag)
 	r.geschrieben = true
 	return n, nil
 }
@@ -438,25 +439,29 @@ func (fs *Faktenschreiber) beginneTag(ctx context.Context, r *faktenRunde, k *fa
 // setzeTagFort hängt die Fahrten an, die seit der letzten Runde endgültig sind, und rechnet sie in die verdichteten Tabellen ein.
 func (fs *Faktenschreiber) setzeTagFort(ctx context.Context, r *faktenRunde, k *faktenKontext, von, bis int64, fertig bool) (uint64, error) {
 	n, err := fs.schreibeTag(ctx, k, von, bis, func(z [][]any) error { return fs.ziel.SchreibeFakten(ctx, z) })
-	if err != nil || !r.verdichten || n == 0 && !fertig {
+	if err != nil {
 		return n, err
 	}
-	runde := r.jetzt
-	if n == 0 {
-		runde = time.Time{} // nichts Neues, der abgeschlossene Tag wird nur zusammengefasst
-	}
-	// die erste Runde mit Zeilen nach dem Start oder einem Fehler kann Fahrten der abgebrochenen noch einmal
-	// geschrieben haben: genau prüfen
-	if err := fs.verdichte(ctx, r.vd, k.tag, runde, fertig, n > 0 && !fs.sauber[k.tag]); err != nil {
-		return n, err
-	}
-	if n > 0 {
-		if fs.sauber == nil {
-			fs.sauber = map[Datum]bool{}
+	if r.verdichten && (n > 0 || fertig) {
+		runde := r.jetzt
+		if n == 0 {
+			runde = time.Time{} // nichts Neues, der abgeschlossene Tag wird nur zusammengefasst
 		}
-		fs.sauber[k.tag] = true
+		// die erste Runde mit Zeilen nach dem Start oder einem Fehler kann Fahrten der abgebrochenen noch einmal
+		// geschrieben haben: genau prüfen
+		if err := fs.verdichte(ctx, r.vd, k.tag, runde, fertig, n > 0 && !fs.sauber[k.tag]); err != nil {
+			return n, err
+		}
 	}
+	fs.merkeSauber(k.tag) // auch ohne Zeilen: Eine abgebrochene Runde reichte nie weiter als diese
 	return n, nil
+}
+
+func (fs *Faktenschreiber) merkeSauber(tag Datum) {
+	if fs.sauber == nil {
+		fs.sauber = map[Datum]bool{}
+	}
+	fs.sauber[tag] = true
 }
 
 // zeigeTag setzt den ganzen Tag für die Leser neu ein: die endgültigen Fahrten bis bis und vorläufig alle, die begonnen haben und

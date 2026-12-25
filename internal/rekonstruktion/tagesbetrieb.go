@@ -226,8 +226,8 @@ func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) 
 		v := a.stand(z.Datum, tagAmStueck)
 		switch {
 		case zu && !z.geladen.Before(ab):
-			if z.bestaetigt.Load() {
-				a.schliesse(p, z, true)
+			if gut := z.bestaetigt.Load(); gut || !jetzt.Before(ab.Add(a.e.EchtzeitAbschlussFrist.D())) {
+				a.schliesse(p, z, gut)
 			}
 		case zu && v.fehler > 0 && !jetzt.Before(ab.Add(a.e.EchtzeitAbschlussFrist.D())):
 			a.log.Warn("Tag schließt mit dem, was er hat: Er ließ sich bis auskunft.echtzeit_abschluss_frist nicht am Stück laden", "tag", z.Datum.String(), "fehler", v.text)
