@@ -472,11 +472,11 @@ func (a *API) loeseLinie(name string, eingegrenzt bool) ([]string, error) {
 // ---- Reise ----
 
 func (a *API) reise(ctx context.Context, b besucher, g vertrag.Angaben) (any, gilt, error) {
-	ab, bis := g.Zahl("ab_stunde"), g.Zahl("bis_stunde")
-	if ab >= bis {
-		return nil, gilt{}, &vertrag.Fehler{Fehler: fmt.Sprintf("ab_stunde (%d) muss vor bis_stunde (%d) liegen.", ab, bis), Hilfe: "Für Abfahrten zwischen 7 und 9 Uhr: ab_stunde=7&bis_stunde=9.", Art: "eingabe", Parameter: "ab_stunde"}
+	abH, bisH := g.Zahl("ab_stunde"), g.Zahl("bis_stunde")
+	if abH >= bisH {
+		return nil, gilt{}, &vertrag.Fehler{Fehler: fmt.Sprintf("ab_stunde (%d) muss vor bis_stunde (%d) liegen.", abH, bisH), Hilfe: "Für Abfahrten zwischen 7 und 9 Uhr: ab_stunde=7&bis_stunde=9.", Art: "eingabe", Parameter: "ab_stunde"}
 	}
-	r, err := a.f.APIReise(ctx, g.Text("von"), g.Text("nach"), ab, bis, g.Text("tage"), rekonstruktion.APIReisegrenzen{
+	r, bis, err := a.f.APIReise(ctx, g.Text("von"), g.Text("nach"), abH, bisH, g.Text("tage"), rekonstruktion.APIReisegrenzen{
 		Hoechstens: a.e.ReisenGleichzeitig, Warten: a.e.ReiseWarten.D(), Frist: a.e.ReiseFrist.D(), Wartet: func() { gibPlatzFrei(ctx) },
 		Darf: func() error {
 			jetzt := time.Now()
@@ -498,7 +498,7 @@ func (a *API) reise(ctx context.Context, b besucher, g vertrag.Angaben) (any, gi
 	if err != nil {
 		return nil, gilt{}, err
 	}
-	return r, gilt{dauer: 30 * time.Minute}, nil
+	return r, gilt{dauer: 30 * time.Minute, ende: bis}, nil
 }
 
 // ---- Aufzüge ----

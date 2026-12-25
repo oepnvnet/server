@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -395,20 +396,20 @@ func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 
 // Lädt ein Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, fehlt auch dann nichts, wenn eine Berichtigung kommt,
 // während er liest oder nachholt, und die Fakten stimmen. Scheitert das Nachholen, bleibt er offen und schließt nach dem nächsten
-// Nachladen. Ebenso beim Laden mit einem früheren Fahrplan.
+// Nachladen, auch wenn auskunft.echtzeit_abschluss_frist seit seinem Ende schon um ist. Ebenso beim Laden mit einem früheren Fahrplan.
 func TestErstesLadenNachDemEnde(t *testing.T) {
 	for name, kommt := range map[string]string{"beim Lesen": "laden", "beim Nachholen": "nachladen"} {
 		for _, stoerung := range []bool{false, true} {
 			for _, frueherer := range []bool{false, true} {
 				p, q := einfacheQuelle(t)
-				b := neuerBetrieb(t, q, testTag, 50, testTag, nil) // der Fernbus kommt um 46 Uhr an, der Tag schließt nach 49 Uhr
-				q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(49, 59), uhr(49, 59), 1)}
+				b := neuerBetrieb(t, q, testTag, 60, testTag, nil) // der Fernbus kommt um 46 Uhr an, der Tag schließt nach 49 Uhr, die Frist endet um 55 Uhr
+				q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(59, 59), uhr(59, 59), 1)}
 				da := false
 				melden := func(was string) {
 					if was == kommt && !da {
 						da = true
 						b.vor(30 * time.Second)
-						q.meldungen = append(q.meldungen, melde(p, testTag, 8, 2, uhr(50, 0), uhr(49, 58), 9)) // älter als die jüngste schon gelesene
+						q.meldungen = append(q.meldungen, melde(p, testTag, 8, 2, uhr(60, 0), uhr(59, 58), 9)) // älter als die jüngste schon gelesene
 					}
 				}
 				gestoert := 0
@@ -441,9 +442,10 @@ func TestErstesLadenNachDemEnde(t *testing.T) {
 				if err != nil || z.Abgeschlossen() == stoerung || z.endgueltig.Load() == stoerung {
 					t.Fatalf("%s, Störung %v: abgeschlossen %v %v", name, stoerung, z.Abgeschlossen(), err)
 				}
+				b.a.ladeFaellige(context.Background())
 				b.fs.Runde(context.Background())
-				if stoerung && b.ziel.stand[testTag][1] == 1 {
-					t.Errorf("%s: endgültige Fakten, obwohl das Nachholen scheiterte", name)
+				if stoerung && (z.Abgeschlossen() || b.ziel.stand[testTag][1] == 1) {
+					t.Errorf("%s: geschlossen oder endgültige Fakten, obwohl das Nachholen scheiterte", name)
 				}
 				for range 3 {
 					b.schritt(time.Minute)
@@ -454,6 +456,37 @@ func TestErstesLadenNachDemEnde(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Fehlt einem Tag aus seiner Datei die Echtzeit einer Fahrt, weil sich ihr Soll änderte, kommt er für die Fakten aus der Datenbank. Seine
+// Datei ist danach wieder vollständig.
+func TestFaktenNichtAusLueckigerDatei(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 8, 2, uhr(46, 0), uhr(46, 0), 9)}
+	dir := t.TempDir()
+	mitDateien := func(e *einstellungen.Auskunft) { e.TagDateien, e.TagDateienKompression = dir, "schnell" }
+	b := neuerBetrieb(t, q, testTag, 50, testTag, mitDateien)
+	b.a.Aktualisiere(context.Background())
+	if _, err := b.a.tag(context.Background(), p, testTag); err != nil {
+		t.Fatal(err)
+	}
+	b.a.tagDateienLaufen.Wait()
+	os.Remove(b.a.fahrplanDateiPfad())
+	_, ende := p.Positionen(8)
+	p.An[ende-1] += 120 // dieselbe Fahrt kommt laut Plan zwei Minuten später an
+	b = neuerBetrieb(t, q, testTag, 50, testTag, mitDateien)
+	b.a.Aktualisiere(context.Background())
+	if z, err := b.a.tag(context.Background(), p, testTag); err != nil || b.a.p != p || !z.ausDatei || z.HatEchtzeit(8) {
+		t.Fatalf("der Tag soll aus der Datei kommen, ohne die Echtzeit des Fernbusses: %v", err)
+	}
+	b.fs.Runde(context.Background())
+	b.a.tagDateienLaufen.Wait()
+	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]; b.ziel.stand[testTag][1] != 1 || !strings.Contains(s, " 540 ") {
+		t.Errorf("Stand %v, Fakten des Fernbusses: %q", b.ziel.stand[testTag], s)
+	}
+	if z, ok := b.a.ladeAusDatei(p, testTag); !ok || !z.endgueltig.Load() || !z.HatEchtzeit(8) {
+		t.Errorf("die Datei ist nicht wieder vollständig: %v", ok)
 	}
 }
 
