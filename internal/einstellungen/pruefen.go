@@ -1009,6 +1009,7 @@ func pruefeAPI(p *pruefer, a API) {
 	p.zahl("api.reisen_gleichzeitig", int64(a.ReisenGleichzeitig), 1, 100)
 	p.dauer("api.warten", a.Warten, 0, time.Minute)
 	p.dauer("api.reise_warten", a.ReiseWarten, time.Second, 5*time.Minute)
+	p.dauer("api.reise_frist", a.ReiseFrist, 10*time.Second, time.Hour)
 	p.zahl("api.besucher", int64(a.Besucher), 100, 10_000_000)
 	p.zahl("api.max_tage", int64(a.MaxTage), 1, 3660)
 	p.zahl("api.kerne", int64(a.Kerne), 1, 256)

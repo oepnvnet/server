@@ -64,5 +64,6 @@
   "hinweise": [
     "Die Aussage beruht auf 6 Tagen. Belastbar wird sie ab etwa 10 Tagen derselben Art.",
     "Zwischen diesen Abfahrten fahren weitere; wir rechnen eine je Viertelstunde."
-  ]
+  ],
+  "nennung": "Daten: oepnv.net, CC BY-SA 4.0, Quellen: https://oepnv.net/api/v1/daten. Die Daten der Deutschen Bahn (IRIS) kommen ohne Lizenzangabe und fallen nicht unter diese Lizenz."
 }

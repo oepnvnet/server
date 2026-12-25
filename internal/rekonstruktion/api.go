@@ -439,10 +439,12 @@ func (a *Auskunft) fahrtGleise(ctx context.Context, d Datum, nummer, klasse stri
 
 // APIReisegrenzen sind die Grenzen für Reisen über die API.
 type APIReisegrenzen struct {
-	Hoechstens int           // so viele Reisen der API rechnen zugleich
-	Warten     time.Duration // so lange wartet eine Anfrage auf das Ergebnis
-	Darf       func() error  // fragt vor einer neuen Rechnung, ob der Besucher noch eine darf
-	Wartet     func()        // ab hier wartet die Anfrage nur noch und braucht keinen Platz mehr
+	Hoechstens int                       // so viele Reisen der API rechnen zugleich
+	Warten     time.Duration             // so lange wartet eine Anfrage auf das Ergebnis
+	Darf       func() error              // fragt vor einer neuen Rechnung, ob der Besucher noch eine darf
+	Frist      time.Duration             // länger rechnet sie nicht am Stück, dann kommt ErrReiseFrist
+	Fertig     func(dauer time.Duration) // läuft, wenn eine Rechnung endet, die Darf erlaubte
+	Wartet     func()                    // ab hier wartet die Anfrage nur noch und braucht keinen Platz mehr
 }
 
 // APIReise rechnet die Reise wie die Seite „Verbindung“ und fasst sie je Verbindung zusammen. Dauert die Rechnung länger als
@@ -477,11 +479,11 @@ func (a *Auskunft) APIReise(ctx context.Context, von, nach string, abStunde, bis
 	if err != nil {
 		return nil, err
 	}
-	x, err := a.reiseAuftragMit(start, ziel, abStunde, bisStunde, tage, true, "", &apiReise{g.Hoechstens, g.Darf})
+	x, geh, err := a.reiseAuftragMit(start, ziel, abStunde, bisStunde, tage, true, "", &apiReise{g.Hoechstens, g.Darf, g.Frist, g.Fertig})
 	if err != nil {
 		return nil, err
 	}
-	defer x.hoere(a.e.ReiseZeitenVerlassen.D())()
+	defer geh()
 	g.Wartet()
 	wctx, stopp := context.WithTimeout(ctx, g.Warten)
 	defer stopp()

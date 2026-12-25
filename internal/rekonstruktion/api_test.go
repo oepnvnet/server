@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
 // Die API nennt je Abfahrt eine Kennung, unter der /fahrt dieselbe Fahrt mit allen Halten liefert.
@@ -117,29 +119,6 @@ func TestAPIVerdraengtKeineTageDerSeite(t *testing.T) {
 	}
 }
 
-// Fragt die Seite nach einer Reise, die gerade für die API rechnet, wartet sie nicht hinter anderen Reisen der Seite.
-func TestVorfahrtGehoben(t *testing.T) {
-	var v vorfahrt
-	defer v.seite()()
-	n := &nachrang{}
-	fertig := make(chan bool)
-	go func() {
-		v.mitNachrang(mitNachrang(context.Background(), n), func(context.Context) ([]ReiseFahrt, error) { return nil, nil })
-		close(fertig)
-	}()
-	select {
-	case <-fertig:
-		t.Fatal("rechnet, obwohl die Seite rechnet")
-	case <-time.After(20 * time.Millisecond):
-	}
-	v.hebe(n)
-	select {
-	case <-fertig:
-	case <-time.After(2 * time.Second):
-		t.Fatal("gehoben und wartet trotzdem")
-	}
-}
-
 // Dieselben Regeln wie die Seite: Verbindung über die Tage, Tage ohne Echtzeit zählen nicht, ein verpasster Anschluss
 // steht hinten.
 func TestFasseZusammen(t *testing.T) {
@@ -175,7 +154,7 @@ func TestAPIReise(t *testing.T) {
 	a := testAuskunft(t)
 	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+86400, 0) }
 	darf := 0
-	g := APIReisegrenzen{Hoechstens: 1, Warten: 10 * time.Second, Darf: func() error { darf++; return nil }, Wartet: func() {}}
+	g := APIReisegrenzen{Hoechstens: 1, Warten: 10 * time.Second, Darf: func() error { darf++; return nil }, Wartet: func() {}, Frist: time.Minute, Fertig: func(time.Duration) {}}
 	r, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 9, "alle", g)
 	if err != nil || !r.Fertig || r.Von != "Anfang" || r.Nach != "Christusplatz" || len(r.Tage) == 0 {
 		t.Fatalf("%+v %v", r, err)
@@ -190,5 +169,127 @@ func TestAPIReise(t *testing.T) {
 	g.Darf = func() error { return errors.New("genug") }
 	if _, err := a.APIReise(context.Background(), "Anfang", "Dorf", 7, 9, "alle", g); err == nil || err.Error() != "genug" {
 		t.Errorf("ohne Erlaubnis gerechnet: %v", err)
+	}
+}
+
+// fristAuskunft rechnet Reisen, die nie fertig werden, bis die Quelle frei ist.
+func fristAuskunft(t *testing.T) (*Auskunft, *langsameQuelle) {
+	a, q, _ := langsameAuskunft(t, time.Minute)
+	a.geo = NeueGeo("http://127.0.0.1:1", "", "test", time.Second)
+	a.jetzt = func() time.Time { return testTag.Zeit().Add(5 * 24 * time.Hour) }
+	go func() {
+		for range q.begonnen {
+		}
+	}()
+	return a, q
+}
+
+// Eine Reise der API endet nach ihrer Frist, und die nächste Frage rechnet weiter.
+func TestAPIReiseFrist(t *testing.T) {
+	a, q := fristAuskunft(t)
+	darf, fertig := 0, make(chan time.Duration, 10)
+	g := APIReisegrenzen{Hoechstens: 1, Warten: 10 * time.Second, Frist: 60 * time.Millisecond, Darf: func() error { darf++; return nil },
+		Wartet: func() {}, Fertig: func(d time.Duration) { fertig <- d }}
+	for i := range 2 {
+		if _, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 8, "alle", g); !errors.Is(err, ErrReiseFrist) {
+			t.Fatalf("nach der Frist: %v", err)
+		}
+		if d := <-fertig; d < g.Frist || darf != i+1 {
+			t.Errorf("Rechnung %d: %v, %d-mal gefragt", i+1, d, darf)
+		}
+	}
+	close(q.frei)
+	g.Frist = time.Minute
+	if r, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 8, "alle", g); err != nil || !r.Fertig {
+		t.Errorf("danach: %+v %v", r, err)
+	}
+}
+
+// Fragt die Seite nach der Reise, die gerade für die API rechnet, bekommt sie eine eigene Rechnung. Die endet nicht mit der Frist
+// der API, auch wenn dort niemand mehr wartet.
+func TestSeiteUndAPIRechnenGetrennt(t *testing.T) {
+	a, q := fristAuskunft(t)
+	api := &apiReise{hoechstens: 1, darf: func() error { return nil }, frist: 100 * time.Millisecond, fertig: func(time.Duration) {}}
+	x, gehAPI, err := a.reiseAuftragMit("halt:A", "halt:C", 7, 8, "alle", true, "", api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gehAPI()
+	y, gehSeite, err := a.reiseAuftragFuer("halt:A", "halt:C", 7, 8, "alle", false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gehSeite()
+	if y == x || x.nachrang == nil || y.nachrang != nil {
+		t.Fatal("die Seite teilt sich die Rechnung mit der API")
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	if _, err := x.warte(ctx); !errors.Is(err, ErrReiseFrist) {
+		t.Errorf("API: %v", err)
+	}
+	close(q.frei)
+	if ant, err := y.warte(ctx); err != nil || len(ant.Abfahrten) == 0 {
+		t.Errorf("Seite: %+v %v", ant, err)
+	}
+}
+
+// Ist die Zeit einer Rechnung um, bekommt sie niemand mehr, auch wenn ihr Fehler noch nicht feststeht.
+func TestAbgelaufeneReiseBekommtNiemand(t *testing.T) {
+	const kurz = 30 * time.Millisecond
+	for name, f := range map[string]struct {
+		alle, api time.Duration
+		err       error
+	}{
+		"api.reise_frist":             {time.Minute, kurz, ErrReiseFrist},
+		"auskunft.reise_zeiten_frist": {kurz, time.Minute, context.DeadlineExceeded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := fristAuskunft(t)
+			a.e.ReiseZeitenFrist = einstellungen.Dauer(f.alle)
+			um, weiter := make(chan bool, 10), make(chan bool)
+			api := &apiReise{hoechstens: 1, darf: func() error { return nil }, frist: f.api, fertig: func(time.Duration) { um <- true; <-weiter }}
+			frage := func() *reiseAuftrag {
+				x, geh, err := a.reiseAuftragMit("halt:A", "halt:C", 7, 8, "alle", false, "", api)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(geh)
+				return x
+			}
+			x := frage()
+			if frage() != x {
+				t.Error("solange sie läuft, teilen sich gleiche Fragen die Rechnung")
+			}
+			<-um // sie ist abgebrochen, ihr Fehler steht noch nicht fest
+			if frage() == x {
+				t.Error("die nächste Frage bekommt die abgelaufene Rechnung")
+			}
+			close(weiter)
+			if _, err := x.warte(context.Background()); !errors.Is(err, f.err) {
+				t.Errorf("endete mit %v", err)
+			}
+		})
+	}
+}
+
+// Kommt jemand wieder und geht, zählt die Zeit ab da: Eine Uhr vom vorigen Mal, die schon ausgelöst hat und nur noch auf das Schloss
+// wartet, beendet die Rechnung nicht.
+func TestAlteUhrBeendetNicht(t *testing.T) {
+	var grund error
+	x := &reiseAuftrag{neu: make(chan struct{}), brich: func(err error) { grund = err }}
+	x.hoere(time.Hour)()
+	if x.beendeVerlassen(); x.abgebrochen {
+		t.Error("vor der Zeit beendet")
+	}
+	x.verlassenAb = time.Now()
+	if x.beendeVerlassen(); !x.abgebrochen || !errors.Is(grund, context.Canceled) {
+		t.Errorf("verlassen und nicht beendet: %v", grund)
+	}
+	y := &reiseAuftrag{neu: make(chan struct{})}
+	y.hoere(time.Hour)()
+	y.beende(nil, nil, nil, time.Now())
+	if y.verlassen.Stop() {
+		t.Error("nach dem Ende läuft die Uhr weiter")
 	}
 }

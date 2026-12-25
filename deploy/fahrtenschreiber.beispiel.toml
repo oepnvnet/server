@@ -267,11 +267,12 @@ reisen_je_stunde = 20                       # neue Rechnungen von /api/v1/reise 
 gleichzeitig = 2                            # so viele leichte Fragen beantwortet die API zugleich, über alle Besucher (1 bis 1000)
 teuer_gleichzeitig = 1                      # so viele teure dazu (1 bis 1000)
 reisen_gleichzeitig = 1                     # so viele Reisen der API rechnen zugleich; die der Seite gehen vor (1 bis 100)
-warten = "3s"                               # so lange wartet eine Frage auf einen Platz, dann 429 (0s bis 1m)
+warten = "30s"                              # so lange wartet eine Frage auf einen Platz, dann 429 (0s bis 1m); unter 20s auch, wer allein nacheinander fragt
 reise_warten = "20s"                        # so lange wartet /api/v1/reise auf das Ergebnis, dann 202 (1s bis 5m)
+reise_frist = "5m"                          # so lange rechnet die API höchstens am Stück an einer Reise, fertige Tage bleiben (10s bis 1h)
 besucher = 20000                            # so viele Besucher merkt sich die API, nur im Arbeitsspeicher und ohne Adresse (100 bis 10000000)
 max_tage = 92                               # längster Zeitraum von /api/v1/puenktlichkeit (1 bis 3660)
-kerne = 2                                   # so viele Kerne nutzt ClickHouse für eine Frage der API (1 bis 256)
+kerne = 1                                   # so viele Kerne nutzt ClickHouse für eine Frage der API (1 bis 256)
 speicher_mb = 16                            # Antworten im Zwischenspeicher der API (0: aus)
 
 [statistik]                                 # Nutzung der öffentlichen Seiten zählen (Besucher, Suchen, Verbindungen) und in „Zahlen“ zeigen

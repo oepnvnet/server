@@ -61,6 +61,49 @@ Es gibt mehr: denselben Befehl mit --ab-eintrag 20
 	}
 }
 
+// Namen aus den Feeds können das Terminal nicht steuern, weder in Tabellen noch in Fehlern noch in --json.
+func TestSteuerzeichen(t *testing.T) {
+	boese := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("text") == "fehler" {
+			w.WriteHeader(404)
+			io.WriteString(w, `{"fehler":"A\u001b[2JB","hilfe":"C\u202eD","art":"nicht_gefunden"}`)
+			return
+		}
+		io.WriteString(w, `{"treffer":[{"art":"halt","name":"K\u001b]0;x\u0007\u009b31mln","ort":"`+"\u009b\u202e"+`Ort"}],"weiter":null}`)
+	}
+	for _, args := range [][]string{{"suche", "x"}, {"suche", "fehler"}, {"suche", "x", "--json"}} {
+		_, aus, fehler, _ := starte(t, boese, args...)
+		if s := aus + fehler; len(s) < 10 || strings.ContainsAny(s, "\x1b\x07\u009b\u202e") {
+			t.Errorf("%v: %q", args, s)
+		}
+	}
+}
+
+// Von https folgt oepnv keiner Weiterleitung auf http, sonst schon.
+func TestWeiterleitung(t *testing.T) {
+	offen := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"treffer":[]}`) }))
+	defer offen.Close()
+	ziel := offen.URL
+	sicher := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/da" {
+			io.WriteString(w, `{"treffer":[]}`)
+			return
+		}
+		http.Redirect(w, r, ziel, http.StatusFound)
+	}))
+	defer sicher.Close()
+	c := neuerClient()
+	c.Transport = sicher.Client().Transport
+	d := dienst{adresse: sicher.URL, client: c}
+	if x, err := d.einmal(context.Background(), vertrag.Finde("suche"), nil); err == nil || !strings.Contains(err.Error(), "ohne Verschlüsselung") {
+		t.Errorf("auf http: %s %v", x.Roh, err)
+	}
+	ziel = "/da"
+	if x, err := d.einmal(context.Background(), vertrag.Finde("suche"), nil); err != nil || x.Status != 200 {
+		t.Errorf("auf https: %d %v", x.Status, err)
+	}
+}
+
 // Falsche Aufrufe enden mit 2, ohne den Server zu fragen; Fehler des Servers mit 1 und seinem Rat.
 func TestFehlerEndestatus(t *testing.T) {
 	for _, f := range []struct{ args, teil string }{
@@ -105,6 +148,9 @@ func TestReiseWartet(t *testing.T) {
 // Jede Frage der API hat eine Tabelle, und ihr Beispiel in der Hilfe ist ein gültiger Aufruf.
 func TestJedeFrageHatHilfeUndTabelle(t *testing.T) {
 	_, alles, _, _ := starte(t, mit(nil))
+	if !strings.Contains(alles, vertrag.LizenzText("oepnv daten")) {
+		t.Errorf("Hilfe ohne Lizenz der Daten: %s", alles)
+	}
 	for _, e := range vertrag.Endpunkte {
 		if !strings.Contains(alles, e.Name) || !strings.Contains(alles, beispiel(e)) {
 			t.Errorf("Hilfe ohne %s", beispiel(e))

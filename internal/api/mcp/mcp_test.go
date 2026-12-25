@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/oepnvnet/server/internal/api/vertrag"
@@ -136,6 +137,10 @@ func TestWegHTTP(t *testing.T) {
 	if status, _ := post(s, liste, "Origin", "https://chat.example"); status != 200 {
 		t.Errorf("Origin einer Seite: %d", status)
 	}
+	// Der Fehler nennt nichts aus dem Inneren des Programms
+	if status, a := post(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":5}}`); status != 400 || nummer(a) != -32602 || strings.Contains(fmt.Sprint(a), "angaben") {
+		t.Errorf("falsche params: %d %v", status, a)
+	}
 	if status, _ := post(s, `{"x":"`+strings.Repeat("a", maxNachricht)+`"}`); status != 413 {
 		t.Errorf("zu lang: %d", status)
 	}
@@ -192,4 +197,70 @@ func TestKnapp(t *testing.T) {
 	if ist, soll := knapp([]byte(roh)), `{"b":{"name":"Köln Hbf"},"a":[{"geplant":"2026-12-15T08:00+01:00","min":0,"faellt_aus":false}]}`; ist != soll {
 		t.Errorf("%s\nerwartet\n%s", ist, soll)
 	}
+	if ist := knapp([]byte(`{"name":"A\u001b[31m\u202eB\u009b1m"}`)); ist != `{"name":"A [31m B 1m"}` {
+		t.Errorf("Steuerzeichen: %q", ist)
+	}
+}
+
+// Ohne freie Frage überlebt die Sitzung: Ein Werkzeug sagt als Ergebnis, woran es liegt, und der Anfang einer Sitzung geht weiter.
+// Nur eine lange Nachricht bekommt 429.
+func TestOhneFreieFrage(t *testing.T) {
+	s := testServer()
+	s.Einlass = func() *vertrag.Fehler {
+		return &vertrag.Fehler{Fehler: "Das waren zu viele Fragen.", Hilfe: "Warte 7 Sekunden.", Art: "zu_viele", Warten: 7}
+	}
+	s.Frage = func(context.Context, *vertrag.Endpunkt, url.Values) Ergebnis {
+		t.Error("die Frage geht trotzdem an die API")
+		return Ergebnis{}
+	}
+	ruf := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"suche","arguments":{"text":"%s"}}}`
+	status, a := post(s, fmt.Sprintf(ruf, "x"))
+	if r, _ := a["result"].(map[string]any); status != 200 || r["isError"] != true || !strings.Contains(fmt.Sprint(r["content"]), "zu viele Fragen. Warte 7 Sekunden.") {
+		t.Errorf("tools/call: %d %v", status, a)
+	}
+	if status, a := post(s, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); status != 200 || nummer(a) != -32000 || !strings.Contains(fmt.Sprint(a), "Warte 7 Sekunden") {
+		t.Errorf("tools/list: %d %v", status, a)
+	}
+	if status, a := post(s, `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}`); status != 200 || a["result"] == nil {
+		t.Errorf("initialize: %d %v", status, a)
+	}
+	if status, _ := post(s, `{"jsonrpc":"2.0","method":"notifications/initialized"}`); status != 202 {
+		t.Errorf("Mitteilung: %d", status)
+	}
+	lang := fmt.Sprintf(ruf, strings.Repeat("x", maxOhneMarke))
+	for _, laenge := range []int64{int64(len(lang)), -1} { // -1: Das Programm nennt die Länge nicht
+		r, w := httptest.NewRequest("POST", "/mcp", strings.NewReader(lang)), httptest.NewRecorder()
+		r.ContentLength = laenge
+		s.ServeHTTP(w, r)
+		if w.Code != 429 || w.Header().Get("Retry-After") != "7" {
+			t.Errorf("lange Nachricht, Länge %d: %d %v", laenge, w.Code, w.Header())
+		}
+	}
+}
+
+// Ein Werkzeug antwortet vor den 60 Sekunden, nach denen viele Programme aufgeben, auch wenn die API länger braucht.
+func TestWerkzeugAntwortetVorDerFrist(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := testServer()
+		s.Geduld = 45 * time.Second
+		s.Frage = func(ctx context.Context, e *vertrag.Endpunkt, _ url.Values) Ergebnis {
+			if e.Name != "reise" {
+				<-ctx.Done()
+				return Ergebnis{Status: 429, Roh: []byte(`{"fehler":"Gerade fragen viele.","hilfe":"","art":"zu_viele"}`)}
+			}
+			select {
+			case <-time.After(20 * time.Second):
+				return Ergebnis{Status: 202, Roh: []byte(`{"fertig":false,"anteil":0.42}`), Warten: 2}
+			case <-ctx.Done():
+				return Ergebnis{Status: 503, Roh: []byte(`{"fehler":"Nicht fertig.","hilfe":"","art":"nicht_bereit"}`)}
+			}
+		}
+		for name, soll := range map[string]string{"daten": "noch einmal auf", "reise": "zu 42 %"} {
+			beginn := time.Now()
+			text, _, _ := s.rufe(context.Background(), angaben{Name: name})
+			if d := time.Since(beginn); d >= time.Minute || !strings.Contains(text, soll) {
+				t.Errorf("%s nach %v: %s", name, d, text)
+			}
+		}
+	})
 }

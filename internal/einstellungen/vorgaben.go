@@ -397,8 +397,8 @@ func Vorgaben() Einstellungen {
 			Aktiv: true, IPKopf: "X-Forwarded-For",
 			JeMinute: 60, TeuerJeMinute: 20, ReisenJeStunde: 20,
 			Gleichzeitig: 2, TeuerGleichzeitig: 1, ReisenGleichzeitig: 1,
-			Warten: Dauer(3 * time.Second), ReiseWarten: Dauer(20 * time.Second),
-			Besucher: 20000, MaxTage: 92, Kerne: 2, SpeicherMB: 16,
+			Warten: Dauer(30 * time.Second), ReiseWarten: Dauer(20 * time.Second), ReiseFrist: Dauer(5 * time.Minute),
+			Besucher: 20000, MaxTage: 92, Kerne: 1, SpeicherMB: 16,
 		},
 		Statistik: Statistik{
 			Aktiv:  true,

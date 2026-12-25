@@ -959,27 +959,47 @@ Die Seite `/api` der Oberfläche erklärt sie Besuchern.
 | `/api/v1/aufzuege?halt=` | Aufzüge und Rolltreppen | teuer |
 | `/api/v1/daten` | Zeitraum, Quellen, Lizenzen, Namensnennung | teuer |
 
+- **Zwischenspeicher:** Antworten über abgeschlossene Tage gelten draußen lange, aber nur unter einer Adresse mit festem Tag. Meint
+  die Frage heute, gestern oder jetzt, auch ohne Angabe, gilt die Antwort höchstens bis zur Mitternacht des Tages, an dem die Frage
+  begann, danach darf sie niemand mehr ausliefern (`must-revalidate`). Der Eingang speichert sie gar nicht (`X-Accel-Expires: 0`), denn
+  nginx gäbe sie beim Erneuern und bei Fehlern auch abgelaufen weiter; die API hat dafür ihren eigenen Zwischenspeicher.
 - **Stabil:** Felder kommen dazu, keines fällt weg oder ändert seinen Sinn. Alles andere wäre `/api/v2`. Die übrigen Adressen
   (`/karte/…`, `/erkunden/…`) gehören der Oberfläche und ändern sich ohne Ankündigung.
 - **Fehler** haben immer dieselbe Form: `fehler` (was nicht stimmt), `hilfe` (was hilft, oft mit Vorschlägen), `art`, `parameter`.
 - **Grenzen je Besucher** (`[api]`): `je_minute` 60 Fragen, davon `teuer_je_minute` 20 teure, `reisen_je_stunde` 20 neue Reisen.
-  Danach 429 mit `Retry-After`. Antworten aus dem Zwischenspeicher der API zählen nicht als teuer. Der Besucher ist die erste
+  Danach 429 mit `Retry-After`. Antworten aus dem Zwischenspeicher der API zählen nicht als teuer. Die teuren Fragen eines
+  Besuchers laufen nacheinander, und seine nächste kommt erst dran, wenn der Platz der vorigen ausgeruht hat. Der Besucher ist die erste
   Adresse in `api.ip_kopf` (`X-Forwarded-For`), bei IPv6 sein Netz /64. Gespeichert wird sie nirgends: Im Arbeitsspeicher
   steht ein Kurzzeichen aus Adresse und einem Zufallswert, der mit dem Neustart wechselt.
 - **Grenzen für alle zusammen** schützen die Seite, auch wenn viele Adressen zugleich fragen: `gleichzeitig` 2 leichte
-  Fragen und `teuer_gleichzeitig` 1 teure, höchstens `kerne` 2 Kerne in ClickHouse. Von den vier Plätzen der Datenbank (`editor.gleichzeitig`)
-  belegt die API so höchstens einen. Ein Platz ruht nach einer Antwort so lange, wie sie gerechnet hat. Wer `warten` (3 s) lang keinen Platz bekommt, erhält 429.
+  Fragen und `teuer_gleichzeitig` 1 teure, höchstens `kerne` 1 Kern in ClickHouse. Von den vier Plätzen der Datenbank (`editor.gleichzeitig`)
+  belegt die API so höchstens einen. Ein Platz ruht nach einer Antwort so lange, wie sie gerechnet hat, höchstens
+  20 Sekunden (nur das Laden eines alten Tages dauert länger). Alle warten der Reihe nach; wer `warten` (30 s) lang keinen Platz bekommt,
+  erhält 429. `Retry-After` nennt den Rest der Ruhe, zwei Sekunden früher: Wer dann wiederkommt, steht schon in der Schlange. Unter 20 s
+  sollte `warten` nicht liegen, sonst bekommt 429 auch, wer allein eine Frage nach der anderen stellt. Fehlte ein Platz für eine leichte
+  Frage, zählt sie nicht gegen `je_minute`; fehlte einer für eine teure, zählt sie nicht gegen `teuer_je_minute`.
 - **Reisen** der API rechnen einzeln (`reisen_gleichzeitig`) und nur, solange auf der Seite keine Reise rechnet. Beginnt dort
   eine, bricht der laufende Tag der API sofort ab und beginnt danach neu. Nach jedem Tag ruhen sie so lange, wie er gerechnet hat. Sie zählen nicht gegen `auskunft.reise_zeiten_auftraege`
-  und kommen nicht in das nächtliche Ergänzen. Adressen mit Straße löst die API nicht auf, denn die Adresssuche (Photon) gehört
+  und kommen nicht in das nächtliche Ergänzen. Am Stück rechnet die API höchstens `reise_frist` (5 min) an einer Reise; fertige Tage bleiben
+  gespeichert, die nächste Frage setzt dort fort. Fragt die Seite nach derselben Reise, rechnet sie selbst; fertige Tage teilen sich
+  beide. Je Besucher rechnet eine Reise zugleich, und die nächste beginnt erst nach einer Pause: so lange, wie die vorige rechnete,
+  mindestens 20 Sekunden, höchstens 5 Minuten. Alle anderen kommen nach 15 Sekunden wieder und sind so dazwischen dran. Adressen mit Straße löst die API nicht auf, denn die Adresssuche (Photon) gehört
   einem Dritten.
 - **Quellen und Lizenzen** nennt `internal/api/quellen.go`. Eine neue Quelle, aus der Antworten entstehen, gehört dorthin.
+  Die Daten gehen unter CC BY-SA 4.0 hinaus. Ausgenommen ist, was aus IRIS kommt: Zum Zugang ohne Schlüssel nennt die Bahn keine Lizenz.
+  Beides steht in `internal/api/vertrag/lizenz.go` und von dort in jeder Antwort (`nennung`), in der OpenAPI-Datei, in
+  `/llms.txt`, in der Anleitung des MCP-Servers und in `oepnv hilfe`.
 - **Beispiele** in der Beschreibung sind echte Antworten aus `internal/api/vertrag/beispiele`. Hat eine Antwort ein neues Feld,
   schlägt `TestBeispieleGelten` fehl, bis sie neu aufgenommen sind:
   `OEPNV_AUFNEHMEN=https://oepnv.net go test ./internal/api/vertrag -run Aufnehmen`.
 - **MCP-Server** unter `/mcp` (Streamable HTTP, nur `POST`) und mit `oepnv mcp` über stdio: dieselben Fragen als Werkzeuge für
   KI-Programme (`internal/api/mcp`), nach der Spezifikation 2026-07-28 ohne Sitzung, dazu die Fassungen davor mit `initialize`.
-  Er teilt sich Grenzen und Plätze mit `/api/v1`. Antworten lassen Leeres und Koordinaten weg und zeigen zehn Einträge.
+  Er teilt sich Grenzen und Plätze mit `/api/v1`. Jede Nachricht zählt als eine Frage, auch die Liste der Werkzeuge, und zwar
+  bevor der Server sie liest. Eine Nachricht hat höchstens 32 KB und muss in 10 Sekunden da sein, sonst endet die Verbindung. Wer keine
+  Frage mehr frei hat, dessen Nachrichten liest der Server nur bis 4 KB: Ein Werkzeug antwortet dann mit Status 200 und dem Grund als
+  Ergebnis (`isError`), die Liste der Werkzeuge mit einem Fehler von JSON-RPC, der Anfang einer Sitzung ganz normal. Längere bekommen 429.
+  Ein 429 auf alles beendete in älteren Python-Programmen die Sitzung. Ein Werkzeug antwortet nach höchstens 55 Sekunden, denn viele
+  Programme geben nach 60 auf; was bis dahin geladen ist, bleibt. Antworten lassen Leeres und Koordinaten weg und zeigen zehn Einträge.
 - **`/llms.txt`** führt KI-Programme zu API und MCP-Server.
 - **`oepnv`** (`cmd/oepnv`) fragt die API auf der Kommandozeile. Veröffentlichen: Actions, „oepnv bauen“, „Run workflow“, ein Tag
   angeben (leer: das neueste). Der Lauf hängt sechs Dateien und ihre Prüfsummen an ein GitHub-Release, zunächst als Entwurf.
@@ -987,8 +1007,11 @@ Die Seite `/api` der Oberfläche erklärt sie Besuchern.
   `OEPNV_ADRESSE` nennt eine andere Instanz.
 - **Abschalten:** `api.aktiv = false`, ohne Neubau auch `FS__API__AKTIV=false`.
 - **Beobachten:** `fahrtenschreiber_api_abgewiesen_gesamt` und `fahrtenschreiber_http_anfrage_sekunden{route=~"GET /api/.*"}`.
+  Leichte Fragen haben keine Grenze, wie viele ein Besucher zugleich stellt. Kommt ihre Dauer in die Nähe einer Sekunde, kann einer die
+  anderen verdrängen; dann braucht es auch dort eine Reihenfolge je Besucher. Die Dauer samt Warten auf einen Platz zeigt
+  `histogram_quantile(0.95, sum by (le, route) (rate(fahrtenschreiber_http_anfrage_sekunden_bucket{route=~"GET /api/v1/(suche|abfahrten|fahrt)"}[1h])))`.
 
-Lasttest vom 24.12.2026, lokal mit den Daten der laufenden Seite (17. bis 23.12.) und den Grenzen der VM (5 GiB, 2 Kerne):
+Lasttest vom 24.12.2026 (damals mit zwei Kernen je Frage, höchstens 2 Sekunden Ruhe und 3 Sekunden Warten, heute ist die API sparsamer), lokal mit den Daten der laufenden Seite (17. bis 23.12.) und den Grenzen der VM (5 GiB, 2 Kerne):
 Besucher der Seite allein und neben Programmen, die mit 64 Fragen zugleich aus 200 Adressen fragen, ohne auf `Retry-After` zu
 hören. Mittlere Antwortzeit der Seite, dahinter der Wert, unter dem 95 % liegen:
 

@@ -317,13 +317,13 @@ func (a *Auskunft) reisezeitenHTTP(w http.ResponseWriter, r *http.Request) {
 	if art == "" {
 		art = "alle"
 	}
-	x, err := a.reiseAuftragFuer(q.Get("von"), q.Get("nach"), vonH, bisH, art, q.Get("auftrag") == "", nutzung.BesucherAus(r.Context()))
+	x, geh, err := a.reiseAuftragFuer(q.Get("von"), q.Get("nach"), vonH, bisH, art, q.Get("auftrag") == "", nutzung.BesucherAus(r.Context()))
 	if err != nil {
 		status, f := a.reiseFehler(err, q.Get("von"), q.Get("nach"))
 		schreibeJSON(w, status, f)
 		return
 	}
-	defer x.hoere(a.e.ReiseZeitenVerlassen.D())()
+	defer geh()
 	if q.Get("fortschritt") != "1" {
 		ant, err := x.warte(r.Context())
 		if err != nil {
