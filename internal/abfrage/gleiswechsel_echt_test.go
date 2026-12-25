@@ -101,11 +101,14 @@ func TestGleiswechselAusTageswertenEcht(t *testing.T) {
 	}
 	e := einstellungen.Vorgaben().Editor
 	e.GleiswechselMinHalte = 1
-	frage := func(bis int, bahnhof string) string {
-		t.Helper()
+	dienst := func() *Dienst {
 		v, _ := LadeVerzeichnis(e, vorgabeGattungen)
-		d := NeuerDienst(v, ch, e) // neu: ohne Zwischenspeicher
+		d := NeuerDienst(v, ch, e)
 		d.jetzt = func() time.Time { return erster.AddDate(0, 0, 30) }
+		return d
+	}
+	fragen := func(d *Dienst, bis int, bahnhof string) string {
+		t.Helper()
 		g, err := d.GleiswechselIm(ctx, Musterfrage{Von: "2031-05-05", Bis: erster.AddDate(0, 0, bis).Format(time.DateOnly), Bahnhof: bahnhof})
 		if err != nil {
 			t.Fatal(err)
@@ -116,6 +119,7 @@ func TestGleiswechselAusTageswertenEcht(t *testing.T) {
 		b, _ := json.Marshal(g)
 		return string(b)
 	}
+	frage := func(bis int, bahnhof string) string { t.Helper(); return fragen(dienst(), bis, bahnhof) } // neu: ohne Zwischenspeicher
 	fuelleGleise := func() (tage []time.Time, err error) {
 		_, err = ch.FuelleNach(ctx, e.Zeitzone, true, func(s datenbank.Nachschritt) error {
 			if s.Tabelle == "gleis_tag" {
@@ -151,5 +155,20 @@ func TestGleiswechselAusTageswertenEcht(t *testing.T) {
 	}
 	if s := frage(3, ""); s == roh {
 		t.Error("die neuen Zeilen des ersten Tags fehlen")
+	}
+	// Derselbe Dienst merkt sich seine Antwort, bis sich ein Tag des Zeitraums neu füllt
+	d := dienst()
+	for _, ort := range []string{"", "Bdorf Hbf"} {
+		vorher := fragen(d, 3, ort)
+		schreibe(erster, "nach "+ort, 60)
+		if s := fragen(d, 3, ort); s != vorher {
+			t.Errorf("%q: vor dem Füllen gilt die gemerkte Antwort", ort)
+		}
+		if _, err := fuelleGleise(); err != nil {
+			t.Fatal(err)
+		}
+		if s, neu := fragen(d, 3, ort), frage(3, ort); s != neu || s == vorher {
+			t.Errorf("%q nach dem Füllen:\ngemerkt %s\nneu     %s", ort, s, neu)
+		}
 	}
 }
