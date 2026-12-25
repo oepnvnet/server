@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -162,5 +163,28 @@ func TestProfilNurEingeschaltet(t *testing.T) {
 				t.Fatalf("profil = %v, %s: %d, erwartet %d", profil, pfad, rec.Code, erwartet)
 			}
 		}
+	}
+}
+
+// Ein Mailserver, der annimmt und dann schweigt, darf den Meldenden nicht festhalten.
+func TestMailGibtAuf(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	ctx, stop := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer stop()
+	fertig := make(chan error, 1)
+	go func() {
+		fertig <- Mail{Server: l.Addr().String(), Absender: "a@example.org", An: "b@example.org"}.Melde(ctx, "t", "x", false)
+	}()
+	select {
+	case err := <-fertig:
+		if err == nil {
+			t.Fatal("ohne Antwort des Servers gilt die Mail als verschickt")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("wartet auf einen Server, der schweigt")
 	}
 }

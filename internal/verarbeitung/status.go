@@ -12,6 +12,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/planer"
 )
 
 var (
@@ -19,6 +20,7 @@ var (
 	metrikQuarantaene = prometheus.NewDesc("fahrtenschreiber_verarbeitet_quarantaene", "Datensätze in der Quarantäne je Quelle seit dem Start", []string{"quelle"}, nil)
 	metrikLetzte      = prometheus.NewDesc("fahrtenschreiber_verarbeitet_letzte_zeit_sekunden", "Unix-Zeit des zuletzt verarbeiteten Datensatzes", []string{"quelle"}, nil)
 	metrikFehler      = prometheus.NewDesc("fahrtenschreiber_verarbeitet_fehler", "1, solange die Verarbeitung einer Quelle gestört ist", []string{"quelle"}, nil)
+	metrikErwartet    = prometheus.NewDesc("fahrtenschreiber_quelle_erwartet_ab_sekunden", "Unix-Zeit, nach der der letzte erfolgreiche Abruf einer Quelle liegen muss; sonst ist sie länger still als ihr Abstand oder Zeitplan erlaubt (nur mit stille_melden)", []string{"quelle"}, nil)
 	metrikProbleme    = prometheus.NewDesc("fahrtenschreiber_verarbeitet_probleme", "Zahl der Probleme, die /health meldet (gestörte Quellen, Quellen ohne Fortschritt, Starts ohne Fortschritt)", nil, nil)
 )
 
@@ -30,6 +32,7 @@ func (s sammlerMetriken) Describe(ch chan<- *prometheus.Desc) {
 	ch <- metrikLetzte
 	ch <- metrikFehler
 	ch <- metrikProbleme
+	ch <- metrikErwartet
 }
 
 func (s sammlerMetriken) Collect(ch chan<- prometheus.Metric) {
@@ -42,6 +45,9 @@ func (s sammlerMetriken) Collect(ch chan<- prometheus.Metric) {
 			fehler = 1
 		}
 		ch <- prometheus.MustNewConstMetric(metrikFehler, prometheus.GaugeValue, fehler, q)
+		if qe, ok := s.v.e.Quellen[q]; ok && qe.StilleMelden {
+			ch <- prometheus.MustNewConstMetric(metrikErwartet, prometheus.GaugeValue, float64(planer.ErwartetAb(qe, time.Now()).Unix()), q)
+		}
 	}
 	ch <- prometheus.MustNewConstMetric(metrikProbleme, prometheus.GaugeValue, float64(len(s.v.probleme(time.Now()))))
 }

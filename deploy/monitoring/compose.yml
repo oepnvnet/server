@@ -21,7 +21,8 @@ x-protokoll: &protokoll
 services:
   prometheus:
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
-    restart: unless-stopped
+    # always: Ohne ihn fällt keine Störung auf, also läuft er nach einem Neustart der VM auch dann, wenn ihn jemand angehalten hatte
+    restart: always
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus

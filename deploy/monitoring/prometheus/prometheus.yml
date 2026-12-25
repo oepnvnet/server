@@ -4,7 +4,7 @@ global:
   scrape_timeout: 10s
   evaluation_interval: 15s
 
-# Warnungen bei Neustarts, Speichertod und Problemen des Verarbeiters
+# Was als Störung gilt; der Dienst waechter (deploy/zweit) meldet sie per Mail
 rule_files:
   - regeln.yml
 
@@ -32,14 +32,14 @@ scrape_configs:
       - targets: ["oepnv-zweit-auskunft-1:8082"]
         labels: { stack: zweit }
   # ClickHouse des zweiten Stapels über seinen eingebauten Endpunkt (der laufende hat keinen: ihn einzuschalten hieße,
-  # den laufenden Server umzustellen). Nur die Werte, die das Dashboard zeigt; der Endpunkt liefert rund 2 400 Reihen.
+  # den laufenden Server umzustellen). Nur die Werte, die Dashboard und Regeln brauchen; der Endpunkt liefert rund 2 400 Reihen.
   - job_name: clickhouse
     static_configs:
       - targets: ["oepnv-zweit-clickhouse-1:9363"]
         labels: { stack: zweit }
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: "ClickHouseProfileEvents_(SelectQuery|InsertQuery|FailedQuery|SelectedRows|InsertedRows|MergedRows)|ClickHouseMetrics_(Query|Merge|MemoryTracking)|ClickHouseAsyncMetrics_(MaxPartCountForPartition|TotalBytesOfMergeTreeTables|TotalRowsOfMergeTreeTables)"
+        regex: "ClickHouseProfileEvents_(SelectQuery|InsertQuery|FailedQuery|FailedInsertQuery|FailedAsyncInsertQuery|RejectedInserts|SelectedRows|InsertedRows|MergedRows)|ClickHouseMetrics_(Query|Merge|MemoryTracking)|ClickHouseAsyncMetrics_(MaxPartCountForPartition|TotalBytesOfMergeTreeTables|TotalRowsOfMergeTreeTables)"
         action: keep
 
   # Eingang (Caddy): Kennzahlen auf Port 2020 der festen Adresse

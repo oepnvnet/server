@@ -41,7 +41,24 @@ type Einstellungen struct {
 	Gleise           Gleise            `toml:"gleise"`
 	Strassen         Gleise            `toml:"strassen"` // wie gleise, für Busse auf dem Straßennetz (Dienst strassen)
 	Umwelt           Umwelt            `toml:"umwelt"`
+	Waechter         Waechter          `toml:"waechter"`
 	Quellen          map[string]Quelle `toml:"quellen"`
+}
+
+// Waechter steuert den Dienst waechter: Er liest die Störungen, die Prometheus feststellt (Regeln mit dem Label mail="ja"),
+// und meldet über benachrichtigung.ziele jeden Beginn und jedes Ende einmal.
+type Waechter struct {
+	Name       string `toml:"name"`       // steht vor jedem Betreff
+	Prometheus string `toml:"prometheus"` // Adresse, etwa http://prometheus:9090
+	Takt       Dauer  `toml:"takt"`       // so oft wird nachgesehen
+	Ordner     string `toml:"ordner"`     // Stand der offenen Störungen und die Datei pause
+	// UmbauSperre: Datei, die ein Ausrollen mit flock hält; so lange gibt es keine Meldungen, höchstens UmbauHoechstens
+	UmbauSperre     string `toml:"umbau_sperre"`
+	UmbauHoechstens Dauer  `toml:"umbau_hoechstens"`
+	Nachlauf        Dauer  `toml:"nachlauf"`        // so lange nach Ausrollen, Wartung oder Start der VM noch keine Meldungen
+	EntwarnungNach  Dauer  `toml:"entwarnung_nach"` // so lange muss eine Störung weg sein, bevor sie als behoben gilt
+	// PrometheusFehltNach: so lange darf Prometheus schweigen, bevor das selbst eine Meldung wird
+	PrometheusFehltNach Dauer `toml:"prometheus_fehlt_nach"`
 }
 
 // Umwelt steuert die Arbeiten an den Umweltdaten im Verarbeiter, die nicht aus dem Rohspeicher kommen: berechneter
@@ -779,11 +796,14 @@ type Benachrichtigung struct {
 }
 
 type Quelle struct {
-	Aktiv       bool     `toml:"aktiv"`
-	Art         string   `toml:"art"`
-	URLs        []string `toml:"urls"`
-	Zerlegung   string   `toml:"zerlegung"`
-	Kompression string   `toml:"kompression"`
+	Aktiv bool `toml:"aktiv"`
+	// StilleMelden: Bleibt die Quelle länger still als sonst, meldet das der Dienst waechter. false für eine Quelle, die
+	// absichtlich endet
+	StilleMelden bool     `toml:"stille_melden"`
+	Art          string   `toml:"art"`
+	URLs         []string `toml:"urls"`
+	Zerlegung    string   `toml:"zerlegung"`
+	Kompression  string   `toml:"kompression"`
 	// InhaltAbgleich: ZIP-Antworten nachts inhaltsgleich mit Zeilenabgleich zur nächsten Fassung ablegen (rohspeicher.inhalt_*)
 	InhaltAbgleich bool `toml:"inhalt_abgleich"`
 	// AntwortAbgleich: Antworten nachts als Unterschied zur vorigen Antwort des Stroms ablegen (rohspeicher.antwort_*)

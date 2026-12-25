@@ -19,11 +19,16 @@ ZWEIT_REPO="$ZWEIT_WURZEL/repo"
 ZWEIT_ABBILD="$ZWEIT_WURZEL/abbild.env"
 # da, solange der Sammler dieses Stapels alle Quellen abruft (sammler-uebernehmen.sh): Quellen, Ordner und Grenzen
 ZWEIT_UEBERNAHME="$ZWEIT_WURZEL/uebernahme.env"
+# Empfänger und Zugang für Meldungen per Mail; gibt es die Datei, gehört der Dienst waechter dazu (meldungen.sh)
+ZWEIT_MELDER="$ZWEIT_WURZEL/melder.env"; export ZWEIT_MELDER
+# Wer sie hält, startet gerade Dienste neu (umbau_beginnt); so lange meldet waechter nichts
+: "${ZWEIT_UMBAU:=/run/lock/oepnv-zweit-umbau.lock}"
 # ZWEIT_START: nur diese Dienste starten und prüfen (Vorgabe alle), etwa beim ersten Aufbau "clickhouse"
 : "${ZWEIT_START:=clickhouse sammler verarbeiter auskunft}"
-# Gibt es die Datei strecken.an im Ordner des Stapels, gehören gleise und strassen dazu (docs/betrieb.md, „Streckendateien“)
-if [ -e "$ZWEIT_WURZEL/strecken.an" ] && [ "$ZWEIT_START" = "clickhouse sammler verarbeiter auskunft" ]; then
-  ZWEIT_START="$ZWEIT_START gleise strassen"
+if [ "$ZWEIT_START" = "clickhouse sammler verarbeiter auskunft" ]; then
+  # Gibt es die Datei strecken.an im Ordner des Stapels, gehören gleise und strassen dazu (docs/betrieb.md, „Streckendateien“)
+  if [ -e "$ZWEIT_WURZEL/strecken.an" ]; then ZWEIT_START="$ZWEIT_START gleise strassen"; fi
+  if [ -s "$ZWEIT_MELDER" ]; then ZWEIT_START="$ZWEIT_START waechter"; fi
 fi
 ZWEIT_DIENSTE=$(printf '%s
 ' $ZWEIT_START | { grep -vx clickhouse || true; } | tr '
@@ -46,6 +51,10 @@ dc() {
     --env-file "$ZWEIT_ENV" "${abbild[@]}" "$@"
 }
 
+# umbau_beginnt: bis das Skript endet, auch hart, gelten Neustarts als gewollt. Nicht die Sperre ZWEIT_SPERRE: Die hält auch
+# ein Neuaufbau über Stunden, und in der Zeit sollen Meldungen kommen
+umbau_beginnt() { exec 8>"$ZWEIT_UMBAU"; flock -w 5 8 || echo "Hinweis: $ZWEIT_UMBAU ist belegt." >&2; }
+
 g() { git -c safe.directory="$ZWEIT_REPO" -C "$ZWEIT_REPO" "$@"; }
 abbild_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || fehler "Das Abbild $1 fehlt."; }
 container_von() { docker ps -aq --filter "name=^oepnv-zweit-$1-1\$"; } # auch Dienste, die der Checkout nicht mehr kennt
@@ -64,7 +73,7 @@ status_von() { curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$1" 2>/dev/
 # wirksam DIENST ABBILD: die Einstellungen aus fahrtenschreiber.toml, wie dieses Abbild sie liest, ohne die Abschnitte, die
 # der Dienst nicht benutzt
 wirksam() {
-  local weg='auskunft|gleise|strassen|statistik'
+  local weg='api|auskunft|gleise|strassen|statistik|waechter'
   [ "$1" != sammler ] || weg="$weg|editor"
   docker run --rm --network none -v "$ZWEIT_REPO/deploy/zweit/fahrtenschreiber.toml:/k.toml:ro" "$2" einstellungen -konfig /k.toml 2>&1 \
     | awk -v weg="^\\\\[(\\\\[)?($weg)[].]" '/^\[/ {aus = ($0 ~ weg)} !aus'
@@ -104,6 +113,13 @@ NEUE_DIENSTE="" UMSTELLUNG_OFFEN="" HELFER_NEU="" CLICKHOUSE_NEU=""
 umstellung_planen() {
   local sha=$1 id=$2 d grund behalten=""
   NEUE_DIENSTE=""
+  case " $ZWEIT_START " in *" waechter "*)
+    if ! dc --profile meldungen config --services 2>/dev/null | grep -x waechter >/dev/null; then
+      echo "waechter: Diesen Dienst kennt der Stand noch nicht. Bis zum nächsten Ausrollen kommen KEINE Meldungen per Mail."
+      ZWEIT_START=${ZWEIT_START/ waechter/}
+      ZWEIT_DIENSTE=${ZWEIT_DIENSTE/ waechter/}
+    fi ;;
+  esac
   for d in $ZWEIT_DIENSTE; do
     case "$d" in gleise | strassen) NEUE_DIENSTE="$NEUE_DIENSTE $d"; continue ;; esac
     if grund=$(betroffen "$d" "$sha" "$id"); then
@@ -285,7 +301,7 @@ ordner_anlegen() {
   install -d -m 750 -o 101 -g 101 "$ZWEIT_DATEN/clickhouse"
   install -d -m 755 -o 65532 -g 65532 "$ZWEIT_DATEN/daten" "$ZWEIT_DATEN/daten/roh" "$ZWEIT_DATEN/daten/zustand" \
     "$ZWEIT_DATEN/daten/arbeit" "$ZWEIT_DATEN/tage" "$ZWEIT_DATEN/gleise" "$ZWEIT_DATEN/gleise/strassen" \
-    "$ZWEIT_DATEN/verarbeiter"
+    "$ZWEIT_DATEN/verarbeiter" "$ZWEIT_DATEN/waechter"
   install -d -m 755 "$ZWEIT_DATEN/oberflaeche"
 }
 
@@ -313,8 +329,21 @@ gesund_warten() {
     done
     [ "$f" = 0 ] && echo "Gesund: $name"
   done
+  case " $ZWEIT_DIENSTE " in *" waechter "*)
+    until waechter_ruft stand >/dev/null 2>&1 && waechter_ruft pruefe >/dev/null 2>&1; do
+      if [ "$(date +%s)" -ge "$ende" ] || ! laeuft waechter; then
+        echo "FEHLER: waechter arbeitet nicht, Störungen meldet niemand. Log: docker logs --tail 50 oepnv-zweit-waechter-1" >&2
+        return 1
+      fi
+      sleep 2
+    done
+    echo "Gesund: waechter" ;;
+  esac
   return $f
 }
+
+# waechter_ruft stand|pruefe: den laufenden Wächter nach seinem Stand fragen
+waechter_ruft() { docker exec oepnv-zweit-waechter-1 /fahrtenschreiber waechter "-$1" -konfig /konfig/fahrtenschreiber.toml; }
 
 # bilder_pruefen ID: jeder Dienst aus NEUE_DIENSTE läuft mit diesem Abbild
 bilder_pruefen() {

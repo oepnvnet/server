@@ -723,6 +723,17 @@ func (e Einstellungen) Pruefe() error {
 		p.eins("auskunft.baustellen_dienste", d, "roadworks", "closure", "warning", "electric_charging_station", "parking_lorry", "webcam")
 	}
 
+	w := e.Waechter
+	p.url("waechter.prometheus", w.Prometheus)
+	p.dauer("waechter.takt", w.Takt, time.Second, time.Hour)
+	p.dauer("waechter.umbau_hoechstens", w.UmbauHoechstens, time.Minute, 24*time.Hour)
+	p.dauer("waechter.nachlauf", w.Nachlauf, 0, 24*time.Hour)
+	p.dauer("waechter.entwarnung_nach", w.EntwarnungNach, 0, 24*time.Hour)
+	p.dauer("waechter.prometheus_fehlt_nach", w.PrometheusFehltNach, 0, 24*time.Hour)
+	if w.Ordner == "" {
+		p.melde("waechter.ordner ist leer. Verzeichnis für den Stand der Störungen angeben, etwa /waechter.")
+	}
+
 	b := e.Benachrichtigung
 	p.dauer("benachrichtigung.wiederholsperre", b.Wiederholsperre, time.Minute, 7*24*time.Hour)
 	p.dauer("benachrichtigung.stillstand_nach", b.StillstandNach, time.Minute, 7*24*time.Hour)

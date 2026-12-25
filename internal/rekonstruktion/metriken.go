@@ -38,6 +38,14 @@ var (
 		Help: "Dauer des Ladens der Echtzeit eines Tages je Weg (datei, clickhouse)", Buckets: tagGrenzen}, []string{"art"})
 	metrikReiseAbgewiesen = prometheus.NewCounter(prometheus.CounterOpts{Name: "fahrtenschreiber_reise_zeiten_abgewiesen_gesamt",
 		Help: "Anfragen an /reise/zeiten, abgewiesen, weil schon auskunft.reise_zeiten_auftraege Rechnungen liefen"})
+	metrikQuelleNeues = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "fahrtenschreiber_quelle_neues_sekunden",
+		Help: "Unix-Zeit der jüngsten inhaltlichen Änderung je Quelle aus benachrichtigung.stillstand_quellen (höchstens benachrichtigung.stillstand_rueckschau alt)"}, []string{"quelle"})
+	metrikQuelleStillNach = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "fahrtenschreiber_quelle_still_nach_sekunden",
+		Help: "So lange darf eine Quelle ohne inhaltliche Änderung bleiben (benachrichtigung.stillstand_nach)"}, []string{"quelle"})
+	metrikReiseNachtBeginn = prometheus.NewGauge(prometheus.GaugeOpts{Name: "fahrtenschreiber_reise_nachtlauf_beginn_sekunden",
+		Help: "Unix-Zeit, zu der der letzte nächtliche Lauf der Reisezeiten begann; 0 seit dem Start keiner"})
+	metrikReiseNachtEnde = prometheus.NewGauge(prometheus.GaugeOpts{Name: "fahrtenschreiber_reise_nachtlauf_ende_sekunden",
+		Help: "Unix-Zeit, zu der der letzte nächtliche Lauf der Reisezeiten fertig wurde; 0 seit dem Start keiner"})
 	metrikDatenstand = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "fahrtenschreiber_daten_stand_sekunden",
 		Help: "Unix-Zeit des jüngsten verarbeiteten Datensatzes je Quelle, wie ClickHouse ihn kennt"}, []string{"quelle"})
 
@@ -62,7 +70,8 @@ func (a *Auskunft) MitMetriken(c ...prometheus.Collector) { a.sammler = append(a
 
 // registriereMetriken meldet die Metriken der Auskunft bei reg an, die Messgrößen des Zustands mit Lesern auf a.
 func (a *Auskunft) registriereMetriken(reg prometheus.Registerer) {
-	reg.MustRegister(metrikAnfrageDauer, metrikAntwortGroesse, metrikLaufend, metrikTagLaden, metrikReiseAbgewiesen, metrikDatenstand, fahrzeugStandSekunden, fahrzeugeImStand)
+	reg.MustRegister(metrikAnfrageDauer, metrikAntwortGroesse, metrikLaufend, metrikTagLaden, metrikReiseAbgewiesen, metrikDatenstand, fahrzeugStandSekunden, fahrzeugeImStand,
+		metrikQuelleNeues, metrikQuelleStillNach, metrikReiseNachtBeginn, metrikReiseNachtEnde)
 	zwischenspeicher.Registriere(reg)
 	reg.MustRegister(a.sammler...)
 	reg.MustRegister(

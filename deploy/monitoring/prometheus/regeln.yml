@@ -1,43 +1,292 @@
-# Warnungen in Prometheus (Seite Alerts unter prometheus.oepnv.net). Es gibt keinen Alertmanager: Mail und Push gibt es
-# bewusst nicht (docs/entscheidungen.md); die Statusseite wertet Neustarts selbst aus (internal/statusseite).
+# Was als Störung gilt. Prometheus zeigt sie auf der Seite Alerts (prometheus.oepnv.net); jede mit dem Label mail: "ja" meldet
+# der Dienst waechter (deploy/zweit) per Mail: Beginn und Ende je einmal, nichts beim Ausrollen und in der Wartung. Einen
+# Alertmanager gibt es nicht (docs/betrieb.md, „Meldungen per Mail“).
+#
+# Jede Regel mit mail braucht betreff, was und tun: Die Mail besteht nur daraus. schwere: kritisch oder warnung.
+# art: ereignis, wenn etwas geschah statt anzudauern; solche gelten während eines Ausrollens als gewollt.
+# Tests: regeln_test.yml, ausgeführt von TestRegeln (internal/waechter).
 groups:
+  # Zeiten, die einen Neustart des Dienstes überdauern: Dessen Kennzahl beginnt danach bei 0 oder fehlt bis zum ersten Mal.
+  # Jede Reihe trägt deshalb ihren letzten Wert selbst weiter.
+  - name: gedaechtnis
+    interval: 1m
+    rules:
+      - record: quelle:letzter_erfolg_sekunden:max
+        expr: >-
+          max by (quelle) (fahrtenschreiber_letzter_erfolg_sekunden > 0
+          or last_over_time(quelle:letzter_erfolg_sekunden:max[3h]))
+      - record: nachtlauf:ende_sekunden:max
+        expr: >-
+          max(fahrtenschreiber_nachtlauf_ende_sekunden{stack="zweit"} > 0
+          or last_over_time(nachtlauf:ende_sekunden:max[3h]))
+      - record: reise_nachtlauf:beginn_sekunden:max
+        expr: >-
+          max(fahrtenschreiber_reise_nachtlauf_beginn_sekunden{stack="zweit"} > 0
+          or last_over_time(reise_nachtlauf:beginn_sekunden:max[3h]))
+      - record: reise_nachtlauf:ende_sekunden:max
+        expr: >-
+          max(fahrtenschreiber_reise_nachtlauf_ende_sekunden{stack="zweit"} > 0
+          or last_over_time(reise_nachtlauf:ende_sekunden:max[3h]))
+      # So weit liegt die Verarbeitung hinter der Aufzeichnung, an den vier Quellen, die jede Minute liefern
+      - record: verarbeitung:rueckstand_sekunden:max
+        expr: >-
+          max(quelle:letzter_erfolg_sekunden:max{quelle=~"delfi_original_rt|iris|vbb_rt|vbn_rt"} - on (quelle)
+          max by (quelle) ({__name__=~"fahrtenschreiber_daten_stand_sekunden|fahrtenschreiber_verarbeitet_letzte_zeit_sekunden",stack="zweit"} > 0))
+
+  - name: quellen
+    interval: 1m
+    rules:
+      # erwartet_ab folgt aus Abstand oder Zeitplan der Quelle (planer.ErwartetAb), neue Quellen gelten von selbst mit
+      - alert: QuelleLiefertNicht
+        expr: >-
+          (time() - quelle:letzter_erfolg_sekunden:max)
+          and on (quelle) (quelle:letzter_erfolg_sekunden:max
+          < on (quelle) max by (quelle) (fahrtenschreiber_quelle_erwartet_ab_sekunden{stack="zweit"}))
+        for: 5m
+        labels: { mail: "ja", schwere: warnung }
+        annotations:
+          betreff: "Quelle {{ $labels.quelle }} liefert nichts"
+          was: >-
+            Der letzte gelungene Abruf von {{ $labels.quelle }} ist {{ humanizeDuration $value }} her, länger als bei dieser
+            Quelle üblich. Seitdem fehlen ihre Daten in der Aufzeichnung.
+          tun: >-
+            Den Grund nennt das Protokoll des Sammlers: sudo docker logs --since 2h oepnv-zweit-sammler-1 2>&1 | grep {{ $labels.quelle }}
+            (vor der Übernahme der Aufzeichnung deploy-sammler-1). Antwortet der Anbieter mit einem Fehler, abwarten: Der
+            Sammler versucht es weiter. Fehlen viele Quellen zugleich, steht der Sammler oder das Netz der VM: sudo docker ps -a
+            --filter name=sammler. Endet die Quelle für immer: quellen.{{ $labels.quelle }}.stille_melden = false in
+            deploy/zweit/fahrtenschreiber.toml.
+      - alert: QuelleOhneNeues
+        expr: >-
+          (time() - max by (quelle) (fahrtenschreiber_quelle_neues_sekunden{stack="zweit"})
+          > on (quelle) max by (quelle) (fahrtenschreiber_quelle_still_nach_sekunden{stack="zweit"}))
+          unless on (quelle) ALERTS{alertname="QuelleLiefertNicht",alertstate="firing"}
+          unless on () (verarbeitung:rueckstand_sekunden:max > 600)
+        for: 10m
+        labels: { mail: "ja", schwere: warnung }
+        annotations:
+          betreff: "Quelle {{ $labels.quelle }} antwortet, bringt aber nichts Neues"
+          was: >-
+            {{ $labels.quelle }} antwortet auf jeden Abruf, die Daten darin sind aber seit {{ humanizeDuration $value }}
+            unverändert. Verspätungen dieser Quelle stehen auf oepnv.net so lange still oder fehlen.
+          tun: >-
+            Meist hängt der Anbieter, dann hilft nur Warten. Dauert es länger als einen halben Tag, beim Anbieter nachfragen.
+            Verarbeitet der Stapel neue Antworten nicht mehr, steht es in sudo docker logs --since 1h oepnv-zweit-verarbeiter-1.
+
   - name: dienste
     rules:
-      # Ein Dienst, der kurz nach jedem Start abstürzt, ist für Prometheus meist erreichbar (19.12.2026: Verarbeiter des
-      # zweiten Stapels 857 Starts in 4,5 Stunden, vom Kernel wegen Speicher beendet). Ein neu erstellter Container beginnt
-      # eine neue Reihe; Ausrollen zählt deshalb nicht.
-      - alert: DienstStartetImmerWieder
-        expr: >-
-          max by (container_label_com_docker_compose_project, container_label_com_docker_compose_service)
-          (changes(container_start_time_seconds{container_label_com_docker_compose_project=~"deploy|oepnv-.*"}[30m])) >= 3
-        labels:
-          schwere: kritisch
+      - alert: VerarbeitungHaengt
+        expr: verarbeitung:rueckstand_sekunden:max > 1200
+        for: 5m
+        labels: { mail: "ja", schwere: kritisch }
         annotations:
-          zusammenfassung: >-
-            {{ $labels.container_label_com_docker_compose_service }} ({{ $labels.container_label_com_docker_compose_project }})
-            startete {{ $value }}-mal in 30 Minuten
-      - alert: DienstVomKernelBeendet
-        expr: increase(container_oom_events_total{container_label_com_docker_compose_project=~"deploy|oepnv-.*"}[30m]) > 0
-        labels:
-          schwere: kritisch
-        annotations:
-          zusammenfassung: >-
-            {{ $labels.container_label_com_docker_compose_service }} ({{ $labels.container_label_com_docker_compose_project }})
-            hat sein Speicherlimit erreicht und wurde beendet
+          betreff: "Verarbeitung kommt nicht nach"
+          was: >-
+            Die Verarbeitung liegt {{ humanizeDuration $value }} hinter der Aufzeichnung, üblich ist eine Minute. oepnv.net zeigt
+            entsprechend alte Verspätungen. Verloren geht nichts: Die Rohdaten sind da und werden nachgeholt.
+          tun: >-
+            curl -s 127.0.0.1:18191/health nennt auf dem Server die Quelle, die hängt; dazu sudo docker logs --tail 50
+            oepnv-zweit-verarbeiter-1. Nach einem Stillstand holt er von selbst auf, je Stunde Rückstand in wenigen
+            Minuten. Wird der Rückstand nicht kleiner: sudo docker restart oepnv-zweit-verarbeiter-1.
       # /health des Verarbeiters meldet ein Problem: gestörte Quelle, Quelle ohne Fortschritt trotz Rückstand oder Starts
       # ohne Fortschritt (internal/verarbeitung/gesundheit.go)
       - alert: VerarbeiterMeldetProblem
-        expr: max by (stack) (fahrtenschreiber_verarbeitet_probleme) > 0
-        for: 10m
-        labels:
-          schwere: warnung
+        expr: max(fahrtenschreiber_verarbeitet_probleme{stack="zweit"}) > 0
+        for: 15m
+        labels: { mail: "ja", schwere: warnung }
         annotations:
-          zusammenfassung: "Verarbeiter ({{ $labels.stack }}) meldet seit 10 Minuten {{ $value }} Problem(e) unter /health"
-      # Ein offener Tag lädt keine Echtzeit mehr nach: Tafel und Karte zeigen einen alten Stand (/health der Auskunft, veraltet)
+          betreff: "Verarbeiter meldet ein Problem"
+          was: "Der Verarbeiter meldet seit 15 Minuten selbst Probleme ({{ $value }}): eine gestörte Quelle oder eine ohne Fortschritt."
+          tun: >-
+            curl -s 127.0.0.1:18191/health nennt auf dem Server unter „probleme“ Quelle und Grund, sudo docker logs --tail 50
+            oepnv-zweit-verarbeiter-1 die Einzelheiten.
+      - alert: DienstAntwortetNicht
+        expr: max by (job) (up{stack="zweit"}) == 0
+        for: 5m
+        labels: { mail: "ja", schwere: kritisch }
+        annotations:
+          betreff: "Dienst {{ $labels.job }} antwortet nicht"
+          was: >-
+            oepnv-zweit-{{ $labels.job }}-1 antwortet seit fünf Minuten nicht.
+            {{ if eq $labels.job "auskunft" }}oepnv.net ist damit nicht erreichbar.{{ else if eq $labels.job "clickhouse" }}Auswertungen
+            auf oepnv.net gehen nicht, und die Verarbeitung steht.{{ else if eq $labels.job "sammler" }}Seine Quellen werden nicht
+            aufgezeichnet; diese Lücke lässt sich nicht nachholen.{{ else }}Neue Verspätungen erscheinen nicht auf
+            oepnv.net.{{ end }}
+          tun: >-
+            Auf dem Server: sudo docker ps -a --filter name=oepnv-zweit-{{ $labels.job }} zeigt, ob er läuft, sudo docker logs
+            --tail 50 oepnv-zweit-{{ $labels.job }}-1 warum nicht. Starten: sudo docker start oepnv-zweit-{{ $labels.job }}-1. Nach
+            einem Ausrollen zurück zum vorigen Stand: sudo bash /opt/oepnv-zweit/repo/deploy/zweit/zurueck.sh.
+      - alert: AuskunftNichtBereit
+        expr: max(fahrtenschreiber_tage_im_speicher{stack="zweit"}) < 1
+        for: 15m
+        labels: { mail: "ja", schwere: kritisch }
+        annotations:
+          betreff: "Auskunft wird nicht fertig mit Laden"
+          was: "Die Auskunft läuft, hat aber seit 15 Minuten keinen Tag im Speicher. Üblich ist eine Minute. Karte und Tafel bleiben leer."
+          tun: >-
+            sudo docker logs --tail 50 oepnv-zweit-auskunft-1 sagt, woran es hängt, meist an ClickHouse oder am Fahrplan.
+            curl -s 127.0.0.1:18192/bereit nennt, was fehlt.
+      # Ein offener Tag lädt keine Echtzeit mehr nach: Tafel und Karte zeigen einen alten Stand (/bereit der Auskunft, veraltet)
       - alert: EchtzeitSteht
-        expr: max by (stack) (fahrtenschreiber_echtzeit_rueckstand_sekunden) > 600
+        expr: max(fahrtenschreiber_echtzeit_rueckstand_sekunden{stack="zweit"}) > 600
         for: 2m
-        labels:
-          schwere: kritisch
+        labels: { mail: "ja", schwere: kritisch }
         annotations:
-          zusammenfassung: "Auskunft ({{ $labels.stack }}) lädt seit {{ $value | humanizeDuration }} keine Echtzeit mehr nach"
+          betreff: "Echtzeit auf oepnv.net steht still"
+          was: >-
+            Die Auskunft lädt seit {{ humanizeDuration $value }} keine neuen Verspätungen aus der Datenbank nach, üblich ist jede
+            Minute. Tafel und Karte zeigen so lange einen alten Stand.
+          tun: >-
+            curl -s 127.0.0.1:18192/bereit nennt auf dem Server unter „veraltet“ die Tage, sudo docker logs --since 30m
+            oepnv-zweit-auskunft-1 2>&1 | grep -i echtzeit | tail den Grund. Meist antwortet ClickHouse nicht oder zu langsam. Läuft
+            sie wieder, holt die Auskunft von selbst auf.
+      # Ein neu erstellter Container beginnt eine neue Reihe, Ausrollen zählt deshalb nicht. Wer neu gestartet wurde, weil der
+      # Speicher nicht reichte oder die VM neu startete, steht in den beiden Regeln darunter
+      - alert: DienstNeuGestartet
+        expr: >-
+          (max by (dienst) (label_replace(changes(container_start_time_seconds{container_label_com_docker_compose_project=~"oepnv-(zweit|proxy|monitoring)"}[15m]),
+          "dienst", "$1", "name", "(.+)")) > 0)
+          unless on (dienst) (max by (dienst) (label_replace(increase(container_oom_events_total[30m]), "dienst", "$1", "name", "(.+)")) > 0)
+          unless on () (time() - node_boot_time_seconds < 1500)
+        for: 1m
+        labels: { mail: "ja", schwere: warnung, art: ereignis }
+        annotations:
+          betreff: "Dienst {{ $labels.dienst }} ist neu gestartet"
+          was: >-
+            {{ $labels.dienst }} ist neu gestartet, ohne dass ein Ausrollen lief: Er ist abgestürzt, oder jemand hat ihn von Hand
+            neu gestartet. Startet er immer wieder, bleibt diese Meldung offen; die Entwarnung kommt, wenn er eine halbe Stunde
+            durchläuft.
+          tun: >-
+            Kommt bald die Entwarnung, war es einmalig. Den Grund nennen die letzten Zeilen vor dem Start:
+            sudo docker logs --since 1h {{ $labels.dienst }} 2>&1 | tail -80.
+      - alert: DienstOhneSpeicher
+        expr: >-
+          max by (dienst) (label_replace(increase(container_oom_events_total{container_label_com_docker_compose_project=~"oepnv-(zweit|proxy|monitoring)"}[30m]),
+          "dienst", "$1", "name", "(.+)")) > 0
+        labels: { mail: "ja", schwere: kritisch }
+        annotations:
+          betreff: "Dienst {{ $labels.dienst }} wurde wegen Speichermangels beendet"
+          was: >-
+            {{ $labels.dienst }} brauchte mehr Arbeitsspeicher, als er darf oder die VM hat; der Kernel hat ihn beendet, Docker
+            startet ihn neu. Bis er geladen hat, fehlt, was er liefert.
+          tun: >-
+            free -m auf dem Server: Ist kaum etwas verfügbar, fehlt der VM Speicher; dann anhalten, was nicht zum Betrieb
+            gehört (sudo docker stats --no-stream). Sonst war seine eigene Grenze zu klein: ZWEIT_<DIENST>_SPEICHER in
+            /opt/oepnv-zweit/.env anheben und _GOMEMLIMIT auf rund 80 % davon, dann ausrollen.
+      - alert: VMNeuGestartet
+        expr: time() - node_boot_time_seconds < 1800
+        labels: { mail: "ja", schwere: warnung, art: ereignis }
+        annotations:
+          betreff: "Die VM ist neu gestartet"
+          was: "Die VM von oepnv.net ist vor {{ humanizeDuration $value }} neu gestartet, ohne dass eine Wartung angekündigt war."
+          tun: >-
+            sudo docker ps -a zeigt, ob alle Dienste wieder laufen, last -x reboot shutdown und journalctl -b -1 -e, wie es dazu
+            kam. Vor einem geplanten Neustart: sudo bash /opt/oepnv-zweit/repo/deploy/zweit/meldungen.sh pause 1h.
+
+  - name: speicher
+    rules:
+      # Einzelne Fehlschläge wiederholt der Verarbeiter; hier zählt nur, was zehn Minuten lang immer wieder scheitert
+      - alert: ClickHouseNimmtNichtAn
+        expr: >-
+          (sum(increase(ClickHouseProfileEvents_RejectedInserts{stack="zweit"}[5m])) or vector(0))
+          + (sum(increase(ClickHouseProfileEvents_FailedInsertQuery{stack="zweit"}[5m])) or vector(0))
+          + (sum(increase(ClickHouseProfileEvents_FailedAsyncInsertQuery{stack="zweit"}[5m])) or vector(0)) > 0
+        for: 10m
+        labels: { mail: "ja", schwere: kritisch }
+        annotations:
+          betreff: "ClickHouse nimmt keine Daten an"
+          was: >-
+            Seit über zehn Minuten weist ClickHouse Schreibversuche zurück. Neue Verspätungen kommen nicht in die Datenbank. Die
+            Rohdaten sind da und werden nachgeholt.
+          tun: >-
+            sudo docker logs --since 30m oepnv-zweit-verarbeiter-1 2>&1 | grep -i fehler | tail nennt den Grund. „memory limit“: zu
+            viel zugleich, etwa beim Neuaufbau; eine Weile warten oder den Neuaufbau anhalten. „too many parts“: Zusammenführen
+            kommt nicht nach, ebenso. „no space“: Platte voll, df -h.
+      - alert: PlatteVoll
+        expr: >-
+          100 * (1 - node_filesystem_avail_bytes{mountpoint=~"/|/daten"} / node_filesystem_size_bytes{mountpoint=~"/|/daten"}) > 80
+        for: 15m
+        labels: { mail: "ja", schwere: warnung }
+        annotations:
+          betreff: "Platte {{ $labels.mountpoint }} ist zu {{ printf \"%.0f\" $value }} % voll"
+          was: >-
+            {{ if eq $labels.mountpoint "/" }}Auf der Systemplatte liegen Docker und die Protokolle. Ist sie voll, starten Dienste
+            nicht mehr.{{ else }}Auf /daten liegen Aufzeichnung und Datenbanken. Ist sie voll, steht die Aufzeichnung, und was in
+            der Zeit fehlt, ist verloren.{{ end }}
+          tun: >-
+            {{ if eq $labels.mountpoint "/" }}sudo docker system df zeigt, was Docker belegt, sudo
+            journalctl --disk-usage die Protokolle. Alte Abbilder oepnv-zweit räumt ausrollen.sh selbst weg.{{ else }}sudo du -xsh /daten/*/* | sort -h | tail zeigt die größten Ordner. Rohdaten
+            nie löschen; eine alte Datenbank (fahrtenschreiber_alt) oder die Platte vergrößern.{{ end }}
+
+  - name: seite
+    rules:
+      - alert: SeiteAntwortetNicht
+        expr: max(avg_over_time(probe_success{job="seite"}[5m])) < 0.5
+        for: 1m
+        labels: { mail: "ja", schwere: kritisch }
+        annotations:
+          betreff: "oepnv.net antwortet nicht"
+          was: "https://oepnv.net/ hat in den letzten fünf Minuten die meisten Abrufe nicht beantwortet. Besucher sehen einen Fehler."
+          tun: >-
+            Auf dem Server: curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:18193/ prüft die Auskunft selbst. Antwortet sie mit
+            200, liegt es am Weg davor: sudo docker logs --tail 20 oepnv-proxy-proxy-1, sudo systemctl status oepnv-proxy-eingang,
+            sudo netbird status. Sonst: sudo docker logs --tail 50 oepnv-zweit-auskunft-1.
+      # Ohne diese Messungen blieben die Regeln darüber stumm
+      - alert: MessungFehlt
+        expr: >-
+          max by (job) (up{job=~"container|vm|seite"} == 0 or absent(up{job="container"}) or absent(up{job="vm"})
+          or absent(up{job="seite"}))
+          or (label_replace(absent(fahrtenschreiber_quelle_erwartet_ab_sekunden{stack="zweit"}), "job", "quellen", "", "")
+          unless on () (up{job="verarbeiter",stack="zweit"} == 0))
+        for: 20m
+        labels: { mail: "ja", schwere: warnung }
+        annotations:
+          betreff: "Überwachung: Messung {{ $labels.job }} fehlt"
+          was: >-
+            Seit 20 Minuten fehlen Messwerte. Unbemerkt blieben jetzt {{ if eq $labels.job "container" }}Neustarts und
+            Speichermangel{{ else if eq $labels.job "vm" }}eine volle Platte und ein Neustart der VM{{ else if eq $labels.job "seite" }}ein
+            Ausfall von oepnv.net{{ else }}stille Quellen{{ end }}.
+          tun: >-
+            {{ if eq $labels.job "quellen" }}Der Verarbeiter liefert sie: sudo docker logs --tail 50 oepnv-zweit-verarbeiter-1.{{ else
+            }}Auf dem Server: cd /opt/oepnv-monitoring && sudo docker compose ps -a && sudo docker compose up -d.{{ end }}
+
+  - name: naechte
+    interval: 1m
+    rules:
+      - alert: NachtlaufSammlerFehlt
+        expr: >-
+          (time() - nachtlauf:ende_sekunden:max > 27 * 3600)
+          or (max(min_over_time(fahrtenschreiber_nachtlauf_laeuft{stack="zweit"}[4h])) > 0)
+        for: 10m
+        labels: { mail: "ja", schwere: warnung }
+        annotations:
+          betreff: "Nächtlicher Lauf des Sammlers wurde nicht fertig"
+          was: >-
+            Der Sammler packt jede Nacht ab 02:30 UTC die Aufzeichnung des Vortags. Das ist diese Nacht nicht fertig geworden. Verloren
+            geht nichts, die Dateien belegen aber mehr Platz.
+          tun: >-
+            sudo docker logs --since 26h oepnv-zweit-sammler-1 2>&1 | grep -i -E 'nacht|verdicht' | tail nennt den Grund. In der
+            nächsten Nacht holt er es nach.
+      - alert: NachtlaufSammlerAbgebrochen
+        expr: max(fahrtenschreiber_nachtlauf_abgebrochen{stack="zweit"}) > 0
+        labels: { mail: "ja", schwere: warnung }
+        annotations:
+          betreff: "Nächtlicher Lauf des Sammlers brauchte zu lange"
+          was: "Der nächtliche Lauf endete an seiner Zeitgrenze, ein Teil der Aufzeichnung ist noch ungepackt. Der Rest folgt in der nächsten Nacht."
+          tun: >-
+            Einmal: nichts. Kommt in der nächsten Nacht keine Entwarnung, rohspeicher.nachtlauf_hoechstens in
+            deploy/zweit/fahrtenschreiber.toml anheben.
+      - alert: NachtlaufReisenFehlt
+        expr: >-
+          ((time() - reise_nachtlauf:beginn_sekunden:max > 4 * 3600)
+          and on () (reise_nachtlauf:beginn_sekunden:max > (reise_nachtlauf:ende_sekunden:max or on () 0 * reise_nachtlauf:beginn_sekunden:max)))
+          or (time() - reise_nachtlauf:beginn_sekunden:max > 27 * 3600)
+        for: 10m
+        labels: { mail: "ja", schwere: warnung }
+        annotations:
+          betreff: "Nächtliche Reisezeiten wurden nicht fertig"
+          was: >-
+            Die Auskunft rechnet jede Nacht ab 5 Uhr die gefragten Strecken für die neuen Tage nach. Das ist diese Nacht nicht fertig
+            geworden. Besucher bekommen die Antworten weiter, sie warten nur länger darauf.
+          tun: >-
+            sudo docker logs --since 26h oepnv-zweit-auskunft-1 2>&1 | grep -i -E 'reisezeit|startet' | tail zeigt, ob der Lauf Fehler
+            hatte oder die Auskunft währenddessen neu startete (dann steht dazu auch eine Meldung über Speicher oder Neustart da).

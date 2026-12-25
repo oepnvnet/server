@@ -76,6 +76,12 @@ func (w *Stillstandswaechter) Pruefe(ctx context.Context) {
 	}
 	for _, q := range w.Quellen {
 		t, ok := letzte[q]
+		neues := t
+		if !ok {
+			neues = jetzt.Add(-fenster) // älter als die Rückschau
+		}
+		metrikQuelleNeues.WithLabelValues(q).Set(float64(neues.Unix()))
+		metrikQuelleStillNach.WithLabelValues(q).Set(w.nach(q).Seconds())
 		vorher, warStill := w.still[q]
 		nach := w.nach(q)
 		switch {
