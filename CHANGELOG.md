@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.16 (25.12.2026)
+
 - Gleiswechsel zeigen einen berichtigten Tag sofort, statt eine gemerkte Antwort bis zu 24 Stunden weiter zu geben.
 
 ## 0.18.15 (25.12.2026)
