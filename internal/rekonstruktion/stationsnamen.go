@@ -3,6 +3,7 @@ package rekonstruktion
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -204,7 +205,9 @@ func baueStationsnamen(p *Fahrplan, gemeinde func(lat, lon float64) string, bahn
 			gleich[p.Halte[s].Name] = append(gleich[p.Halte[s].Name], int32(s))
 		}
 	}
-	for name, stationen := range gleich {
+	vergeben := map[string]bool{} // Namen mit Stadt, die schon jemand trägt
+	for _, name := range slices.Sorted(maps.Keys(gleich)) {
+		stationen := gleich[name]
 		if len(stationen) < 2 {
 			continue
 		}
@@ -238,21 +241,22 @@ func baueStationsnamen(p *Fahrplan, gemeinde func(lat, lon float64) string, bahn
 		if len(orte) < 2 {
 			continue
 		}
-		for g, st := range orte {
-			n := name
+		for _, g := range slices.Sorted(maps.Keys(orte)) { // sortiert, damit dieselben Halte bei jedem Laden gleich heißen
+			st, n := orte[g], name
 			var mit []int32
 			if traeger != 1 || g != eigene {
 				ort := strings.NewReplacer(" (", ", ", ")", "").Replace(g)
 				n = name + " (" + ort + ")"
 				// Heißt ein anderer Halt im Fahrplan schon so, gehört er dazu, wenn er in derselben Stadt liegt (dort steht jeder
 				// Name einmal); sonst bekommt dieser einen Namen, den es noch nicht gibt, statt mit ihm zusammenzufallen.
-				for i := 2; len(gleich[n]) > 0; i++ {
-					if !slices.ContainsFunc(gleich[n], func(s int32) bool { return gemeinde(p.Halte[s].Lat, p.Halte[s].Lon) != g }) {
+				for i := 2; vergeben[n] || len(gleich[n]) > 0; i++ {
+					if !vergeben[n] && !slices.ContainsFunc(gleich[n], func(s int32) bool { return gemeinde(p.Halte[s].Lat, p.Halte[s].Lon) != g }) {
 						mit = gleich[n]
 						break
 					}
 					n = fmt.Sprintf("%s (%s, %d)", name, ort, i)
 				}
+				vergeben[n] = true
 				for _, s := range st {
 					x.name[s] = n
 				}

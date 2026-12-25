@@ -406,7 +406,7 @@ gemeinde_namen = ["12053000|Frankfurt (Oder)"] # Gemeinden, die anders heißen s
 gemeinden_url = "https://sgx.geodatenzentrum.de/wfs_vg250?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=vg250:vg250_gem&OUTPUTFORMAT=application/json&SRSNAME=EPSG:4326" # Gemeinden BKG VG250 (Felder ags, gen); leer: ohne Kreis und Gemeinde
 kreise_url = "https://sgx.geodatenzentrum.de/wfs_vg1000?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=vg1000:vg1000_krs&OUTPUTFORMAT=application/json&SRSNAME=EPSG:4326" # Namen der Kreise BKG VG1000 (Felder ags, gen, bez)
 grenzen_zeitlimit = "3m"                    # Zeitgrenze je Abruf der Grenzen (5s bis 30m)
-grenzen_versuche = 3                        # Versuche, bevor der Faktenschreiber ohne Grenzen startet (1 bis 20)
+grenzen_versuche = 3                        # Versuche, bevor die zuletzt abgelegten Grenzen gelten; ohne sie wartet der Faktenschreiber (1 bis 20)
 grenzen_pause = "1m"                        # Pause zwischen zwei Versuchen (0 bis 1h)
 feiertage_url = "https://openholidaysapi.org/PublicHolidays?countryIsoCode=DE&languageIsoCode=DE&validFrom={von}&validTo={bis}" # Feiertage je Land; leer: ohne Tagesart
 ferien_url = "https://openholidaysapi.org/SchoolHolidays?countryIsoCode=DE&languageIsoCode=DE&validFrom={von}&validTo={bis}" # Schulferien je Land

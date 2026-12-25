@@ -662,3 +662,76 @@ func TestTagLaedtAmStueckNeu(t *testing.T) {
 		}
 	}
 }
+
+// planQuelle kennt mehrere Versionen des Fahrplans; neueste nennt die zuletzt abgerufene.
+type planQuelle struct {
+	testQuelle
+	plaene  map[string]*Fahrplan
+	neueste string
+}
+
+func (q *planQuelle) NeuesteVersion(context.Context, string) (string, error) { return q.neueste, nil }
+func (q *planQuelle) LadeFahrplan(_ context.Context, _, version string, _ *time.Location) (*Fahrplan, error) {
+	if p := q.plaene[version]; p != nil {
+		return p, nil
+	}
+	return nil, fmt.Errorf("Version %q fehlt", version)
+}
+
+// Ein neuer Fahrplan, der erst morgen gilt (zweite Prüfung vom 24.12.2026, Rest von Befund 7): Heute bleibt der bisherige, und er
+// schließt den Tag auch, wenn inzwischen der neue gilt. Vorher blieben die vorläufigen Zeilen für immer stehen.
+func TestFaktenNeuerFahrplanAbMorgen(t *testing.T) {
+	alt, neu := testPlan(t), testPlan(t)
+	alt.Version, neu.Version = "alt", "neu"
+	for i := range neu.Kalender {
+		neu.Kalender[i].Von = testTag + 1
+	}
+	for i := range neu.Fahrten {
+		neu.Fahrten[i].ID = "neu" + neu.Fahrten[i].ID
+	}
+	q := &planQuelle{testQuelle: testQuelle{p: alt}, plaene: map[string]*Fahrplan{"alt": alt, "neu": neu}, neueste: "alt"}
+	es := testEinstellungen()
+	es.FahrplanQuelle = alt.Quelle
+	a, err := NeueAuskunft(es, q, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	e := einstellungen.Vorgaben().Editor
+	e.AbTag, e.BisTag = testTag.String(), testTag.String()
+	ziel := &offenerSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, offen: map[Datum][][]any{}, bau: map[Datum][][]any{}}
+	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	for _, f := range []struct {
+		wann          string
+		stunden       int // nach 8:40 am Testtag
+		neueste, gilt string
+		zu            bool
+	}{
+		{"mit dem alten", 3, "alt", "alt", false},
+		{"der neue ist da, gilt aber erst morgen", 4, "neu", "alt", false},
+		{"am nächsten Tag", 24, "neu", "neu", false},
+		{"nach drei Tagen", 72, "neu", "neu", true},
+		{"danach", 73, "neu", "neu", true},
+	} {
+		q.neueste = f.neueste
+		jetzt := time.Unix(zeit(alt, 8, 40), 0).Add(time.Duration(f.stunden) * time.Hour)
+		a.jetzt = func() time.Time { return jetzt }
+		if err := a.Aktualisiere(ctx); err != nil {
+			t.Fatal(f.wann, err)
+		}
+		if f.stunden != 4 { // so bleibt der Tag offen, bis der neue gilt
+			if err := fs.Runde(ctx); err != nil {
+				t.Fatal(f.wann, err)
+			}
+		}
+		if a.p.Version != f.gilt || (ziel.stand[testTag][1] == 1) != f.zu || ziel.mit[testTag] != alt.Quelle+" alt" {
+			t.Fatalf("%s: Fahrplan %s, Stand %v mit %q", f.wann, a.p.Version, ziel.stand[testTag], ziel.mit[testTag])
+		}
+		if n := len(ziel.offen[testTag]); (n > 0) == f.zu {
+			t.Fatalf("%s: %d vorläufige Zeilen", f.wann, n)
+		}
+	}
+	if g := halteJe(ziel.zeilen, testTag); g != "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]" || fs.frueher != nil {
+		t.Fatalf("endgültig %s, Fahrplan noch im Speicher %v", g, fs.frueher != nil)
+	}
+}

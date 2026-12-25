@@ -259,7 +259,8 @@ type Zeitleiste struct {
 	nachfolger        map[uint64]int32 // alte trip_id (Hash) → Fahrt im geladenen Fahrplan (ladeNachfolger)
 	nachfolgerGeladen bool
 
-	doppelt map[int32][]int32 // je Fahrt ihre doppelten, die der Tag weglässt (Fahrplan.doppelteAm)
+	doppelt map[int32][]int32      // je Fahrt ihre doppelten, die der Tag weglässt (Fahrplan.doppelteAm)
+	versatz map[int32]halteVersatz // je weggelassener Fahrt, wie ihr Soll neben dem der behaltenen liegt; fehlt: gleich
 
 	t0     uint32 // Abrufzeit des Schritts 0: ein Drittel des Fensters vor Mitternacht UTC des Tages
 	raster uint32 // Sekunden je Schritt; das Fenster umfasst 65535 Schritte
@@ -281,11 +282,35 @@ type flacherTag struct {
 
 func (fl *flacherTag) finde(f int32) (int, bool) { return slices.BinarySearch(fl.fahrten, f) }
 
-// setzeDoppelte nennt die Fahrten, die der Tag wegen einer gleichen Fahrt weglässt.
-func (z *Zeitleiste) setzeDoppelte(d map[int32][]int32) {
+// setzeDoppelte nennt die Fahrten, die der Tag wegen einer gleichen Fahrt weglässt. Ihre Verspätungen zählen gegen ihr eigenes
+// Soll; liegt es an einem Halt anders als das der behaltenen, rechnet aenderungen sie um.
+func (z *Zeitleiste) setzeDoppelte(p *Fahrplan, d map[int32][]int32) {
+	versatz := map[int32]halteVersatz{}
+	for f, gs := range d {
+		for _, g := range gs {
+			if v := p.versatzVon(g, f); v != nil {
+				versatz[g] = v
+			}
+		}
+	}
 	z.mu.Lock()
-	z.doppelt = d
+	z.doppelt, z.versatz = d, versatz
 	z.mu.Unlock()
+}
+
+// auf rechnet eine Angabe zu einem Halt einer weggelassenen Fahrt auf das Soll der behaltenen um.
+func (v halteVersatz) auf(x aenderung) aenderung {
+	if v == nil || x.haltStatus() != 0 || int(x.pos()) >= len(v) {
+		return x
+	}
+	um := func(d int16, versatz int32) int16 {
+		if d == keinWert {
+			return d
+		}
+		return verspaetung(1<<40+int64(d)+int64(versatz), 1<<40)
+	}
+	x.an, x.ab = um(x.an, v[x.pos()][0]), um(x.ab, v[x.pos()][1])
+	return x
 }
 
 // traeger liefert die Fahrt, deren Echtzeit außer IRIS für f gilt: f selbst oder eine doppelte Fahrt, wenn nur sie welche hat
@@ -336,13 +361,18 @@ func (z *Zeitleiste) aenderungen(f int32) []aenderung {
 	}
 	t := z.traeger(f)
 	alle := slices.Clone(z.direkt(t))
+	if v := z.versatz[t]; t != f && v != nil {
+		for i, x := range alle {
+			alle[i] = v.auf(x)
+		}
+	}
 	for _, g := range append([]int32{f}, d...) {
 		if g == t {
 			continue
 		}
 		for _, x := range z.direkt(g) {
 			if !zuHalten(x) {
-				alle = append(alle, x)
+				alle = append(alle, z.versatz[g].auf(x))
 			}
 		}
 	}

@@ -1112,7 +1112,7 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 - Doppelte Fahrten: Der DELFI-Fahrplan enthält manche Fahrt zweimal, einmal je Unternehmen, das sie liefert (15.12.2026:
   rund 4.400 Paare, etwa der RE1 der ODEG). Seit Version 0.14.19 zählt je Tag nur eine: gleicher Linienname, gleiches
   Verkehrsmittel, gleich viele Halte, an jedem Halt dieselbe Zeit und höchstens `auskunft.doppelte_fahrten_meter` (500 m)
-  Abstand. Bei gleicher Fahrtnummer dürfen Zwischenhalte andere Zeiten haben, müssen aber derselbe Ort sein (seit Version
+  Abstand. Bei gleicher Fahrtnummer dürfen Zwischenhalte andere Zeiten haben (die Echtzeit wird umgerechnet), müssen aber derselbe Ort sein (seit Version
   0.15.9; vorher genügten erster und letzter Halt, und 132 Paare zählten zu Unrecht als eines, etwa die ICE der Linie
   20 über Frankfurt und über Hanau). Es bleibt die Fahrt mit bekanntem Unternehmen, sonst
   die der Linie mit mehr Fahrten; fehlt ihr Echtzeit, gilt die der anderen. Gleiche Fahrten desselben Unternehmens
@@ -1977,6 +1977,9 @@ sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer
   dem Beginn des Tages. Bricht das Verdichten ab, holt die nächste Runde es nach.
 - Hat der Fahrplan an einem Tag keine Fahrt, bleibt der Tag offen, und jede Runde meldet den Fehler; die anderen Tage
   entstehen trotzdem.
+- Ein Fahrplan, der heute noch keine Fahrt hat, gilt erst ab seinem ersten Tag; bis dahin bleibt der bisherige. Kennt der
+  geltende einen offenen Tag nicht mehr, schließt ihn 72 Stunden nach seinem Beginn der Fahrplan, mit dem er begann. DELFI
+  reicht 15 Tage zurück, dort kommt beides nicht vor.
 - Kommt ein neuer Fahrplan (DELFI sonntags gegen 1:20 Uhr), entstehen die noch offenen Tage davor ganz neu, Log „Neuer
   Fahrplan: Der noch offene Tag wird ganz neu geschrieben“. Das dauert rund zehn Minuten je Tag; so lange fehlen dessen
   Zahlen. Bis Dezember 2026 bestand jeder Samstag aus zwei Fahrplänen, einzelne Fahrten standen doppelt (12.12.: 8, 19.12.:
@@ -2124,9 +2127,10 @@ Dimensionen der Frage; alle Dimensionen stehen dort als aufklappbare Ebenen. Des
 - Prüfen: `SELECT tag, count(), argMax(abgeschlossen, geschrieben) FROM ankunft_lauf …`
   bzw. `SELECT tag, count() FROM ankunft GROUP BY tag`; Log der Auskunft „Faktentabelle geschrieben“.
 - Grenzen: Die Auskunft lädt sie bei jedem Start und legt sie gepackt in `auskunft.tag_dateien` ab
-  (`grenzen-….json.gz`). Ist das BKG nicht erreichbar, gelten die abgelegten. Fehlen sie auch dort, schreibt der laufende
-  Betrieb „unbekannt“; mit `editor.bis_tag` (Neuaufbau) endet der Dienst mit einem Fehler, statt Tage ohne Orte
-  abzuschließen.
+  (`grenzen-….json.gz`). Ist das BKG nicht erreichbar, gelten die abgelegten. Fehlen sie auch dort, entstehen keine
+  Fakten, bis sie da sind (Log „Grenzen fehlen“, neuer Versuch nach zehnmal `editor.grenzen_pause`): Ein Tag, der ohne
+  Orte abgeschlossen ist, bliebe so. Mit `editor.bis_tag` (Neuaufbau) endet der Dienst stattdessen mit einem Fehler. Wer
+  ohne Orte auskommt, lässt die Adressen leer.
 - Je Tag eine Partition (seit 08.10.2026; ältere Datenbanken stellt die Auskunft beim Start um,
   Log „Faktentabelle ankunft umgestellt“).
 - Neu schreiben: `docker compose exec -T auskunft /fahrtenschreiber fakten-neu -konfig /konfig/fahrtenschreiber.toml -von 2026-10-06 -bis 2026-10-07`.

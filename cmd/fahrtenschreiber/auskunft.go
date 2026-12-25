@@ -136,9 +136,9 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		ak.MitInternenRouten(rekonstruktion.FaktenNeuRoute(&schreiber, ed.NeuSchreibenMaxTage))
 		go func() {
 			// Grenzen im Hintergrund: der Abruf der Gemeinden dauert, die Auskunft antwortet schon
-			g, fehlt := ladeGebiete(ctx, ed, e.Abruf.Nutzeragent, a.TagDateien, log)
-			if ed.BisTag != "" && len(fehlt) > 0 && ctx.Err() == nil { // ein Neuaufbau schreibt keinen Tag ohne Orte: Er bliebe so
-				brichAb(fmt.Errorf("%s fehlen. Der Neuaufbau (editor.bis_tag) schreibt ohne sie keinen Tag; der nächste Start versucht es erneut.", strings.Join(fehlt, ", ")))
+			g, err := warteAufGebiete(ctx, ed, e.Abruf.Nutzeragent, a.TagDateien, log)
+			if err != nil {
+				brichAb(err)
 				return
 			}
 			if g.MitGemeinden() {
@@ -400,9 +400,34 @@ func befehlReise(e einstellungen.Einstellungen, von, nach, ab string, alsJSON bo
 	return err
 }
 
+// warteAufGebiete liefert die Gebiete, sobald alle eingestellten Grenzen da sind. Ohne sie schreibt niemand Fakten: Ein Tag, der
+// ohne Orte abgeschlossen ist, bleibt so, auch der letzte Lauf eines Neuaufbaus, der wie der laufende Betrieb startet. Solange
+// etwas fehlt, versucht sie es nach zehn Pausen (editor.grenzen_pause) wieder; mit editor.bis_tag endet sie mit einem Fehler,
+// damit der Neuaufbau nicht unbemerkt stehen bleibt.
+func warteAufGebiete(ctx context.Context, ed einstellungen.Editor, nutzeragent, ordner string, log *slog.Logger) (*grenzen.Gebiete, error) {
+	warte := max(10*ed.GrenzenPause.D(), time.Second)
+	for {
+		g, fehlt := ladeGebiete(ctx, ed, nutzeragent, ordner, log)
+		if len(fehlt) == 0 || ctx.Err() != nil {
+			return g, ctx.Err()
+		}
+		was := strings.Join(fehlt, ", ")
+		if ed.BisTag != "" {
+			return nil, fmt.Errorf("%s fehlen. Der Neuaufbau (editor.bis_tag) schreibt ohne sie keinen Tag; der nächste Start versucht es erneut.", was)
+		}
+		log.Error("Grenzen fehlen; bis sie da sind, entstehen keine Fakten. Adressen in den Einstellungen prüfen (editor.grenzen_url, gemeinden_url, kreise_url) oder leeren, wer ohne Orte auskommt",
+			"fehlt", was, "neuer_versuch_in", warte.String())
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(warte):
+		}
+	}
+}
+
 // ladeGebiete holt Landesgrenzen, Gemeinden und Kreise, je bis zu editor.grenzen_versuche Mal, und legt sie in ordner ab
 // (leer: nirgends). Ist eine Adresse nicht erreichbar, gelten die zuletzt abgelegten. fehlt nennt, was es auch dort nicht
-// gibt; die Faktentabelle trägt dafür „unbekannt“ ein.
+// gibt.
 func ladeGebiete(ctx context.Context, ed einstellungen.Editor, nutzeragent, ordner string, log *slog.Logger) (g *grenzen.Gebiete, fehlt []string) {
 	hole := func(was, url string, f grenzen.Felder) *grenzen.Grenzen {
 		if url == "" {
@@ -431,7 +456,7 @@ func ladeGebiete(ctx context.Context, ed einstellungen.Editor, nutzeragent, ordn
 					}
 				}
 				fehlt = append(fehlt, was)
-				log.Warn(was+" nicht geladen; die Faktentabelle trägt dafür „unbekannt“ ein. Adresse in den Einstellungen prüfen, die Auskunft lädt beim nächsten Start neu",
+				log.Warn(was+" nicht geladen, auch keine abgelegten gefunden",
 					"fehler", err, "versuche", versuch)
 				return nil
 			}

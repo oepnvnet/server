@@ -257,3 +257,24 @@ func TestStationsnamenOhneZusammenfall(t *testing.T) {
 		t.Fatalf("%q, %v", namen, x.zu)
 	}
 }
+
+// Auch zwei ergänzte Namen fallen nicht zusammen: Die Gemeinden heißen „A“ und „A, 2“, und „Markt (A)“ gibt es schon (zweite
+// Prüfung vom 24.12.2026, Rest von Befund 14).
+func TestStationsnamenErgaenzteVerschieden(t *testing.T) {
+	p := &Fahrplan{}
+	for i, h := range []struct {
+		name string
+		lat  float64
+	}{{"Markt", 50}, {"Markt", 51}, {"Markt (A)", 52}} {
+		p.Halte = append(p.Halte, Halt{ID: fmt.Sprint(i), Name: h.name, Lat: h.lat, Lon: 10, Station: -1})
+		p.HaltIdx = append(p.HaltIdx, int32(i))
+	}
+	x := baueStationsnamen(p, func(lat, _ float64) string { return map[int]string{50: "A", 51: "A, 2", 52: "C"}[int(lat)] }, 0)
+	je := map[string]int32{}
+	for s := range p.Halte {
+		je[x.von(p, int32(s))]++
+	}
+	if len(je) != 3 || len(x.zu[x.von(p, 0)]) != 1 || len(x.zu[x.von(p, 1)]) != 1 {
+		t.Fatalf("Namen %v, zurück %v", je, x.zu)
+	}
+}

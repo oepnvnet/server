@@ -55,6 +55,7 @@ type Auskunft struct {
 	genutzt map[Datum]time.Time
 	fehler  string
 
+	spaeter      spaetererPlan        // neuer Fahrplan, der heute noch keine Fahrt hat (Aktualisiere)
 	ladeMu       sync.Mutex           // Laden von Tagen und Fahrplan nacheinander
 	ladungen     map[Datum]*tagLadung // laufendes Laden je Tag; alle Anfragen nach dem Tag warten darauf (mu)
 	karte        kartenSpeicher
@@ -247,6 +248,10 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 	alt := a.p
 	a.mu.RUnlock()
 	neuerPlan := alt == nil || alt.Version != v
+	heute := DatumAus(a.jetzt().In(a.zone))
+	if neuerPlan && alt != nil && a.spaeter.version == v && heute < a.spaeter.ab {
+		neuerPlan = false // schon geladen und angesehen: Er gilt erst ab a.spaeter.ab
+	}
 	if neuerPlan {
 		// Der neue Fahrplan lädt neben dem alten; rechnet dabei noch eine Reise, reicht der Speicher nicht. Erst die Plätze,
 		// dann ladeMu: Eine rechnende Reise wartet selbst auf Tage, die unter ladeMu laden.
@@ -268,13 +273,15 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 				return err
 			}
 		}
-		if n := p.begrenzeBeginn(int32(a.e.SollzeitSpaetesterBeginn.D().Seconds())); n > 0 {
-			a.log.Warn("Fahrten mit unmöglichen Sollzeiten ausgelassen (Beginn nach auskunft.sollzeit_spaetester_beginn)", "fahrten", n)
-		}
-		p.benenneBetreiber(a.betreiber)
-		p.sucheDoppelte(a.e.DoppelteFahrtenMeter)
-		if n := len(p.weicht); n > 0 {
-			a.log.Info("Fahrten, die der Fahrplan unter zwei Unternehmen nennt; je Tag zählt eine davon", "fahrten", n)
+		a.bereiteVor(p)
+		if ab, ok := p.giltErstAb(heute); ok && alt != nil && alt.deckt(heute) == nil {
+			// sonst wären Tafel und Karte bis dahin leer
+			a.spaeter = spaetererPlan{v, ab}
+			a.log.Info("Neuer Fahrplan gilt noch nicht; bis dahin bleibt der bisherige", "version", v, "ab", ab.String(), "bisher", alt.Version)
+			if !ausDatei {
+				a.speichereFahrplan(p)
+			}
+			return a.ladeNach(ctx)
 		}
 		// Musterindex für Tafel, Karte und Suche, bevor die erste Anfrage kommt; neben den Fußwegen gebaut (je rund 1,3 s)
 		indexFertig := make(chan struct{})
@@ -302,6 +309,53 @@ func (a *Auskunft) Aktualisiere(ctx context.Context) error {
 			a.speichereFahrplan(p)
 		}
 	}
+	return a.ladeNach(ctx)
+}
+
+// spaetererPlan ist eine Version, die am Tag ihres Ladens noch keine Fahrt hatte, und der erste Tag, an dem sie eine hat.
+type spaetererPlan struct {
+	version string
+	ab      Datum
+}
+
+// bereiteVor richtet einen geladenen Fahrplan her: unmögliche Fahrten, Namen der Unternehmen, doppelte Fahrten.
+func (a *Auskunft) bereiteVor(p *Fahrplan) {
+	if n := p.begrenzeBeginn(int32(a.e.SollzeitSpaetesterBeginn.D().Seconds())); n > 0 {
+		a.log.Warn("Fahrten mit unmöglichen Sollzeiten ausgelassen (Beginn nach auskunft.sollzeit_spaetester_beginn)", "fahrten", n)
+	}
+	p.benenneBetreiber(a.betreiber)
+	p.sucheDoppelte(a.e.DoppelteFahrtenMeter)
+	if n := len(p.weicht); n > 0 {
+		a.log.Info("Fahrten, die der Fahrplan unter zwei Unternehmen nennt; je Tag zählt eine davon", "fahrten", n)
+	}
+}
+
+// ladeFrueheren lädt eine frühere Version des Fahrplans und den Tag d dazu, neben dem geltenden und ohne ihn zu ersetzen: für
+// einen Tag, der noch offen ist und im geltenden nicht mehr vorkommt.
+func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (*Fahrplan, *Zeitleiste, error) {
+	frei, err := a.plaetze.alle(ctx) // zwei Fahrpläne zugleich, wie beim Tausch
+	if err != nil {
+		return nil, nil, err
+	}
+	defer frei()
+	a.ladeMu.Lock()
+	defer a.ladeMu.Unlock()
+	p, err := a.ladeFahrplan(ctx, version)
+	if err != nil {
+		return nil, nil, err
+	}
+	a.bereiteVor(p)
+	z := NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
+	if err := a.q.LadeEchtzeit(ctx, p, z, a.echtzeit); err != nil {
+		return nil, nil, err
+	}
+	z.setzeDoppelte(p, p.doppelteAm(d))
+	z.Abschliessen()
+	return p, z, nil
+}
+
+// ladeNach lädt neue Echtzeit der Tage ab gestern (Aufruf mit gehaltenem a.ladeMu).
+func (a *Auskunft) ladeNach(ctx context.Context) error {
 	a.mu.RLock()
 	p := a.p
 	var neu, fertig []*Zeitleiste
@@ -358,7 +412,7 @@ func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) (*Z
 		return nil, fmt.Errorf("Der %s ließ sich nicht am Stück laden: %w", z.Datum, err)
 	}
 	neu.geladen = beginn
-	neu.setzeDoppelte(p.doppelteAm(z.Datum))
+	neu.setzeDoppelte(p, p.doppelteAm(z.Datum))
 	neu.Straffe()
 	a.mu.Lock()
 	if a.p == p && a.tage[z.Datum] == z {
@@ -519,7 +573,7 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	}()
 	defer func() { // auch für Tage aus ihrer Datei
 		if z != nil {
-			z.setzeDoppelte(p.doppelteAm(d))
+			z.setzeDoppelte(p, p.doppelteAm(d))
 		}
 	}()
 	if d < a.ersterOffenerTag() {

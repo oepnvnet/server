@@ -5,6 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Zwei Züge mit gleicher Nummer zählen auch dann einzeln, wenn sie an weit entfernten Halten gleichen Namens halten
+  („Bahnhof“), und nennt ein zweites Unternehmen denselben Zug mit anderen Zeiten, stimmt die Verspätung.
+- Ein neuer Fahrplan, der erst morgen gilt, löst den bisherigen erst morgen ab, und Tage, die er nicht mehr kennt, schließt
+  der alte. Zwei Halte mit ergänzter Stadt heißen nie gleich.
+- Fakten entstehen nur noch mit Orten: Fehlen die Grenzen der Gemeinden ganz, wartet die Auskunft auf sie, statt Tage mit
+  „unbekannt“ abzuschließen. (`auskunft.reise_zeiten_stand` 13)
+
 ## 0.18.3 (25.12.2026)
 
 ## 0.18.2 (25.12.2026)

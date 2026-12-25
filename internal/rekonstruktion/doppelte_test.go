@@ -101,7 +101,7 @@ func TestDoppelteFahrten(t *testing.T) {
 
 	// Echtzeit steht nur unter der weggelassenen Fahrt
 	z := NeueZeitleiste(testTag)
-	z.setzeDoppelte(p.doppelteAm(testTag))
+	z.setzeDoppelte(p, p.doppelteAm(testTag))
 	basis := testTag.Basis(p.Zone)
 	melde := func(f int32, plus int64) {
 		z.Fuege(p, "delfi", f, []uint32{3}, []uint32{uint32(zeit(p, 8, 5))}, []int64{zeit(p, 8, 30) + plus}, []int64{0}, []uint8{0}, []uint8{0})
@@ -129,6 +129,8 @@ func TestDoppelteGleicheNummer(t *testing.T) {
 	p := testPlan(t)
 	p.Halte = append(p.Halte, Halt{ID: "N", Name: "Neuer Bahnhof", Lat: 52.115, Lon: 13.0, Station: -1}) // 1,7 km neben B
 	neuer := int32(len(p.Halte) - 1)
+	p.Halte = append(p.Halte, Halt{ID: "W", Name: "Bahnhof", Lat: 52.15, Lon: 13.0, Station: -1}) // heißt wie B, 5,6 km weiter
+	weit := neuer + 1
 	p.Fahrten[0].Nummer = "42"
 	n := int32(len(p.Linien))
 	p.Linien = append(p.Linien, Linie{ID: "X", Name: "RE1", Typ: 2, Betreiber: "Andere Bahn"})
@@ -137,11 +139,30 @@ func TestDoppelteGleicheNummer(t *testing.T) {
 		mitte int32
 		m     int
 		weg   bool
-	}{{"eine Minute anders", 1, 11, true}, {"gleicher Ort, Puffer", 1, 18, true}, {"anders verortet", neuer, 10, true}, {"anders verortet, andere Zeit", neuer, 14, false}, {"anderer Weg", 4, 10, false}} {
+	}{{"eine Minute anders", 1, 11, true}, {"gleicher Ort, Puffer", 1, 18, true}, {"anders verortet", neuer, 10, true}, {"anders verortet, andere Zeit", neuer, 14, false}, {"anderer Weg", 4, 10, false}, {"anderer Ort, gleicher Name", weit, 10, false}} {
 		z := []int32{uhr(8, 0), uhr(8, f.m), uhr(8, 30)}
 		p.FuegeFahrt(Fahrt{ID: f.name, Linie: n, Nummer: "42"}, []int32{0, f.mitte, 3}, []uint32{1, 2, 3}, z, z)
 		if g := int32(len(p.Fahrten) - 1); p.gleicherLauf(0, g, true, 500) != f.weg {
 			t.Errorf("%d %s: gleicher Zug %v, erwartet %v", i, f.name, !f.weg, f.weg)
 		}
+	}
+}
+
+// Die Echtzeit der weggelassenen Fahrt zählt gegen ihr eigenes Soll (zweite Prüfung vom 24.12.2026, Rest von Befund 11): Sie soll
+// 8:20 in B sein, die behaltene 8:10. Kommt sie 8:20 an, ist die behaltene zehn Minuten zu spät und nicht pünktlich.
+func TestDoppelteMitAnderemSoll(t *testing.T) {
+	p := testPlan(t)
+	z8 := []int32{uhr(8, 0), uhr(8, 20), uhr(8, 30)}
+	p.FuegeFahrt(Fahrt{ID: "andere", Linie: 0}, []int32{0, 1, 3}, []uint32{1, 2, 3}, z8, z8)
+	d := int32(len(p.Fahrten) - 1)
+	z := NeueZeitleiste(testTag)
+	z.setzeDoppelte(p, map[int32][]int32{0: {d}})
+	irisMeldung{"rt", 8, 5, 1, 0, false}.in(z, p, d)
+	irisMeldung{"rt", 8, 5, 2, 0, false}.in(z, p, d)
+	for _, wann := range []string{"offen", "abgeschlossen"} {
+		if s := lageText(z, p, 0); s != "+0 +10 +0 ausgefallen=false" {
+			t.Errorf("%s: %s", wann, s)
+		}
+		z.Abschliessen()
 	}
 }
