@@ -1,6 +1,7 @@
 package rekonstruktion
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -64,6 +65,51 @@ func (q *speicherQuelle) RaeumeReisenAuf(_ context.Context, stand int, vor time.
 	defer q.mu.Unlock()
 	q.geraeumt, q.stand = append(q.geraeumt, vor), stand
 	return nil
+}
+
+// absturzQuelle stürzt beim Lesen (vor den Tagen) oder beim Schreiben (in der Goroutine eines Tages) ab.
+type absturzQuelle struct {
+	*speicherQuelle
+	beimLesen bool
+}
+
+func (q *absturzQuelle) LiesReisezeiten(ctx context.Context, k Reiseschluessel, tage []Datum) (map[Datum][]ReiseFahrt, error) {
+	if q.beimLesen {
+		panic("Absturz beim Lesen")
+	}
+	return q.speicherQuelle.LiesReisezeiten(ctx, k, tage)
+}
+func (q *absturzQuelle) SchreibeReisezeiten(context.Context, Reiseschluessel, Datum, []ReiseFahrt) error {
+	panic("Absturz beim Schreiben")
+}
+
+// Ein Absturz in einer Rechnung beendet nur sie: Wer wartet, bekommt einen Fehler, der Stapel steht im Log, und der Platz ist frei.
+func TestReiseAbsturz(t *testing.T) {
+	for _, beimLesen := range []bool{true, false} {
+		p := testPlan(t)
+		q := &absturzQuelle{&speicherQuelle{testQuelle: &testQuelle{p: p}, zeiten: map[string][]ReiseFahrt{}}, beimLesen}
+		var log bytes.Buffer
+		a, _ := NeueAuskunft(testEinstellungen(), q, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.NewTextHandler(&log, nil)))
+		a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
+		if err := a.Aktualisiere(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		x, err := a.reiseAuftragFuer("halt:A", "halt:D", 7, 8, "alle", false, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		if _, err := x.warte(ctx); err == nil || ctx.Err() != nil {
+			t.Errorf("beim Lesen %v: Fehler %v", beimLesen, err)
+		}
+		if n := len(a.plaetze.tage); n != 0 {
+			t.Errorf("beim Lesen %v: %d Rechenplätze sind noch belegt", beimLesen, n)
+		}
+		if !strings.Contains(log.String(), "abgestürzt") || !strings.Contains(log.String(), "reisespeicher_test.go") {
+			t.Errorf("beim Lesen %v: Log ohne Stapel: %s", beimLesen, log.String())
+		}
+	}
 }
 
 // Gerechnete Tage landen im Reisespeicher und überstehen einen Neustart: eine neue Auskunft liest sie, statt

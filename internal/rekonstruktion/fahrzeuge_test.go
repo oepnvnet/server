@@ -413,6 +413,9 @@ func TestKartensuche(t *testing.T) {
 	if k := suche("christ"); len(k.Halte) != 1 || k.Halte[0].ID != "C" || k.Halte[0].Lat != 52.2 || len(k.Linien) != 0 {
 		t.Errorf("christ: %+v", k)
 	}
+	if k := suche(strings.Repeat("c ", hoechstensWoerter+1)); len(k.Halte) != 0 {
+		t.Errorf("mehr als %d Wörter: %+v", hoechstensWoerter, k.Halte)
+	}
 	if k := suche("Bahnhof"); len(k.Halte) != 1 || k.Halte[0].ID != "B" {
 		t.Errorf("Bahnhof: die Station, nicht ihre Gleise: %+v", k.Halte)
 	}
