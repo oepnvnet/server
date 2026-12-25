@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- API, MCP-Server und `oepnv` sagen überall, unter welcher Lizenz die Daten stehen: CC BY-SA 4.0 mit Nennung der Quellen. Die
+  Daten der Deutschen Bahn (IRIS) kommen ohne Lizenzangabe und sind davon ausgenommen. Jede Antwort hat dafür das Feld `nennung`.
+- `/api/v1/daten` nennt als Quelle der Aufzüge und Rolltreppen FaSta der Deutschen Bahn (CC BY 4.0) statt OpenStation.
+- API und MCP-Server sind auf oepnv.net eingeschaltet.
+
 ## 0.18.31 (27.12.2026)
 
 - Der Verarbeiter lädt beim Start keine Änderungserkennung mehr von Quellen, von denen seit 48 Stunden nichts kommt. Die der

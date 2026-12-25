@@ -105,6 +105,9 @@ func TestReiseWartet(t *testing.T) {
 // Jede Frage der API hat eine Tabelle, und ihr Beispiel in der Hilfe ist ein gültiger Aufruf.
 func TestJedeFrageHatHilfeUndTabelle(t *testing.T) {
 	_, alles, _, _ := starte(t, mit(nil))
+	if !strings.Contains(alles, vertrag.LizenzText("oepnv daten")) {
+		t.Errorf("Hilfe ohne Lizenz der Daten: %s", alles)
+	}
 	for _, e := range vertrag.Endpunkte {
 		if !strings.Contains(alles, e.Name) || !strings.Contains(alles, beispiel(e)) {
 			t.Errorf("Hilfe ohne %s", beispiel(e))

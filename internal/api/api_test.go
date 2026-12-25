@@ -447,6 +447,35 @@ func TestMCPNebenDerSeite(t *testing.T) {
 	}
 }
 
+// Jede Antwort und jede Beschreibung nennt die Lizenz der Daten und nimmt IRIS davon aus; die Beispiele tun es genauso.
+func TestLizenzUeberall(t *testing.T) {
+	e := testGrenzen()
+	e.JeMinute, e.TeuerJeMinute = 1000, 1000
+	_, _, h := testAPI(e)
+	pruefe := func(wo, text string) {
+		t.Helper()
+		if !strings.Contains(text, vertrag.Lizenz) || !strings.Contains(text, vertrag.OhneLizenz) {
+			t.Errorf("%s ohne Lizenz oder Ausnahme: %s", wo, text)
+		}
+	}
+	for _, x := range vertrag.Endpunkte {
+		var ist, beispiel struct{ Nennung string }
+		json.Unmarshal(frage(h, x.BeispielPfad()).Body.Bytes(), &ist)
+		json.Unmarshal(x.BeispielAntwort(), &beispiel)
+		pruefe(x.Name, ist.Nennung)
+		if soll := strings.ReplaceAll(ist.Nennung, "oepnv.example", "oepnv.net"); beispiel.Nennung != soll {
+			t.Errorf("beispiele/%s.json nennt %q statt %q", x.Name, beispiel.Nennung, soll)
+		}
+	}
+	var d struct{ Info struct{ Description string } }
+	json.Unmarshal(frage(h, "/api/v1/openapi.json").Body.Bytes(), &d)
+	pruefe("OpenAPI", d.Info.Description)
+	pruefe("llms.txt", frage(h, "/llms.txt").Body.String())
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)))
+	pruefe("MCP", w.Body.String())
+}
+
 // llms.txt nennt jede Frage mit einem Aufruf, der gilt, auf der Adresse dieser Instanz.
 func TestLlms(t *testing.T) {
 	_, _, h := testAPI(testGrenzen())

@@ -205,6 +205,9 @@ func (a *API) Frage(ctx context.Context, b besucher, e *vertrag.Endpunkt, q url.
 	if err != nil {
 		return a.ausFehler(ctx, e, err)
 	}
+	if h, ok := wert.(interface{ Nenne(string) }); ok {
+		h.Nenne(a.kurzeNennung())
+	}
 	roh, err := alsJSON(wert)
 	if err != nil {
 		return a.ausFehler(ctx, e, err)

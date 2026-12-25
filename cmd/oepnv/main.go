@@ -205,7 +205,7 @@ func hilfe(w io.Writer) {
 	for _, e := range vertrag.Endpunkte {
 		fmt.Fprintln(w, "  "+beispiel(e))
 	}
-	fmt.Fprint(w, "\nJeder Befehl kennt --json (Antwort für Programme) und --help (alle Angaben).\nOEPNV_ADRESSE nennt eine andere Instanz als "+vertrag.Seite+".\n")
+	fmt.Fprint(w, "\nJeder Befehl kennt --json (Antwort für Programme) und --help (alle Angaben).\nOEPNV_ADRESSE nennt eine andere Instanz als "+vertrag.Seite+".\n\n"+vertrag.LizenzText("oepnv daten")+"\n")
 }
 
 func hilfeZu(w io.Writer, e *vertrag.Endpunkt) {

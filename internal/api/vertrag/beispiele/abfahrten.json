@@ -71,5 +71,6 @@
     }
   ],
   "weiter": "/api/v1/abfahrten?halt=K%C3%B6ln%20Hbf&zeit=2026-12-18T08%3A00%3A00%2B01%3A00&verkehrsmittel=zug&anzahl=3&ab_eintrag=3",
-  "hinweise": []
+  "hinweise": [],
+  "nennung": "Daten: oepnv.net, CC BY-SA 4.0, Quellen: https://oepnv.net/api/v1/daten. Die Daten der Deutschen Bahn (IRIS) kommen ohne Lizenzangabe und fallen nicht unter diese Lizenz."
 }
