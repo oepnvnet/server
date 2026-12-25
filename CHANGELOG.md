@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.18 (25.12.2026)
+
 - Lädt ein Tag am Stück neu, geht nichts mehr verloren, was in dieser Zeit gemeldet wird. Beim letzten Laden fehlte eine solche
   Verspätung sonst für immer in den Fakten.
 - Nach einem Fahrplanwechsel bleiben die Zahlen eines offenen Tages stehen, bis die neuen fertig sind, auch wenn die Echtzeit
