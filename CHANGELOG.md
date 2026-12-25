@@ -5,6 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Kommen die Verspätung und der Ausfall einer Fahrt mit demselben Nachladen, steht sie in den Fakten nicht mehr als gefahren, wenn der
+  Faktenschreiber genau dazwischen las.
+- Mit `editor.verdichten = false` zählt eine Runde, die abbrach und noch einmal schreibt, keine Fahrt doppelt.
+- Der Vergleich beim Start erkennt auch andere Verspätungen mit gleicher Summe und eine andere Zahl ausgefallener Fahrten.
+- Schließt ein Tag nach `auskunft.echtzeit_abschluss_frist` mitten im Nachladen, zählt auch, was IRIS und die Ausfälle ganzer
+  Fahrten bis dahin schon lieferten.
+
 ## 0.18.24 (25.12.2026)
 
 - Neuaufbau: `tauschen` wartet, bis jeder der letzten Tage endgültige Zeilen hat, und hält den Schreiber erst nach einer ganzen Runde
