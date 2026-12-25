@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Neuaufbau: `tauschen` wartet, bis jeder der letzten Tage endgültige Zeilen hat, und hält den Schreiber erst nach einer ganzen Runde
+  an. Vorher hielt es ihn nach der ersten an, in der offene Tage nur vorläufige haben, verwarf sie als leer und gab nach drei
+  Versuchen auf. Nach zwei Stunden ohne Ergebnis endet es mit einer Meldung.
+
 ## 0.18.23 (25.12.2026)
 
 - Fahrten werden in den Fakten nur zwischen zwei ganzen Abrufen endgültig. Scheitert ein Nachladen mitten im Schreiben, schreibt die

@@ -29,8 +29,8 @@ cd "$(dirname "$(readlink -f "$0")")"
 : "${NEU_WARTEN:=240}"             # Sekunden, bis die öffentliche Seite nach dem Tausch bereit sein muss
 : "${NEU_WARTEN_QUELLEN:=900}"     # Sekunden, bis der Verarbeiter danach jede Quelle einmal zu Ende gelesen haben muss (die Seite läuft schon)
 : "${NEU_PUFFER:=6}"               # Stunden nach der längsten Fahrt eines Tages, bis auch ihre letzten Meldungen da sind
-: "${NEU_TAKT_ENDE:=10m}"          # Takt des Faktenschreibers vor dem Tausch: zwischen zwei Runden ist Ruhe zum Anhalten
-: "${NEU_RUHE:=45}"                # so viele Sekunden ohne neuen Stand gelten als Ruhe
+: "${NEU_TAKT_ENDE:=5m}"           # Takt des Faktenschreibers vor dem Tausch: zwischen zwei Runden ist Ruhe zum Anhalten
+: "${NEU_SCHREIBEN:=7200}"         # so viele Sekunden dürfen die letzten Tage vor dem Tausch höchstens brauchen, je Versuch
 : "${NEU_MINDESTENS_PROZENT:=25}"  # ein Tag mit weniger Zeilen als dieser Anteil des mittleren Tages gilt als unvollständig
 : "${NEU_PLATTE_GB:=100}"          # so viel muss auf der Datenplatte frei sein
 : "${NEU_FAHRPLAN:=delfi_original_gtfs}" # auskunft.fahrplan_quelle
@@ -167,6 +167,23 @@ plan_sicher() {
 
 GRUND_GLEISE="Gleiswechsel je Tag fehlen oder weichen ab (gleis_tag)"
 
+# runde_vorbei: Rückgabe 0, wenn der Faktenschreiber zwischen zwei Runden wartet. Eine Runde nimmt die Tage der Reihe nach und endet
+# mit den vorläufigen Zeilen des laufenden Tags (Faktenschreiber.zeigeTag, TestNeuaufbauErkenntDieRunde)
+runde_vorbei() {
+  local letzte tag zeit
+  letzte=$(docker logs --tail 300 oepnv-zweit-neu-auskunft-1 2>&1 | grep -E '"msg":"(Vorläufige Fakten|Faktentabelle) geschrieben"' | tail -1) || return 1
+  tag=$(printf '%s' "$letzte" | sed -n 's/.*"tag":"\([0-9-]*\)".*/\1/p') zeit=$(printf '%s' "$letzte" | sed -n 's/^{"time":"\([^"]*\)".*/\1/p')
+  [[ -n "$zeit" && ! "$tag" < "$(TZ=Europe/Berlin date +%F)" ]] && [ $(($(date +%s) - $(date -d "$zeit" +%s))) -ge 5 ]
+}
+
+# letzte_tage AB HEUTE: für die Warteschleife vor dem Tausch die Zahl der Tage mit endgültigen Zeilen und ihre Zeilen. Ein offener
+# Tag bekommt die ersten endgültigen erst in der zweiten Runde: Sie zählen nur, wenn die Echtzeit nach dem Laden noch einmal
+# nachlud. Bis dahin steht im Stand bis = 0
+letzte_tage() {
+  frage "SELECT countIf(b > '2000-01-01'), sum(z) FROM (SELECT argMax(bis, geschrieben) AS b, argMax(zeilen, geschrieben) AS z
+    FROM $NEU.ankunft_lauf WHERE tag BETWEEN '$1' AND '$2' GROUP BY tag)"
+}
+
 # schlechte_gleise PLAN [offen]: Tage aus PLAN, an denen gleis_tag nicht dieselben Halte und Gleiswechsel zählt wie iris_plan und
 # iris_aenderung. Gerechnet mit derselben Abfrage wie in der Auskunft (datenbank.GleisHalte, TestNeuaufbauPrueftJedeTabelle):
 # Der Abdruck in gleis_tag taugt nicht dafür, er ändert sich auch, wenn ClickHouse nur Zeilen zusammenlegt. Mit „offen“ genügt,
@@ -228,11 +245,11 @@ unfertig() {
   local t weicht="" joins=""
   for t in $VERDICHTET ankunft_aktuell $(printf '%s_aktuell ' $VERDICHTET); do
     weicht="$weicht OR a.n != $t.h"
-    joins="$joins LEFT JOIN (SELECT tag, $([ "$t" = ankunft_aktuell ] && echo 'count()' || echo 'sum(halte)') AS h FROM $NEU.$t GROUP BY tag) AS $t ON $t.tag = p.tag"
+    joins="$joins LEFT JOIN (SELECT tag, $([ "$t" = ankunft_aktuell ] && echo 'count()' || echo 'sum(halte)') AS h FROM $NEU.$t WHERE tag BETWEEN '$1' AND '$2' GROUP BY tag) AS $t ON $t.tag = p.tag"
   done
   frage "SELECT count() FROM (SELECT toDate('$1') + number AS tag FROM numbers(dateDiff('day', toDate('$1'), toDate('$2')) + 1)) AS p
     LEFT JOIN (SELECT tag, argMax(abgeschlossen, geschrieben) AS fertig FROM $NEU.ankunft_lauf GROUP BY tag) AS l ON l.tag = p.tag
-    LEFT JOIN (SELECT tag, count() AS n FROM $NEU.ankunft GROUP BY tag) AS a ON a.tag = p.tag
+    LEFT JOIN (SELECT tag, count() AS n FROM $NEU.ankunft WHERE tag BETWEEN '$1' AND '$2' GROUP BY tag) AS a ON a.tag = p.tag
     $joins
     LEFT JOIN (SELECT betriebstag AS tag, 1 AS da FROM $NEU.iris_plan WHERE betriebstag BETWEEN '$1' AND '$2' GROUP BY tag) AS i ON i.tag = p.tag
     LEFT JOIN (SELECT tag, 1 AS da FROM $NEU.gleis_tag GROUP BY tag) AS g ON g.tag = p.tag
@@ -529,7 +546,7 @@ rette() {
 tauschen() {
   gibt_db $NEU || fehler "$NEU gibt es nicht."
   gibt_db $ALT && fehler "$ALT gibt es noch; erst wegräumen."
-  local letzter ab gestern heute p schlecht offene beginn seit vorher jetzt versuch deckt ziel
+  local letzter ab gestern heute p schlecht offene beginn seit vorher jetzt versuch deckt ziel ende
   if [ -n "$(docker ps -q --filter name=oepnv-zweit-auskunft-b-)" ]; then fehler "Ein Ausrollen blieb unfertig, auskunft-b läuft noch. Erst ausrollen.sh."; fi
   dc config -q || fehler "compose.yml oder .env sind ungültig (Meldung oben), nichts getauscht."
   # sonst ließe sich nach dem Tausch nicht unterscheiden, ob er schuld ist
@@ -561,19 +578,21 @@ tauschen() {
   export NEU_VORLADEN=true NEU_AB_TAG=$ab NEU_TAKT=$NEU_TAKT_ENDE NEU_TAGE=9
   for versuch in 1 2 3; do
     auskunft_starten
-    seit=$(date +%s) vorher=""
+    seit=$(date +%s) vorher="" ende=$(($(date +%s) + NEU_SCHREIBEN))
     while :; do
       sleep 10
-      # Tage mit Stand, Sekunden seit dem letzten Stand, Tage mit abweichender Verdichtung
-      jetzt=$(frage "SELECT uniqExactIf(tag, tag < '$heute'), dateDiff('second', max(geschrieben), now()) >= $NEU_RUHE FROM $NEU.ankunft_lauf WHERE tag >= '$ab'")
-      if [ "$jetzt" = "$((NEU_OFFEN_TAGE - 1))"$'\t'1 ] \
+      jetzt=$(letzte_tage "$ab" "$heute")
+      if [ "${jetzt%%$'\t'*}" = "$NEU_OFFEN_TAGE" ] && runde_vorbei \
         && [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:${NEU_PORT_AUSKUNFT:-18292}/bereit")" = 200 ] \
         && [ -z "$(rueckstand $(($(date +%s) - 600)) || echo misslungen)" ] \
         && [ -z "$(schlechte_gleise "$(plan_tage "$ab" "$gestern")" offen || echo misslungen)" ]; then break; fi
-      if [ "$jetzt" != "$vorher" ]; then vorher=$jetzt seit=$(date +%s); fi
-      if [ $(($(date +%s) - seit)) -gt "$NEU_STILLSTAND" ]; then
+      if [ "$jetzt" != "$vorher" ]; then
+        vorher=$jetzt seit=$(date +%s)
+        echo "$(date -u '+%F %T')   ${jetzt%%$'\t'*} von $NEU_OFFEN_TAGE Tagen mit endgültigen Zeilen (${jetzt##*$'\t'})"
+      fi
+      if [ "$(date +%s)" -ge "$ende" ] || [ $(($(date +%s) - seit)) -gt "$NEU_STILLSTAND" ]; then
         dcn logs --tail 20 auskunft >&2 || true
-        fehler "Seit $NEU_STILLSTAND s kein Fortschritt (Protokoll oben; Rückstand: $(rueckstand $(($(date +%s) - 600)) | paste -sd,)). Nichts getauscht."
+        fehler "Die letzten Tage werden nicht fertig: ${jetzt%%$'\t'*} von $NEU_OFFEN_TAGE mit endgültigen Zeilen nach $((($(date +%s) - ende + NEU_SCHREIBEN) / 60)) min (Grenze NEU_SCHREIBEN $((NEU_SCHREIBEN / 60)) min), seit $((($(date +%s) - seit) / 60)) min nichts Neues (Protokoll oben; Rückstand: $(rueckstand $(($(date +%s) - 600)) | paste -sd,)). Nichts getauscht."
       fi
     done
     dcn stop auskunft verarbeiter >/dev/null 2>&1
