@@ -67,6 +67,9 @@ func TestZugUndLinieEcht(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := ch.GleicheAktuelleAb(ctx); err != nil { // Suche und Karte lesen die aktuellen Tabellen
+		t.Fatal(err)
+	}
 	e := einstellungen.Vorgaben().Editor
 	e.Zwischenspeicher = 0
 	v, _ := LadeVerzeichnis(e, vorgabeGattungen)

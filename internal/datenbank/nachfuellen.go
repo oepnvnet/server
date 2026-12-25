@@ -27,13 +27,13 @@ type Nachschritt struct {
 	Dauer   time.Duration
 }
 
-// abweichendVomTag liefert die Tage, an denen tabelle andere Summen hat als ankunft_tag (beide endgültig oder beide
-// vorläufig), die jüngsten zuerst. ankunft_tag führt jede Fassung seit 0.4 mit.
-func (c *ClickHouse) abweichendVomTag(ctx context.Context, tabelle, tagtabelle string) (map[string]uint64, []time.Time, error) {
-	rows, err := c.conn.Query(ctx, abfrageNachfuellenStand, "SELECT tag, sumIf(x, soll = 1) AS s, sumIf(x, soll = 0) AS i FROM (SELECT tag, 1 AS soll, "+SummenAbdruck+" AS x FROM "+tagtabelle+" GROUP BY tag"+
+// abweichendVomTag liefert die Tage, an denen tabelle andere Summen hat als ankunft_tag, die jüngsten zuerst. ankunft_tag führt
+// jede Fassung seit 0.4 mit.
+func (c *ClickHouse) abweichendVomTag(ctx context.Context, tabelle string) (map[string]uint64, []time.Time, error) {
+	rows, err := c.conn.Query(ctx, abfrageNachfuellenStand, "SELECT tag, sumIf(x, soll = 1) AS s, sumIf(x, soll = 0) AS i FROM (SELECT tag, 1 AS soll, "+SummenAbdruck+" AS x FROM ankunft_tag GROUP BY tag"+
 		" UNION ALL SELECT tag, 0, "+SummenAbdruck+" FROM "+tabelle+" GROUP BY tag) GROUP BY tag HAVING s != i ORDER BY tag DESC")
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s lässt sich nicht mit %s vergleichen: %w", tabelle, tagtabelle, err)
+		return nil, nil, fmt.Errorf("%s lässt sich nicht mit ankunft_tag vergleichen: %w", tabelle, err)
 	}
 	defer rows.Close()
 	soll, tage := map[string]uint64{}, []time.Time(nil)
@@ -49,8 +49,8 @@ func (c *ClickHouse) abweichendVomTag(ctx context.Context, tabelle, tagtabelle s
 	return soll, tage, rows.Err()
 }
 
-// FuelleNach baut die Tage neu, deren Inhalt nicht mehr zur Quelle passt: erst ankunft_drittel (endgültige und vorläufige
-// Zeilen), dann gleis_tag, die jüngsten zuerst. Immer läuft nur ein Tag, auf einem Kern und nie, während eine Runde des
+// FuelleNach baut die Tage neu, deren Inhalt nicht mehr zur Quelle passt: erst ankunft_drittel, dann gleis_tag, die
+// jüngsten zuerst. Zuletzt setzt es abgeschlossene Tage in den aktuellen Fassungen neu ein (GleicheAktuelleAb). Immer läuft nur ein Tag, auf einem Kern und nie, während eine Runde des
 // Faktenschreibers verdichtet. Nach jedem ruft es nach auf, dort lässt sich warten oder abbrechen. ganz prüft gleis_tag über alle Tage.
 func (c *ClickHouse) FuelleNach(ctx context.Context, zone string, ganz bool, nach func(Nachschritt) error) (int, error) {
 	n := 0
@@ -69,29 +69,30 @@ func (c *ClickHouse) FuelleNach(ctx context.Context, zone string, ganz bool, nac
 		if !v.Nachfuellen {
 			continue
 		}
-		for _, art := range []func(string) string{func(t string) string { return t }, Offen} {
-			c.bauMu.Lock() // zwischen den Runden: Mitten in einer hätte eine Tabelle die neuen Zeilen schon und die andere nicht
-			soll, tage, err := c.abweichendVomTag(ctx, art(v.Tabelle), art("ankunft_tag"))
-			c.bauMu.Unlock()
-			if err != nil {
+		c.bauMu.Lock() // zwischen den Runden: Mitten in einer hätte eine Tabelle die neuen Zeilen schon und die andere nicht
+		soll, tage, err := c.abweichendVomTag(ctx, v.Tabelle)
+		c.bauMu.Unlock()
+		if err != nil {
+			return n, err
+		}
+		for _, tag := range tage {
+			// Half das Neubauen schon einmal nicht, liegt es an ankunft_tag; das heilt der Faktenschreiber
+			merke, s := v.Tabelle+" "+tagText(tag), soll[tagText(tag)]
+			if alt, ok := c.nachVersucht[merke]; ok && alt == s {
+				continue
+			}
+			if err := schritt(v.Tabelle, tag, func() error {
+				if err := c.tauschePartition(ctx, abfrageNachfuellenBau, tag, v.Tabelle, v.auswahl("ankunft FINAL WHERE tag = '"+tagText(tag)+"'")+" SETTINGS max_threads = 1"); err != nil {
+					return err
+				}
+				return c.gleicheAktuelleAb(ctx) // Leser sehen den Tag gleich, nicht erst nach dem letzten
+			}); err != nil {
 				return n, err
 			}
-			for _, tag := range tage {
-				// Half das Neubauen schon einmal nicht, liegt es an ankunft_tag; das heilt der Faktenschreiber
-				merke, s := art(v.Tabelle)+" "+tagText(tag), soll[tagText(tag)]
-				if alt, ok := c.nachVersucht[merke]; ok && alt == s {
-					continue
-				}
-				if err := schritt(art(v.Tabelle), tag, func() error {
-					return c.tauscheIn(ctx, abfrageNachfuellenBau, tag, v.Tabelle, art(v.Tabelle), v.auswahl(art("ankunft")+" FINAL WHERE tag = '"+tagText(tag)+"'")+" SETTINGS max_threads = 1")
-				}); err != nil {
-					return n, err
-				}
-				if c.nachVersucht == nil {
-					c.nachVersucht = map[string]uint64{}
-				}
-				c.nachVersucht[merke] = s
+			if c.nachVersucht == nil {
+				c.nachVersucht = map[string]uint64{}
 			}
+			c.nachVersucht[merke] = s
 		}
 	}
 	staende, err := c.gleisStaende(ctx, ganz)
@@ -103,7 +104,7 @@ func (c *ClickHouse) FuelleNach(ctx context.Context, zone string, ganz bool, nac
 			return n, err
 		}
 	}
-	return n, nil
+	return n, c.GleicheAktuelleAb(ctx)
 }
 
 // WarteNachgefuellt wartet, bis ankunft_drittel und gleis_tag jeden Tag vor gestern kennen, höchstens so lang. Andere schwere

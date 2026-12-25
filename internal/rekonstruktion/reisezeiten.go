@@ -104,10 +104,10 @@ type reiseSpeicher struct {
 // rechenplaetze begrenzen, wie viele Reisen zugleich rechnen, damit ihr Speicher eine feste Obergrenze hat: Tage von
 // /reise/zeiten (auskunft.reise_zeiten_gleichzeitig) und einzelne Reisen (auskunft.reise_einzeln_gleichzeitig) getrennt,
 // damit eine einzelne Reise nicht hinter einer langen Rechnung wartet.
-type rechenplaetze struct{ tage, einzeln chan struct{} }
+type rechenplaetze struct{ tage, einzeln, ganz chan struct{} }
 
 func neueRechenplaetze(e einstellungen.Auskunft) rechenplaetze {
-	return rechenplaetze{tage: make(chan struct{}, e.ReiseZeitenGleichzeitig), einzeln: make(chan struct{}, e.ReiseGleichzeitig)}
+	return rechenplaetze{tage: make(chan struct{}, e.ReiseZeitenGleichzeitig), einzeln: make(chan struct{}, e.ReiseGleichzeitig), ganz: make(chan struct{}, 1)}
 }
 
 // belege wartet auf einen Platz; frei gibt ihn zurück. Der Fehler ist das Ende der Anfrage.
@@ -123,7 +123,8 @@ func belege(ctx context.Context, plaetze chan struct{}) (frei func(), err error)
 	}
 }
 
-// alle belegt sämtliche Plätze: Solange ein neuer Fahrplan neben dem alten lädt, rechnet keine Reise.
+// alle belegt sämtliche Plätze: Solange ein neuer Fahrplan neben dem alten lädt, rechnet keine Reise. Immer nur einer sammelt
+// (ganz): Zwei hielten sonst je einen Teil und warteten für immer aufeinander.
 func (x rechenplaetze) alle(ctx context.Context) (frei func(), err error) {
 	var belegt []func()
 	frei = func() {
@@ -131,7 +132,7 @@ func (x rechenplaetze) alle(ctx context.Context) (frei func(), err error) {
 			f()
 		}
 	}
-	for _, p := range []chan struct{}{x.tage, x.einzeln} {
+	for _, p := range []chan struct{}{x.ganz, x.tage, x.einzeln} {
 		for range cap(p) {
 			f, err := belege(ctx, p)
 			if err != nil {

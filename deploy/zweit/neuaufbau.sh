@@ -193,35 +193,42 @@ schlechte_tage() {
 }
 
 schlechte_fakten() {
-  local werte t weicht="" joins=""
+  local werte t weicht="" leser="" joins="" gleich="${2:+<}" # offene Tage: Leser sehen auch die Fahrten, die noch unterwegs sind
+  gleich=${gleich:-!=}
   for t in $VERDICHTET; do
     weicht="$weicht${weicht:+, }if(e.n != $t.h, '$t', '')"
     joins="$joins LEFT JOIN (SELECT tag, sum(halte) AS h FROM $NEU.$t GROUP BY tag) AS $t ON $t.tag = p.tag"
+    leser="$leser, if(x_$t.h != x.n, '${t}_aktuell', '')"
+    joins="$joins LEFT JOIN (SELECT tag, sum(halte) AS h FROM $NEU.${t}_aktuell GROUP BY tag) AS x_$t ON x_$t.tag = p.tag"
   done
   weicht="arrayStringConcat(arrayFilter(x -> x != '', [$weicht]), ', ')"
+  leser="arrayStringConcat(arrayFilter(x -> x != '', [if(x.n $gleich a.n, 'ankunft_aktuell', '')$leser]), ', ')"
   werte=$(printf '%s\n' "$1" | awk -F'\t' '{printf "%s(\x27%s\x27,\x27%s\x27)", (NR > 1 ? "," : ""), $1, $3}')
   frage "SELECT p.tag, multiIf(${2:+0 AND }l.fertig != 1, 'nicht abgeschlossen',
         a.n = 0, 'leer',
         a.n < m.mitte * $NEU_MINDESTENS_PROZENT / 100, concat('nur ', toString(a.n), ' Zeilen'),
         a.n != e.n, 'doppelte Zeilen',
         $weicht != '', concat('verdichtete Tabellen weichen ab: ', $weicht),
+        $leser != '', concat('Auswertungen sehen nicht alle Halte: ', $leser),
         a.ohne * 2 > a.n, 'ohne Gemeinden geschrieben',
         ${2:+0 AND }l.fahrplan != concat('$NEU_FAHRPLAN ', p.version), concat('mit anderem Fahrplan: ', l.fahrplan), '') AS grund
     FROM (SELECT * FROM values('tag Date, version String', $werte)) AS p
     LEFT JOIN (SELECT tag, argMax(abgeschlossen, geschrieben) AS fertig, argMax(fahrplan, geschrieben) AS fahrplan FROM $NEU.ankunft_lauf GROUP BY tag) AS l ON l.tag = p.tag
     LEFT JOIN (SELECT tag, count() AS n, countIf(gemeinde IN ('', 'unbekannt')) AS ohne FROM $NEU.ankunft GROUP BY tag) AS a ON a.tag = p.tag
     LEFT JOIN (SELECT tag, count() AS n FROM $NEU.ankunft FINAL GROUP BY tag SETTINGS do_not_merge_across_partitions_select_final = 1) AS e ON e.tag = p.tag
+    LEFT JOIN (SELECT tag, count() AS n FROM $NEU.ankunft_aktuell GROUP BY tag) AS x ON x.tag = p.tag
     $joins
     CROSS JOIN (SELECT median(n) AS mitte FROM (SELECT count() AS n FROM $NEU.ankunft GROUP BY tag)) AS m
     WHERE grund != '' ORDER BY p.tag"
 }
 
-# unfertig VON BIS: Zahl der Tage, die noch nicht abgeschlossen oder nicht ganz verdichtet sind (billig, für die Warteschleife)
+# unfertig VON BIS: Zahl der Tage, die noch nicht abgeschlossen, nicht ganz verdichtet oder für Auswertungen nicht vollständig sind
+# (billig, für die Warteschleife)
 unfertig() {
   local t weicht="" joins=""
-  for t in $VERDICHTET; do
+  for t in $VERDICHTET ankunft_aktuell $(printf '%s_aktuell ' $VERDICHTET); do
     weicht="$weicht OR a.n != $t.h"
-    joins="$joins LEFT JOIN (SELECT tag, sum(halte) AS h FROM $NEU.$t GROUP BY tag) AS $t ON $t.tag = p.tag"
+    joins="$joins LEFT JOIN (SELECT tag, $([ "$t" = ankunft_aktuell ] && echo 'count()' || echo 'sum(halte)') AS h FROM $NEU.$t GROUP BY tag) AS $t ON $t.tag = p.tag"
   done
   frage "SELECT count() FROM (SELECT toDate('$1') + number AS tag FROM numbers(dateDiff('day', toDate('$1'), toDate('$2')) + 1)) AS p
     LEFT JOIN (SELECT tag, argMax(abgeschlossen, geschrieben) AS fertig FROM $NEU.ankunft_lauf GROUP BY tag) AS l ON l.tag = p.tag

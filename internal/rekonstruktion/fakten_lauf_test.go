@@ -23,21 +23,36 @@ type faktenSpeicher struct {
 	stand  map[Datum][2]int64 // bis, abgeschlossen
 	mit    map[Datum]string   // Fahrplan
 	n      map[Datum]uint64   // Zeilen laut Stand
+	feste  map[Datum][][]any  // ein Tag, der gerade ganz neu entsteht
 }
 
-// rundeGanz lädt wie im Betrieb erst alle fälligen Tage am Stück und schreibt dann die Fakten.
+// rundeGanz lädt wie im Betrieb erst alle fälligen Tage am Stück und danach noch einmal nach, und schreibt dann die Fakten.
 func rundeGanz(fs *Faktenschreiber) error {
-	for range len(fs.a.tage) {
-		if _, err := fs.a.ladeFaellige(context.Background()); err != nil {
+	ctx, a := context.Background(), fs.a
+	heute := DatumAus(a.jetzt().In(a.zone))
+	for d := heute - 2; d <= heute; d++ {
+		if a.p.deckt(d) == nil && d.String() >= fs.e.AbTag && (fs.e.BisTag == "" || d.String() <= fs.e.BisTag) {
+			if _, err := a.tag(ctx, a.p, d); err != nil {
+				return err
+			}
+		}
+	}
+	for range 2 { // beim zweiten Mal schließen, die vorbei sind
+		for range len(a.tage) {
+			if _, err := a.ladeFaellige(ctx); err != nil {
+				return err
+			}
+		}
+		if err := a.ladeNach(ctx); err != nil {
 			return err
 		}
 	}
-	return fs.Runde(context.Background())
+	return fs.Runde(ctx)
 }
 
 func (f *faktenSpeicher) FaktenStand(_ context.Context, d Datum) (FaktenStand, error) {
 	s := f.stand[d]
-	return FaktenStand{Bis: s[0], Abgeschlossen: s[1] == 1, Fahrplan: f.mit[d], Zeilen: f.n[d]}, nil
+	return FaktenStand{Bis: s[0], Abgeschlossen: s[1] == 1, Fahrplan: f.mit[d], Zeilen: f.n[d], Vorhanden: uint64(zeilenAm(f, d))}, nil
 }
 
 func (f *faktenSpeicher) SchreibeFakten(_ context.Context, z [][]any) error {
@@ -58,16 +73,27 @@ func (f *faktenSpeicher) SetzeFaktenStand(_ context.Context, d Datum, fahrplan s
 	return nil
 }
 
-func (f *faktenSpeicher) LoescheFakten(_ context.Context, d Datum) error {
-	var rest [][]any
-	for _, z := range f.zeilen {
-		if !z[0].(time.Time).Equal(d.Zeit()) {
-			rest = append(rest, z)
-		}
+func (f *faktenSpeicher) BeginneFeste(_ context.Context, d Datum) error {
+	if f.feste == nil {
+		f.feste = map[Datum][][]any{}
 	}
-	f.zeilen = rest
-	delete(f.stand, d)
+	f.feste[d] = nil
 	return nil
+}
+
+func (f *faktenSpeicher) SchreibeFeste(_ context.Context, d Datum, z [][]any) error {
+	f.feste[d] = append(f.feste[d], z...)
+	return nil
+}
+
+func (f *faktenSpeicher) TauscheFeste(ctx context.Context, d Datum, fahrplan string, _ bool) error {
+	f.SetzeFaktenStand(ctx, d, fahrplan+datenbank.NeuMarke, 1, false, 0)
+	f.setzeEin(d)
+	return nil
+}
+
+func (f *faktenSpeicher) setzeEin(d Datum) {
+	f.zeilen = append(slices.DeleteFunc(slices.Clone(f.zeilen), func(z []any) bool { return z[0].(time.Time).Equal(d.Zeit()) }), f.feste[d]...)
 }
 
 func zeilenAm(f *faktenSpeicher, d Datum) int {
@@ -80,7 +106,7 @@ func zeilenAm(f *faktenSpeicher, d Datum) int {
 	return n
 }
 
-// Neu schreiben: vorgemerkter Tag wird in der nächsten Runde gelöscht und vollständig neu geschrieben, ohne Doppelte.
+// Neu schreiben: Ein vorgemerkter Tag entsteht in der nächsten Runde vollständig neu, ohne Doppelte.
 func TestFaktenNeuSchreiben(t *testing.T) {
 	a := testAuskunft(t)
 	p := a.p
@@ -116,7 +142,6 @@ func TestFaktenNeuSchreiben(t *testing.T) {
 	}
 }
 
-// Ohne Löschfähigkeit des Ziels lehnt der Faktenschreiber das Vormerken ab.
 // Der Neuaufbau rechnet je Fahrplan nur dessen Tage: editor.bis_tag begrenzt die Runde.
 func TestFaktenBisTag(t *testing.T) {
 	a := testAuskunft(t)
@@ -133,15 +158,6 @@ func TestFaktenBisTag(t *testing.T) {
 		if _, da := ziel.stand[tag]; da != soll {
 			t.Errorf("%s geschrieben: %v, erwartet %v", tag, da, soll)
 		}
-	}
-}
-
-func TestFaktenNeuOhneLoescher(t *testing.T) {
-	a := testAuskunft(t)
-	e := einstellungen.Vorgaben().Editor
-	fs := NeuerFaktenschreiber(a, struct{ Faktenziel }{&faktenSpeicher{stand: map[Datum][2]int64{}}}, e, nil, nil)
-	if err := fs.SchreibeNeu(testTag); err == nil {
-		t.Fatal("Fehler erwartet")
 	}
 }
 
@@ -282,6 +298,17 @@ type verdichtungsSpeicher struct {
 	scheitern  int // so viele Aufrufe von VerdichteRunde scheitern noch
 }
 
+func (v *verdichtungsSpeicher) TauscheFeste(ctx context.Context, d Datum, fahrplan string, verdichten bool) error {
+	if v.scheitern > 0 {
+		v.scheitern--
+		return errors.New("ClickHouse weg")
+	}
+	if !verdichten {
+		return errors.New("verdichten erwartet")
+	}
+	return v.faktenSpeicher.TauscheFeste(ctx, d, fahrplan, verdichten)
+}
+
 func (v *verdichtungsSpeicher) VerdichteRunde(_ context.Context, d Datum, runde time.Time, ab, genau bool, faktor float64) (datenbank.Verdichtungsbericht, error) {
 	if v.scheitern > 0 {
 		v.scheitern--
@@ -304,8 +331,9 @@ func (v *verdichtungsSpeicher) AbweichendeTage(context.Context) ([]Datum, error)
 	return v.abweichend, nil
 }
 
-// Der Schreiber gleicht beim ersten Lauf alle Tage ab und rechnet danach je Runde nur die Zeilen dieser Runde ein:
-// die Runde ist der Wert von geschrieben in genau diesen Zeilen. Ohne neue Zeilen kein Aufruf, außer der Tag schließt.
+// Der Schreiber gleicht beim ersten Lauf alle Tage ab. Ein neuer Tag entsteht am Stück mit seinen verdichteten Tabellen; danach
+// rechnet jede Runde nur ihre Zeilen ein: Die Runde ist der Wert von geschrieben in genau diesen Zeilen. Ohne neue Zeilen kein
+// Aufruf, außer der Tag schließt.
 func TestFaktenVerdichtungJeRunde(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	e.AbTag = testTag.String()
@@ -314,48 +342,49 @@ func TestFaktenVerdichtungJeRunde(t *testing.T) {
 	alt := testTag - 3
 
 	a := testAuskunft(t)
+	a.e.EchtzeitGanzTakt = 0
 	p := a.p
 	ziel := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, abweichend: []Datum{alt}}
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
-	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 40), 0) } // Puffer 3 h: Fahrten bis 8:40, der Tag endet 8:55
-	if err := rundeGanz(fs); err != nil {
-		t.Fatal(err)
-	}
-	if len(ziel.zeilen) == 0 {
-		t.Fatal("erste Runde schreibt keine Zeilen")
-	}
-	geschrieben := ziel.zeilen[0][25].(time.Time).UTC().Format(time.DateTime)
-	for _, z := range ziel.zeilen {
-		if z[25].(time.Time).UTC().Format(time.DateTime) != geschrieben {
-			t.Fatalf("Zeilen einer Runde mit verschiedenem geschrieben: %v, %v", z[25], geschrieben)
+	um := func(h, m int) { a.jetzt = func() time.Time { return time.Unix(zeit(p, h, m), 0) } }
+	runde := func(erwartet ...string) {
+		t.Helper()
+		ziel.aufrufe = nil
+		if err := rundeGanz(fs); err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(ziel.aufrufe) != fmt.Sprint(erwartet) {
+			t.Fatalf("%s: Aufrufe %v, erwartet %v", a.jetzt().In(p.Zone).Format("15:04"), ziel.aufrufe, erwartet)
 		}
 	}
-	// die erste Runde mit Zeilen nach dem Start prüft genau (doppelte Zeilen einer abgebrochenen Runde vor dem Start)
-	erwartet := []string{alt.String() + " prüfen false", testTag.String() + " " + geschrieben + " genau false"}
-	if fmt.Sprint(ziel.aufrufe) != fmt.Sprint(erwartet) || ziel.faktor != 3.5 {
-		t.Fatalf("Aufrufe %v (Faktor %v), erwartet %v (3.5)", ziel.aufrufe, ziel.faktor, erwartet)
+	um(11, 25) // Puffer 3 h: Fahrten bis 8:25, der Tag endet 8:55
+	runde(alt.String() + " prüfen false")
+	n := len(ziel.zeilen)
+	if n == 0 {
+		t.Fatal("erste Runde schreibt keine Zeilen")
 	}
-	// gleiche Zeit: nichts Neues, kein Aufruf, kein zweiter Abgleich
-	ziel.aufrufe = nil
-	if err := rundeGanz(fs); err != nil {
-		t.Fatal(err)
+	runde() // gleiche Zeit: nichts Neues
+	um(11, 40)
+	geschrieben := a.jetzt().UTC().Format(time.DateTime)
+	runde(testTag.String() + " " + geschrieben + " false")
+	if ziel.faktor != 3.5 || ziel.abgleiche != 1 || len(ziel.zeilen) == n {
+		t.Fatalf("Faktor %v, %d Abgleiche, %d Zeilen (vorher %d)", ziel.faktor, ziel.abgleiche, len(ziel.zeilen), n)
 	}
-	if len(ziel.aufrufe) != 0 || ziel.abgleiche != 1 {
-		t.Fatalf("Runde ohne neue Zeilen: Aufrufe %v, Abgleiche %d", ziel.aufrufe, ziel.abgleiche)
+	for i, z := range ziel.zeilen {
+		if g := z[25].(time.Time).UTC().Format(time.DateTime); (g == geschrieben) != (i >= n) {
+			t.Fatalf("Zeile %d: geschrieben %s", i, g)
+		}
 	}
-	// nächster Tag: der Testtag schließt mit seinen letzten Fahrten
-	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
-	if err := rundeGanz(fs); err != nil {
-		t.Fatal(err)
-	}
-	if len(ziel.aufrufe) == 0 || !strings.HasPrefix(ziel.aufrufe[0], testTag.String()+" ") || !strings.HasSuffix(ziel.aufrufe[0], " true") ||
-		strings.Contains(ziel.aufrufe[0], "genau") {
-		t.Fatalf("Abschluss des Testtags (ohne genau, die Runde davor lief durch): %v", ziel.aufrufe)
-	}
+	// Neustart: Die erste Runde mit Zeilen prüft genau (doppelte Zeilen einer Runde, die davor abbrach)
+	fs = NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	um(11, 52)
+	runde(alt.String()+" prüfen false", testTag.String()+" "+a.jetzt().UTC().Format(time.DateTime)+" genau false")
+	um(12, 0) // der Testtag schließt mit seiner letzten Fahrt
+	runde(testTag.String() + " " + a.jetzt().UTC().Format(time.DateTime) + " true")
 }
 
-// Bricht die Verdichtung einer Runde ab, prüft die nächste Runde den Tag zuerst, auch wenn er inzwischen nichts
-// Neues mehr bekommt (sonst fehlten die Zeilen der abgebrochenen Runde bis zum nächsten Start).
+// Bricht die Verdichtung einer Runde ab, prüft die nächste Runde den Tag zuerst (sonst fehlten die Zeilen der abgebrochenen Runde)
+// und die nächsten Zeilen genau.
 func TestFaktenVerdichtungNachAbbruch(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	e.AbTag = testTag.String()
@@ -363,82 +392,133 @@ func TestFaktenVerdichtungNachAbbruch(t *testing.T) {
 	a := testAuskunft(t)
 	a.e.EchtzeitGanzTakt = 0
 	p := a.p
-	ziel := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, scheitern: 1}
+	ziel := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}}
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
-	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 40), 0) } // Puffer 3 h: Fahrten bis 8:40, der Tag endet 8:55
-	if err := rundeGanz(fs); err == nil {
-		t.Fatal("Fehler der Verdichtung erwartet")
-	}
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 25), 0) } // Puffer 3 h: Fahrten bis 8:25
 	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(ziel.aufrufe) != fmt.Sprint([]string{testTag.String() + " prüfen false"}) {
-		t.Fatalf("nach dem Abbruch erwartet eine Prüfung des Testtags, gelesen %v", ziel.aufrufe)
+	ziel.scheitern = 1
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 40), 0) }
+	if err := rundeGanz(fs); err == nil {
+		t.Fatal("Fehler der Verdichtung erwartet")
 	}
-	// die nächste Runde mit Zeilen prüft genau
-	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 52), 0) }
 	ziel.aufrufe = nil
 	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
-	if len(ziel.aufrufe) != 1 || !strings.Contains(ziel.aufrufe[0], " genau ") {
-		t.Fatalf("nach dem Abbruch erwartet genaue Prüfung der nächsten Runde mit Zeilen: %v", ziel.aufrufe)
+	if len(ziel.aufrufe) != 2 || ziel.aufrufe[0] != testTag.String()+" prüfen false" || !strings.Contains(ziel.aufrufe[1], " genau ") {
+		t.Fatalf("nach dem Abbruch erwartet erst eine Prüfung des Testtags, dann seine Zeilen genau: %v", ziel.aufrufe)
 	}
 }
 
-// offenerSpeicher nimmt neben den endgültigen auch die vorläufigen Zeilen auf und merkt sich, ob je eine Fahrt in
-// beiden stand.
+// offenerSpeicher nimmt neben den endgültigen auch die vorläufigen Zeilen auf. aktuell ist der ganze Tag, wie ihn Leser sehen; er
+// wechselt nur in TauscheOffene. abbruch lässt eine Änderung scheitern, bevor sie wirkt.
 type offenerSpeicher struct {
 	*faktenSpeicher
-	offen, bau  map[Datum][][]any
-	doppelt     []string
-	tauschFehl  bool
-	schreibFehl bool
+	offen, bau, aktuell map[Datum][][]any
+	doppelt             []string // Zeilen, die Leser je doppelt sahen
+	weniger             []string // Tage, die beim Tausch je Zeilen verloren
+	zuFrueh             []string // Stände, die kamen, bevor Leser den Tag sahen
+	abbruch             func(was string) error
+}
+
+func neuerOffenerSpeicher() *offenerSpeicher {
+	return &offenerSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, offen: map[Datum][][]any{}, bau: map[Datum][][]any{}, aktuell: map[Datum][][]any{}}
+}
+
+func (o *offenerSpeicher) breche(was string) error {
+	if o.abbruch == nil {
+		return nil
+	}
+	return o.abbruch(was)
 }
 
 func (o *offenerSpeicher) BeginneOffene(_ context.Context, d Datum) error {
+	if err := o.breche("vorläufige"); err != nil {
+		return err
+	}
 	o.bau[d] = nil
 	return nil
 }
 
 func (o *offenerSpeicher) SchreibeOffene(_ context.Context, d Datum, z [][]any) error {
+	if err := o.breche("vorläufige"); err != nil {
+		return err
+	}
 	o.bau[d] = append(o.bau[d], z...)
 	return nil
 }
 
 func (o *offenerSpeicher) TauscheOffene(_ context.Context, d Datum, _ bool) error {
-	if o.tauschFehl {
-		return errors.New("ClickHouse voll")
+	if err := o.breche("tausch"); err != nil {
+		return err
 	}
-	o.offen[d] = o.bau[d]
-	return nil
-}
-
-func (o *offenerSpeicher) LeereOffene(_ context.Context, d Datum) error {
-	delete(o.offen, d)
-	return nil
-}
-
-func (o *offenerSpeicher) ErsetzeFakten(ctx context.Context, d Datum, _ bool) error {
-	if o.tauschFehl {
-		return errors.New("ClickHouse voll")
-	}
-	o.offen[d] = o.bau[d]
-	return o.LoescheFakten(ctx, d)
-}
-
-func (o *offenerSpeicher) SchreibeFakten(ctx context.Context, z [][]any) error {
-	if o.schreibFehl {
-		return errors.New("ClickHouse voll")
-	}
-	for _, neu := range z {
-		for _, alt := range o.offen[DatumAus(neu[0].(time.Time))] {
-			if neu[1] == alt[1] {
-				o.doppelt = append(o.doppelt, fmt.Sprint(neu[1]))
-			}
+	var ganz [][]any
+	da := map[string]bool{}
+	for _, z := range slices.Concat(o.zeilen, o.bau[d]) {
+		if !z[0].(time.Time).Equal(d.Zeit()) {
+			continue
 		}
+		if k := fmt.Sprint(d, " ", z[1], " ", z[2]); da[k] {
+			o.doppelt = append(o.doppelt, k)
+		} else {
+			da[k] = true
+		}
+		ganz = append(ganz, z)
 	}
+	if len(ganz) < len(o.aktuell[d]) {
+		o.weniger = append(o.weniger, fmt.Sprintf("%s: %d statt %d", d, len(ganz), len(o.aktuell[d])))
+	}
+	o.offen[d], o.aktuell[d] = o.bau[d], ganz
+	return nil
+}
+
+func (o *offenerSpeicher) BeginneFeste(ctx context.Context, d Datum) error {
+	if err := o.breche("endgültige"); err != nil {
+		return err
+	}
+	return o.faktenSpeicher.BeginneFeste(ctx, d)
+}
+
+func (o *offenerSpeicher) SchreibeFeste(ctx context.Context, d Datum, z [][]any) error {
+	if err := o.breche("endgültige"); err != nil {
+		return err
+	}
+	return o.faktenSpeicher.SchreibeFeste(ctx, d, z)
+}
+
+func (o *offenerSpeicher) TauscheFeste(ctx context.Context, d Datum, fahrplan string, _ bool) error {
+	if err := o.breche("endgültige"); err != nil {
+		return err
+	}
+	o.faktenSpeicher.SetzeFaktenStand(ctx, d, fahrplan+datenbank.NeuMarke, 1, false, 0)
+	if err := o.breche("endgültige"); err != nil {
+		return err
+	}
+	o.setzeEin(d)
+	return nil
+}
+
+// SchreibeFakten hält wie ReplacingMergeTree je Halt einer Fahrt nur die letzte Zeile.
+func (o *offenerSpeicher) SchreibeFakten(ctx context.Context, z [][]any) error {
+	if err := o.breche("endgültige"); err != nil {
+		return err
+	}
+	o.zeilen = slices.DeleteFunc(slices.Clone(o.zeilen), func(alt []any) bool {
+		return slices.ContainsFunc(z, func(neu []any) bool { return neu[0] == alt[0] && neu[1] == alt[1] && neu[2] == alt[2] })
+	})
 	return o.faktenSpeicher.SchreibeFakten(ctx, z)
+}
+
+func (o *offenerSpeicher) SetzeFaktenStand(ctx context.Context, d Datum, fahrplan string, bis int64, ab bool, n uint64) error {
+	if err := o.breche("stand"); err != nil {
+		return err
+	}
+	if n := zeilenAm(o.faktenSpeicher, d) + len(o.offen[d]); bis > 1 && n != len(o.aktuell[d]) { // Befund 74: der Stand vor den Lesern
+		o.zuFrueh = append(o.zuFrueh, fmt.Sprintf("%s: Leser sehen %d von %d Zeilen", d, len(o.aktuell[d]), n))
+	}
+	return o.faktenSpeicher.SetzeFaktenStand(ctx, d, fahrplan, bis, ab, n)
 }
 
 func halteJe(zeilen [][]any, d Datum) string {
@@ -456,7 +536,7 @@ func halteJe(zeilen [][]any, d Datum) string {
 func TestFaktenLaufenderTag(t *testing.T) {
 	a := testAuskunft(t)
 	p := a.p
-	ziel := &offenerSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, offen: map[Datum][][]any{}, bau: map[Datum][][]any{}}
+	ziel := neuerOffenerSpeicher()
 	e := einstellungen.Vorgaben().Editor
 	e.AbTag = testTag.String()
 	e.SchreibStapel = 2 // kleine Stapel, anderer Wert als die Vorgabe
@@ -490,35 +570,39 @@ func TestFaktenLaufenderTag(t *testing.T) {
 	}
 }
 
-// Lassen sich die vorläufigen Zeilen nicht ersetzen, bleiben die alten, und die Fahrten werden erst danach endgültig: Sonst zählten
-// sie doppelt oder gar nicht. Scheitern die endgültigen, stehen ihre Fahrten wieder vorläufig da.
+// Scheitert ein Schritt einer Runde, sehen die Leser weiter den Tag von vorher, vollständig; die nächste Runde holt alles nach.
 func TestFaktenVorlaeufigScheitert(t *testing.T) {
 	a := testAuskunft(t)
 	p := a.p
-	ziel := &offenerSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, offen: map[Datum][][]any{}, bau: map[Datum][][]any{}}
+	ziel := neuerOffenerSpeicher()
 	e := einstellungen.Vorgaben().Editor
 	e.AbTag = testTag.String()
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
-	a.jetzt = func() time.Time { return time.Unix(zeit(p, 8, 12), 0) }
-	if err := rundeGanz(fs); err != nil || len(ziel.offen[testTag]) == 0 {
-		t.Fatalf("erste Runde: %v, vorläufig %v", err, ziel.offen)
+	for _, m := range []int{25, 32} { // 11:25: endgültig bis 8:25
+		a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, m), 0) }
+		if err := rundeGanz(fs); err != nil {
+			t.Fatal(err)
+		}
 	}
-	ziel.tauschFehl = true
-	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 40), 0) }
-	vorher := halteJe(ziel.offen[testTag], testTag)
-	if err := rundeGanz(fs); err == nil || len(ziel.zeilen) > 0 || halteJe(ziel.offen[testTag], testTag) != vorher {
-		t.Fatalf("Tausch scheitert: %v, endgültig %d Zeilen, vorläufig %v", err, len(ziel.zeilen), ziel.offen)
+	const ganz = "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]"
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 10), 0) }
+	for _, was := range []string{"endgültige", "stand", "vorläufige", "tausch"} {
+		ziel.abbruch = func(x string) error {
+			if x == was {
+				return errors.New("ClickHouse voll")
+			}
+			return nil
+		}
+		if err := rundeGanz(fs); err == nil || halteJe(ziel.aktuell[testTag], testTag) != ganz {
+			t.Fatalf("%s scheitert: %v, Leser sehen %s", was, err, halteJe(ziel.aktuell[testTag], testTag))
+		}
 	}
-	ziel.tauschFehl, ziel.schreibFehl = false, true
-	if err := rundeGanz(fs); err == nil || len(ziel.zeilen) > 0 || halteJe(ziel.offen[testTag], testTag) != "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]" {
-		t.Fatalf("Schreiben scheitert: %v, endgültig %d Zeilen, vorläufig %s", err, len(ziel.zeilen), halteJe(ziel.offen[testTag], testTag))
-	}
-	ziel.schreibFehl = false
+	ziel.abbruch = nil
 	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
-	if g, o := halteJe(ziel.zeilen, testTag), halteJe(ziel.offen[testTag], testTag); g != "map[F1:3 F2:2 F4:2 F5:2]" || o != "map[F3:2 F6:2 F7:2]" || len(ziel.doppelt) != 0 {
-		t.Fatalf("endgültig %s, vorläufig %s, doppelt %v", g, o, ziel.doppelt)
+	if g, x := halteJe(ziel.zeilen, testTag), halteJe(ziel.aktuell[testTag], testTag); g != ganz || x != ganz || len(ziel.doppelt)+len(ziel.weniger)+len(ziel.zuFrueh) > 0 || ziel.stand[testTag][1] != 1 {
+		t.Fatalf("endgültig %s, Leser sehen %s, doppelt %v, weniger %v", g, x, ziel.doppelt, ziel.weniger)
 	}
 }
 
@@ -614,16 +698,15 @@ func TestFaktenAbschlussNachVerdichten(t *testing.T) {
 	if err := rundeGanz(NeuerFaktenschreiber(a, ziel, e, nil, nil)); err == nil {
 		t.Fatal("Fehler beim Verdichten erwartet")
 	}
-	n := zeilenAm(ziel.faktenSpeicher, testTag)
-	if ziel.stand[testTag][1] == 1 || n == 0 {
+	if ziel.stand[testTag][1] == 1 {
 		t.Fatalf("Tag trotz fehlender Verdichtung abgeschlossen: %v", ziel.stand)
 	}
 	// Neustart: ein neuer Schreiber kennt den abgebrochenen Tag nicht
 	if err := rundeGanz(NeuerFaktenschreiber(a, ziel, e, nil, nil)); err != nil {
 		t.Fatal(err)
 	}
-	if ziel.stand[testTag][1] != 1 || zeilenAm(ziel.faktenSpeicher, testTag) != n || ziel.n[testTag] != uint64(n) {
-		t.Fatalf("Stand %v, Zeilen %d (vorher %d), gemeldet %d", ziel.stand, zeilenAm(ziel.faktenSpeicher, testTag), n, ziel.n[testTag])
+	if n := zeilenAm(ziel.faktenSpeicher, testTag); ziel.stand[testTag][1] != 1 || n != 15 || ziel.n[testTag] != uint64(n) {
+		t.Fatalf("Stand %v, Zeilen %d, gemeldet %d", ziel.stand, n, ziel.n[testTag])
 	}
 }
 
@@ -658,7 +741,7 @@ func TestTagLaedtAmStueckNeu(t *testing.T) {
 	ctx := context.Background()
 	e := einstellungen.Vorgaben().Editor
 	e.AbTag, e.BisTag = testTag.String(), testTag.String()
-	ziel := &offenerSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, offen: map[Datum][][]any{}, bau: map[Datum][][]any{}}
+	ziel := neuerOffenerSpeicher()
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	for _, f := range []struct {
 		h, m  int
@@ -730,7 +813,7 @@ func TestFaktenNeuerFahrplanAbMorgen(t *testing.T) {
 	ctx := context.Background()
 	e := einstellungen.Vorgaben().Editor
 	e.AbTag, e.BisTag = testTag.String(), testTag.String()
-	ziel := &offenerSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, offen: map[Datum][][]any{}, bau: map[Datum][][]any{}}
+	ziel := neuerOffenerSpeicher()
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	for _, f := range []struct {
 		wann          string

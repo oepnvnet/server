@@ -23,8 +23,9 @@ type ClickHouse struct {
 	basisMu       sync.Mutex
 	verdichtBasis map[string]uint64 // Zeilen je verdichteter Tabelle und Tag nach dem letzten Zusammenfassen
 
-	bauMu        sync.Mutex        // hält, wer verdichtete Tabellen schreibt: eine Runde des Faktenschreibers oder ein Tag von FuelleNach
-	nachVersucht map[string]uint64 // nachgefüllte Tage je Tabelle mit dem Abdruck, der herauskommen sollte (unter FuelleNach allein)
+	bauMu        sync.Mutex                   // hält, wer verdichtete Tabellen schreibt: eine Runde des Faktenschreibers oder ein Tag von FuelleNach
+	abbruch      func(anweisung string) error // nur in Tests: bricht vor einer Anweisung an den Fakten ab
+	nachVersucht map[string]uint64            // nachgefüllte Tage je Tabelle mit dem Abdruck, der herauskommen sollte (unter FuelleNach allein)
 }
 
 var (
@@ -79,7 +80,7 @@ func Verbinde(ctx context.Context, e einstellungen.ClickHouse, passwort string) 
 		}
 	}
 	c := &ClickHouse{conn: conn}
-	if err := c.legeOffeneAn(ctx); err != nil {
+	if err := c.legeAktuelleAn(ctx); err != nil {
 		conn.Close()
 		return nil, err
 	}
