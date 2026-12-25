@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +95,9 @@ func TestOffeneFakten(t *testing.T) {
 		if err := c.TauscheOffene(ctx, tag, true); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := c.SetzeAnkunftStand(ctx, tag, "test", tag.Add(9*time.Hour), false, 0); err != nil { // ein offener Tag
+		t.Fatal(err)
 	}
 	offen(zeilen("a", 3), zeilen("b", 1))
 	pruefe("beide unterwegs", 4, 2, 0)
@@ -375,6 +379,15 @@ func TestAktuelleUmstellenEcht(t *testing.T) {
 	}
 	if g := halte(); g != halteText(13, 12) {
 		t.Fatalf("abgeglichen: %s", g)
+	}
+	// Baut der Abgleich nach einem Start einen abgeschlossenen Tag neu, sehen Leser ihn sofort
+	exec("ALTER TABLE ankunft_linie DROP PARTITION '" + tagText(zu) + "'")
+	exec("ALTER TABLE ankunft_linie_aktuell DROP PARTITION '" + tagText(zu) + "'")
+	if b, err := c.PruefeVerdichtung(ctx, zu, false, false, 2); err != nil || !slices.Contains(b.NeuGebaut, "ankunft_linie") {
+		t.Fatal(b, err)
+	}
+	if g := halte(); g != halteText(13, 12) {
+		t.Fatalf("nach dem Abgleich: %s", g)
 	}
 	// Ein Dienst mit älterer Version macht wieder Sichten daraus; die nächste Runde stellt sie um
 	for _, x := range faktenTabellen() {

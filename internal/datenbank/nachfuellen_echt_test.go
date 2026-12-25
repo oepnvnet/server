@@ -103,6 +103,9 @@ func TestNachfuellenNachAeltererVersionEcht(t *testing.T) {
 		schritte = nil
 		if _, err := c.FuelleNach(ctx, "Europe/Berlin", true, func(s Nachschritt) error {
 			schritte = append(schritte, s.Tabelle+" "+tagText(s.Tag))
+			if v := "SELECT sum(halte), sum(verspaetung_summe) FROM %s WHERE tag = '" + tagText(s.Tag) + "'"; s.Tabelle != "gleis_tag" && text(fmt.Sprintf(v, s.Tabelle)) != text(fmt.Sprintf(v, Aktuell(s.Tabelle))) {
+				t.Errorf("%s am %s: Leser sehen den nachgefüllten Tag nicht", s.Tabelle, tagText(s.Tag))
+			}
 			return nil
 		}); err != nil {
 			t.Fatal(err)

@@ -133,7 +133,7 @@ func (c *ClickHouse) VerdichteAnkunft(ctx context.Context, tag time.Time) error 
 			return err
 		}
 	}
-	return nil
+	return c.GleicheAktuelleAb(ctx)
 }
 
 // verdichteTabelle baut eine verdichtete Tabelle für einen Tag neu (Bautabelle, Tausch der Partition).
@@ -287,6 +287,11 @@ func (c *ClickHouse) pruefeVerdichtung(ctx context.Context, tag time.Time, abges
 		for _, t := range slices.Concat(b.NeuGebaut, b.Zusammengefasst) {
 			c.merkeBasis(t, tag, s.zeilen[t])
 		}
+	}
+	if b.Doppelte || len(b.NeuGebaut)+len(b.Zusammengefasst) > 0 {
+		// Leser sehen die aktuellen Tabellen. Einen offenen Tag setzt die Runde selbst neu ein; einen abgeschlossenen fasst sonst
+		// niemand mehr an, etwa beim Abgleich nach dem Start.
+		return b, c.gleicheAktuelleAb(ctx)
 	}
 	return b, nil
 }

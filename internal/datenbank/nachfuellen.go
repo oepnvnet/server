@@ -82,7 +82,10 @@ func (c *ClickHouse) FuelleNach(ctx context.Context, zone string, ganz bool, nac
 				continue
 			}
 			if err := schritt(v.Tabelle, tag, func() error {
-				return c.tauschePartition(ctx, abfrageNachfuellenBau, tag, v.Tabelle, v.auswahl("ankunft FINAL WHERE tag = '"+tagText(tag)+"'")+" SETTINGS max_threads = 1")
+				if err := c.tauschePartition(ctx, abfrageNachfuellenBau, tag, v.Tabelle, v.auswahl("ankunft FINAL WHERE tag = '"+tagText(tag)+"'")+" SETTINGS max_threads = 1"); err != nil {
+					return err
+				}
+				return c.gleicheAktuelleAb(ctx) // Leser sehen den Tag gleich, nicht erst nach dem letzten
 			}); err != nil {
 				return n, err
 			}
@@ -91,9 +94,6 @@ func (c *ClickHouse) FuelleNach(ctx context.Context, zone string, ganz bool, nac
 			}
 			c.nachVersucht[merke] = s
 		}
-	}
-	if err := c.GleicheAktuelleAb(ctx); err != nil {
-		return n, err
 	}
 	staende, err := c.gleisStaende(ctx, ganz)
 	if err != nil {
@@ -104,7 +104,7 @@ func (c *ClickHouse) FuelleNach(ctx context.Context, zone string, ganz bool, nac
 			return n, err
 		}
 	}
-	return n, nil
+	return n, c.GleicheAktuelleAb(ctx)
 }
 
 // WarteNachgefuellt wartet, bis ankunft_drittel und gleis_tag jeden Tag vor gestern kennen, höchstens so lang. Andere schwere
