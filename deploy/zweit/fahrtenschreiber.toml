@@ -41,6 +41,10 @@ reise_zeiten_gleichzeitig = 1
 sperr_laender = ["cn"]
 sperr_ordner = "/tage/sperrlisten"
 
+# noch aus: API und MCP-Server antworten mit 404, bis die Lizenz der weitergegebenen Daten feststeht
+[api]
+aktiv = false
+
 [quellen.callabike]
 aktiv = true
 [quellen.callabike_stammdaten]
