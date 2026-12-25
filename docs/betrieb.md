@@ -63,7 +63,7 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
   Sichern und beim Beenden, und schreibt die Datei ohne Einrückung (154 MB statt 648 MB) und alle 5 statt jede Minute
   (`rohspeicher.zustand_sichern`; rund 0,5 MB/s statt 11 MB/s). Ein später doch wieder abgerufener Strom beginnt wie ein neuer;
   ein Absturz verliert höchstens fünf Minuten Gedächtnis und legt dann einzelne Antworten doppelt ab.
-- Abrufe bei IRIS (`quellen.iris`): 600 in der Minute, mehr nicht. Bis 0.18.21 ging der Sammler reihum über alle 17.487 Stationen,
+- Abrufe bei IRIS (`quellen.iris`): 600 in der Minute, mehr nicht. Bis 0.18.24 ging der Sammler reihum über alle 17.487 Stationen,
   eine Runde dauerte 57 Minuten, nach einem Neustart zwei Stunden. Seitdem bestimmt der Plan die Reihenfolge (`internal/quellen/iris.go`):
   - Pläne der Stationen mit Verkehr (rund 7.500 mit einem Zug in den letzten 14 Tagen) liegen mindestens eine Stunde im Voraus vor.
   - Änderungen: Bahnhöfe ab `gross_ab` Zügen in der nächsten Stunde alle `gross_abstand`, jeder andere spätestens nach
@@ -71,7 +71,7 @@ Server, eigene Zugangsdaten zu den Datenquellen und eigene Pfade.
     Fährt in der nächsten Stunde keiner, genügt `ruhe_abstand`. Eine Prognose verschiebt den Zug auch hier.
   - Zwischen zwei `fchg` (alle Änderungen eines Bahnhofs, bis 370 kB) fragt der Sammler bei kurzem Abstand `rchg`: dieselben Meldungen,
     aber nur die der letzten zwei Minuten, unter 1 kB. Beide landen in `iris_aenderung`. Spätestens nach `voll_abstand` kommt wieder `fchg`.
-  - Die übrigen rund 10.000 Stationen fragt er alle sechs Stunden nach Änderungen; `fchg` nennt vergangene Züge noch mehr als zwölf
+  - Die übrigen rund 10.000 Stationen fragt er etwa alle sechs Stunden nach Änderungen; `fchg` nennt vergangene Züge noch mehr als zwölf
     Stunden. Ihre Pläne holt er trotzdem jede Stunde, wenn Platz ist, höchstens zehn Stunden später (IRIS hat sie zwölf): Vier bis
     zwölf Stationen am Tag sehen ihren ersten Zug, meist einen Ersatzbus in der Nacht.
   - Nach einem Neustart weiß er aus der Zustandsdatei, welche Pläne er hat, wo Züge fahren (`iris-verkehr/<eva>`) und wann er wo zuletzt

@@ -7,7 +7,7 @@ in Konfiguration, Datenformat oder API.
 
 - Verspätungen von Zügen erreichen uns früher, mit gleich vielen Abrufen: Der Sammler fragt IRIS nicht mehr reihum bei allen 17.487
   Stationen, eine Runde dauerte 57 Minuten. Große Bahnhöfe kommen jetzt alle zwei Minuten dran, alle anderen
-  spätestens alle 20 Minuten, solange dort Züge fahren.
+  meist spätestens alle 20 Minuten, solange dort Züge fahren.
   Neue Einstellungen unter `quellen.iris`: `gross_ab`, `gross_abstand`, `voll_abstand`, `vor_halt`, `hoechst_abstand`, `ruhe_abstand`;
   `pro_takt` zählt jetzt Abrufe statt Bahnhöfe.
 

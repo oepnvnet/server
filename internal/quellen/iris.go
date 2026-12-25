@@ -223,8 +223,8 @@ func (q *IRIS) dringend(jetzt time.Time, n int) []*irisStation {
 }
 
 // wert sagt, was ein Abruf der Station jetzt bringt; 0: nichts. Es zählt jeder Zug, der in den nächsten vor_halt fährt und seit
-// seinem letzten Stand nicht mehr angesehen wurde, ein Drittel davon ein Zug, dessen Zeit seitdem verstrich, und doppelt, wie weit
-// der letzte Abruf über den Abstand hinaus ist, der für die Station gilt.
+// seinem letzten Stand nicht mehr angesehen wurde, ein Drittel davon ein Zug, dessen Zeit seitdem verstrich, und wie weit der letzte
+// Abruf über den Abstand hinaus ist, der für die Station gilt: im Quadrat, damit auch an vollen Tagen keine lange wartet.
 func (q *IRIS) wert(s *irisStation, jetzt time.Time) float64 {
 	alter, t := jetzt.Sub(s.letzter), jetzt.Unix()
 	if alter < q.e.GrossAbstand.D() || jetzt.Before(s.ruhtBis) {
@@ -261,7 +261,8 @@ func (q *IRIS) wert(s *irisStation, jetzt time.Time) float64 {
 	}
 	w := float64(offen) + float64(verstrichen)/3
 	if alter >= abstand {
-		w += 2 * min(float64(alter)/float64(abstand), 5) // nie gefragt ist nicht unendlich dringend
+		ueber := min(float64(alter)/float64(abstand), 3) // nie gefragt ist nicht unendlich dringend
+		w += 2 * ueber * ueber
 	}
 	if w == 0 {
 		s.ruhtBis = jetzt.Add(irisRechenpause)

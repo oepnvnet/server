@@ -354,3 +354,24 @@ func TestIRISHoltPlanDerDoppeltenStundeEinmal(t *testing.T) {
 		}
 	}
 }
+
+// Auch wenn die Abrufe den ganzen Tag nicht reichen, kommt eine stille Station dran, bevor fchg ihre Züge vergisst.
+func TestIRISVergisstStilleStationNicht(t *testing.T) {
+	w := neueWelt(t)
+	liste := []string{"900"}
+	for i := range 110 {
+		eva := fmt.Sprint(100 + i)
+		liste = append(liste, eva)
+		w.takt(eva, irisBeginn, 3*time.Minute, 20*32)
+	}
+	q := w.quelle(1, liste...)
+	q.e.Intervall = einstellungen.Dauer(10 * time.Second)
+	w.laufe(q, irisBeginn, 30*time.Hour)
+	vorher := irisBeginn
+	for _, a := range append(w.von("900", "fchg", "rchg"), weltAbruf{zeit: irisBeginn.Add(30 * time.Hour)}) {
+		if d := a.zeit.Sub(vorher); d > 11*time.Hour {
+			t.Fatalf("%s ohne Abruf vor %s", d, a.zeit)
+		}
+		vorher = a.zeit
+	}
+}
