@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.25 (25.12.2026)
+
 - Verspätungen von Zügen erreichen uns früher, mit gleich vielen Abrufen: Der Sammler fragt IRIS nicht mehr reihum bei allen 17.487
   Stationen, eine Runde dauerte 57 Minuten. Große Bahnhöfe kommen jetzt alle zwei Minuten dran, alle anderen
   meist spätestens alle 20 Minuten, solange dort Züge fahren.
