@@ -20,7 +20,7 @@ import (
 
 type testQuelle struct {
 	p      *Fahrplan
-	ladung int
+	ladung atomic.Int32 // Tage laden nebeneinander nach
 }
 
 func (q *testQuelle) NeuesteVersion(context.Context, string) (string, error) { return q.p.Version, nil }
@@ -28,7 +28,7 @@ func (q *testQuelle) LadeFahrplan(context.Context, string, string, *time.Locatio
 	return q.p, nil
 }
 func (q *testQuelle) LadeEchtzeit(_ context.Context, p *Fahrplan, z *Zeitleiste, _ Echtzeitplan) error {
-	q.ladung++
+	q.ladung.Add(1)
 	if z.Datum == testTag && z.Stand("rt") == 0 {
 		// F4 fällt aus, gemeldet um 7:00
 		z.Fuege(p, "rt", 3, []uint32{1}, []uint32{uint32(zeit(p, 7, 0))}, []int64{0}, []int64{0}, []uint8{0}, []uint8{3})
@@ -117,9 +117,9 @@ func TestAuskunftUndHTTP(t *testing.T) {
 		}
 	}
 	// Nachladen: Tage ab gestern werden aufgefrischt
-	vorher := q.ladung
-	if err := a.Aktualisiere(context.Background()); err != nil || q.ladung <= vorher {
-		t.Fatalf("Nachladen: %v, %d → %d", err, vorher, q.ladung)
+	vorher := q.ladung.Load()
+	if err := a.Aktualisiere(context.Background()); err != nil || q.ladung.Load() <= vorher {
+		t.Fatalf("Nachladen: %v, %d → %d", err, vorher, q.ladung.Load())
 	}
 }
 

@@ -226,14 +226,14 @@ func TestAuskunftTagDateien(t *testing.T) {
 		}
 		a1.tagDateienLaufen.Wait()
 		pfad := filepath.Join(dir, "tag-"+testTag.String()+tagDateiEndung)
-		if _, err := os.Stat(pfad); err != nil || q1.ladung != 1 {
-			t.Fatalf("Datei nicht geschrieben: %v, %d Ladungen", err, q1.ladung)
+		if _, err := os.Stat(pfad); err != nil || q1.ladung.Load() != 1 {
+			t.Fatalf("Datei nicht geschrieben: %v, %d Ladungen", err, q1.ladung.Load())
 		}
 		q2 := &testQuelle{p: p}
 		a2 := neueAuskunft(q2)
 		z2, err := a2.tag(context.Background(), p, testTag)
-		if err != nil || q2.ladung != 0 {
-			t.Fatalf("aus der Datei: %v, %d Ladungen aus der Quelle", err, q2.ladung)
+		if err != nil || q2.ladung.Load() != 0 {
+			t.Fatalf("aus der Datei: %v, %d Ladungen aus der Quelle", err, q2.ladung.Load())
 		}
 		gleicheZeitleisten(t, p, z1, z2)
 		// Aufräumen: eine Zwischendatei und ein Tag, der tage zurückliegt

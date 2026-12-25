@@ -613,7 +613,7 @@ type spaeteQuelle struct {
 }
 
 func (q *spaeteQuelle) LadeEchtzeit(_ context.Context, p *Fahrplan, z *Zeitleiste, _ Echtzeitplan) error {
-	q.ladung++
+	q.ladung.Add(1)
 	if z.Datum == testTag && z.Stand("rt") == 0 {
 		z.MerkeStand("rt", uint32(zeit(p, 8, 0)))
 		if q.da {
