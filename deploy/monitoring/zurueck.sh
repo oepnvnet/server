@@ -18,7 +18,8 @@ done
 cp vorher/compose.yml .
 
 docker compose up -d --remove-orphans --wait --wait-timeout 180
-docker compose kill -s HUP prometheus >/dev/null
+# nicht über „docker kill“, siehe ausrollen.sh
+docker compose exec -T prometheus kill -HUP 1
 for url in http://172.31.90.11:9090/-/ready http://172.31.90.12:3000/api/health; do
   [ "$(curl -s -o /dev/null -w '%{http_code}' "$url")" = 200 ] || {
     echo "FEHLER: $url antwortet nach dem Zurücksetzen nicht. Protokoll: docker compose -f $ordner/compose.yml logs" >&2

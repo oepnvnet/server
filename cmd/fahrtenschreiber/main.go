@@ -51,6 +51,7 @@ const hilfe = `Befehle:
   sollzeiten    für eine Fahrt ohne Sollzeiten zeigen, woran der Ersatz scheitert (-fahrt); schreibt nichts
   fakten-neu    Tage der Faktentabelle ankunft löschen und neu schreiben lassen, über den Dienst auskunft (-von, -bis, -dienst)
   gleise        Strecken der Karte auf den Gleisen von OpenStreetMap rechnen (Dienst; -einmal für eine Runde; -netz strassen für Busse auf Straßen)
+  waechter      Störungen, die Prometheus feststellt, an benachrichtigung.ziele melden: Beginn und Ende je einmal
   meldetest     eine Testmeldung an benachrichtigung.ziele schicken (Mail, ntfy), um den Versand zu prüfen
   melde         eine Meldung an benachrichtigung.ziele schicken (-titel, -text, -dringend); für den Wächter auf dem Server
   version       Versionsnummer anzeigen
@@ -114,6 +115,8 @@ func fuehreAus(args []string, aus io.Writer, getenv func(string) string) error {
 	titel := fs.String("titel", "", "melde: Betreff der Meldung")
 	text := fs.String("text", "", "melde: Text der Meldung")
 	dringend := fs.Bool("dringend", false, "melde: als dringend schicken (ntfy mit hoher Priorität)")
+	zeigeStand := fs.Bool("stand", false, "waechter: offene Störungen des laufenden Wächters zeigen")
+	pruefe := fs.Bool("pruefe", false, "waechter: Fehler, wenn der laufende Wächter nicht mehr nachsieht (healthcheck)")
 	pause := fs.Duration("pause", 0, "nachtrag: Abstand zwischen zwei Abrufen (Vorgabe aus max_pro_minute der Quelle, mindestens 1s)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -447,6 +450,12 @@ func fuehreAus(args []string, aus io.Writer, getenv func(string) string) error {
 			return err
 		}
 		return befehlFaktenNeu(e, *von, *bis, *dienst, aus)
+	case "waechter":
+		e, err := laden()
+		if err != nil {
+			return err
+		}
+		return befehlWaechter(e, getenv, *zeigeStand, *pruefe, aus)
 	case "meldetest":
 		e, err := laden()
 		if err != nil {

@@ -321,7 +321,8 @@ func stillstandswaechter(e einstellungen.Einstellungen, getenv func(string) stri
 	b := e.Benachrichtigung
 	var quellen []string
 	for _, q := range b.StillstandQuellen {
-		if e.Quellen[q].Aktiv {
+		// ohne Ziele entstehen nur die Kennzahlen für Prometheus (Dienst waechter), auch für Quellen, die ein anderer Sammler abruft
+		if e.Quellen[q].Aktiv || len(b.Ziele) == 0 {
 			quellen = append(quellen, q)
 		}
 	}
@@ -379,8 +380,8 @@ func befehlMeldetest(e einstellungen.Einstellungen, getenv func(string) string, 
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 2*e.Abruf.Zeitlimit.D())
 	defer stop()
-	text := fmt.Sprintf("Testmeldung von %s (%s). So kommen Warnungen an: stille Quellen aus der Auskunft, Lücken im Abruf und Speicherstand aus dem Sammler.", e.Editor.AnsichtName, time.Now().UTC().Format("02.01.2006 15:04 UTC"))
-	if err := melder.Melde(ctx, "fahrtenschreiber: Testmeldung", text, false); err != nil {
+	text := fmt.Sprintf("Testmeldung von %s (%s). So kommen Meldungen über Störungen an. Zu tun ist nichts.", e.Editor.AnsichtName, time.Now().UTC().Format("02.01.2006 15:04 UTC"))
+	if err := melder.Melde(ctx, e.Waechter.Name+": Testmeldung", text, false); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(aus, "Testmeldung verschickt an %s.\n", strings.Join(b.Ziele, ", "))

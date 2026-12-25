@@ -1,0 +1,195 @@
+# Tests der Regeln für die Meldungen (promtool test rules, ausgeführt von TestRegeln). Zeit 0 ist die Unix-Zeit 0: Reihen mit
+# Zeitpunkten zählen deshalb ab 0.
+rule_files: [regeln.yml]
+evaluation_interval: 1m
+
+tests:
+  # Alles läuft: keine einzige Störung. Darin ein Ausrollen (neuer Container), ein einzelner Fehlschlag beim Schreiben, ein
+  # Neustart des Sammlers (Kennzahlen beginnen von vorn) und eine Quelle, die selten kommt
+  - name: Normalbetrieb
+    interval: 1m
+    input_series:
+      - { series: 'up{job="sammler",stack="zweit"}', values: '1x400' }
+      - { series: 'up{job="sammler",stack="live"}', values: '0x400' }
+      - { series: 'up{job="verarbeiter",stack="zweit"}', values: '1x400' }
+      - { series: 'up{job="auskunft",stack="zweit"}', values: '1x100 0x2 1x298' }
+      - { series: 'up{job="clickhouse",stack="zweit"}', values: '1x400' }
+      - { series: 'up{job="container"}', values: '1x400' }
+      - { series: 'up{job="vm"}', values: '1x400' }
+      - { series: 'up{job="seite"}', values: '1x400' }
+      - { series: 'fahrtenschreiber_letzter_erfolg_sekunden{quelle="iris",stack="zweit",job="sammler"}', values: '60+60x99 0x2 6180+60x297' }
+      - { series: 'fahrtenschreiber_letzter_erfolg_sekunden{quelle="netex",stack="zweit",job="sammler"}', values: '60x100 _x300' }
+      - { series: 'fahrtenschreiber_quelle_erwartet_ab_sekunden{quelle="iris",stack="zweit"}', values: '-600+60x400' }
+      - { series: 'fahrtenschreiber_quelle_erwartet_ab_sekunden{quelle="netex",stack="zweit"}', values: '-130000+60x400' }
+      - { series: 'fahrtenschreiber_quelle_neues_sekunden{quelle="iris",stack="zweit"}', values: '0+60x400' }
+      - { series: 'fahrtenschreiber_quelle_still_nach_sekunden{quelle="iris",stack="zweit"}', values: '1800x400' }
+      - { series: 'fahrtenschreiber_daten_stand_sekunden{quelle="iris",stack="zweit"}', values: '0+60x400' }
+      - { series: 'fahrtenschreiber_verarbeitet_probleme{stack="zweit"}', values: '0x200 1x5 0x195' }
+      - { series: 'fahrtenschreiber_tage_im_speicher{stack="zweit"}', values: '9x100 0x3 9x297' }
+      - { series: 'fahrtenschreiber_echtzeit_rueckstand_sekunden{stack="zweit"}', values: '60x100 _x3 0x100 300x5 60x192' }
+      - { series: 'container_start_time_seconds{id="a",name="oepnv-zweit-auskunft-1",container_label_com_docker_compose_project="oepnv-zweit"}', values: '1000x100 _x300' }
+      - { series: 'container_start_time_seconds{id="b",name="oepnv-zweit-auskunft-1",container_label_com_docker_compose_project="oepnv-zweit"}', values: '_x101 7000x299' }
+      - { series: 'container_start_time_seconds{id="c",name="deploy-strassen-1",container_label_com_docker_compose_project="deploy"}', values: '0+60x400' }
+      - { series: 'container_oom_events_total{id="b",name="oepnv-zweit-auskunft-1",container_label_com_docker_compose_project="oepnv-zweit"}', values: '0x400' }
+      - { series: 'node_boot_time_seconds', values: '-90000x400' }
+      - { series: 'node_filesystem_size_bytes{mountpoint="/daten"}', values: '100x400' }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/daten"}', values: '30x200 19x5 30x195' }
+      - { series: 'ClickHouseProfileEvents_FailedInsertQuery{stack="zweit"}', values: '0x200 1x200' }
+      - { series: 'probe_success{job="seite"}', values: '1x100 0x1 1x299' }
+      - { series: 'fahrtenschreiber_nachtlauf_ende_sekunden{stack="zweit"}', values: '0x200 12000x200' }
+      - { series: 'fahrtenschreiber_nachtlauf_laeuft{stack="zweit"}', values: '0x110 1x90 0x200' }
+      - { series: 'fahrtenschreiber_nachtlauf_abgebrochen{stack="zweit"}', values: '0x400' }
+      - { series: 'fahrtenschreiber_reise_nachtlauf_beginn_sekunden{stack="zweit"}', values: '0x99 6000x301' }
+      - { series: 'fahrtenschreiber_reise_nachtlauf_ende_sekunden{stack="zweit"}', values: '0x200 12000x200' }
+    promql_expr_test:
+      - { expr: 'ALERTS{alertstate="firing"}', eval_time: 30m, exp_samples: [] }
+      - { expr: 'ALERTS{alertstate="firing"}', eval_time: 105m, exp_samples: [] }
+      - { expr: 'ALERTS{alertstate="firing"}', eval_time: 206m, exp_samples: [] }
+      - { expr: 'ALERTS{alertstate="firing"}', eval_time: 260m, exp_samples: [] }
+      - { expr: 'ALERTS{alertstate="firing"}', eval_time: 390m, exp_samples: [] }
+
+  # Der Sammler startet neu und bekommt danach von vbb_rt nichts mehr: Der Neustart darf die Stille nicht verdecken.
+  # delfi_original_rt antwortet weiter, bringt aber nichts Neues; iris ist absichtlich nicht überwacht (kein erwartet_ab)
+  - name: Quellen
+    interval: 1m
+    input_series:
+      - { series: 'fahrtenschreiber_letzter_erfolg_sekunden{quelle="vbb_rt",stack="live"}', values: '60+60x59 _x200' }
+      - { series: 'fahrtenschreiber_letzter_erfolg_sekunden{quelle="iris",stack="live"}', values: '60+60x59 _x200' }
+      - { series: 'fahrtenschreiber_letzter_erfolg_sekunden{quelle="delfi_original_rt",stack="live"}', values: '60+60x260' }
+      - { series: 'fahrtenschreiber_quelle_erwartet_ab_sekunden{quelle="vbb_rt",stack="zweit"}', values: '-600+60x260' }
+      - { series: 'fahrtenschreiber_quelle_erwartet_ab_sekunden{quelle="delfi_original_rt",stack="zweit"}', values: '-600+60x260' }
+      - { series: 'fahrtenschreiber_quelle_neues_sekunden{quelle="vbb_rt",stack="zweit"}', values: '0+60x60 3600x200' }
+      - { series: 'fahrtenschreiber_quelle_neues_sekunden{quelle="delfi_original_rt",stack="zweit"}', values: '0+60x100 6000x160' }
+      - { series: 'fahrtenschreiber_quelle_still_nach_sekunden{quelle="vbb_rt",stack="zweit"}', values: '5400x260' }
+      - { series: 'fahrtenschreiber_quelle_still_nach_sekunden{quelle="delfi_original_rt",stack="zweit"}', values: '1800x260' }
+    promql_expr_test:
+      - { expr: 'count by (alertname, quelle) (ALERTS{alertstate="firing",quelle!=""})', eval_time: 70m, exp_samples: [] }
+      - expr: 'count by (alertname, quelle) (ALERTS{alertstate="firing",quelle!=""})'
+        eval_time: 80m
+        exp_samples: [{ labels: '{alertname="QuelleLiefertNicht",quelle="vbb_rt"}', value: 1 }]
+      - expr: 'count by (alertname, quelle) (ALERTS{alertstate="firing",quelle!=""})'
+        eval_time: 250m
+        exp_samples:
+          - { labels: '{alertname="QuelleLiefertNicht",quelle="vbb_rt"}', value: 1 }
+          - { labels: '{alertname="QuelleOhneNeues",quelle="delfi_original_rt"}', value: 1 }
+
+  - name: Verarbeitung hängt, dann steht sie
+    interval: 1m
+    input_series:
+      - { series: 'fahrtenschreiber_letzter_erfolg_sekunden{quelle="iris",stack="live"}', values: '60+60x200' }
+      - { series: 'fahrtenschreiber_quelle_erwartet_ab_sekunden{quelle="iris",stack="zweit"}', values: '-600+60x200' }
+      - { series: 'fahrtenschreiber_daten_stand_sekunden{quelle="iris",stack="zweit"}', values: '60+60x59 3600x140' }
+      - { series: 'fahrtenschreiber_verarbeitet_letzte_zeit_sekunden{quelle="iris",stack="zweit"}', values: '60+60x58 3540x141' }
+      - { series: 'fahrtenschreiber_quelle_neues_sekunden{quelle="iris",stack="zweit"}', values: '60+60x59 3600x140' }
+      - { series: 'fahrtenschreiber_quelle_still_nach_sekunden{quelle="iris",stack="zweit"}', values: '1800x200' }
+      - { series: 'up{job="verarbeiter",stack="zweit"}', values: '1x150 0x50' }
+    promql_expr_test:
+      - { expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname!="MessungFehlt"})', eval_time: 78m, exp_samples: [] }
+      # nicht zusätzlich „bringt nichts Neues“: Die Ursache ist dieselbe
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname!="MessungFehlt"})'
+        eval_time: 120m
+        exp_samples: [{ labels: '{alertname="VerarbeitungHaengt"}', value: 1 }]
+      - expr: 'count by (alertname, job) (ALERTS{alertstate="firing",job="verarbeiter"})'
+        eval_time: 160m
+        exp_samples: [{ labels: '{alertname="DienstAntwortetNicht",job="verarbeiter"}', value: 1 }]
+
+  # Absturz, Speichermangel und Neustart der VM: je eine Störung, nicht mehrere für dieselbe Ursache
+  - name: Neustarts
+    interval: 1m
+    input_series:
+      - { series: 'container_start_time_seconds{id="a",name="oepnv-zweit-sammler-1",container_label_com_docker_compose_project="oepnv-zweit"}', values: '100x60 3660x300' }
+      - { series: 'container_start_time_seconds{id="b",name="oepnv-zweit-auskunft-1",container_label_com_docker_compose_project="oepnv-zweit"}', values: '100x120 7260x240' }
+      - { series: 'container_oom_events_total{id="b",name="oepnv-zweit-auskunft-1",container_label_com_docker_compose_project="oepnv-zweit"}', values: '0x120 1x240' }
+      - { series: 'container_start_time_seconds{id="c",name="oepnv-proxy-proxy-1",container_label_com_docker_compose_project="oepnv-proxy"}', values: '100x240 14460x24 15960x95' }
+      - { series: 'node_boot_time_seconds', values: '-90000x240 14400x120' }
+    promql_expr_test:
+      - expr: 'count by (alertname, dienst) (ALERTS{alertstate="firing",alertname=~"Dienst(Neu|Ohne).*|VM.*"})'
+        eval_time: 65m
+        exp_samples: [{ labels: '{alertname="DienstNeuGestartet",dienst="oepnv-zweit-sammler-1"}', value: 1 }]
+      - { expr: 'count by (alertname, dienst) (ALERTS{alertstate="firing",alertname=~"Dienst(Neu|Ohne).*|VM.*"})', eval_time: 80m, exp_samples: [] }
+      - expr: 'count by (alertname, dienst) (ALERTS{alertstate="firing",alertname=~"Dienst(Neu|Ohne).*|VM.*"})'
+        eval_time: 125m
+        exp_samples: [{ labels: '{alertname="DienstOhneSpeicher",dienst="oepnv-zweit-auskunft-1"}', value: 1 }]
+      - expr: 'count by (alertname, dienst) (ALERTS{alertstate="firing",alertname=~"Dienst(Neu|Ohne).*|VM.*"})'
+        eval_time: 250m
+        exp_samples: [{ labels: '{alertname="VMNeuGestartet"}', value: 1 }]
+      # kurz nach dem Start der VM stürzt ein Dienst ab: Das verdeckt der Start nur 25 Minuten lang
+      - expr: 'count by (alertname, dienst) (ALERTS{alertstate="firing",alertname=~"Dienst(Neu|Ohne).*|VM.*"})'
+        eval_time: 275m
+        exp_samples: [{ labels: '{alertname="DienstNeuGestartet",dienst="oepnv-proxy-proxy-1"}', value: 1 }]
+
+  - name: Datenbank, Platte, Seite
+    interval: 1m
+    input_series:
+      - { series: 'ClickHouseProfileEvents_RejectedInserts{stack="zweit"}', values: '0x60 0+3x60' }
+      - { series: 'ClickHouseProfileEvents_FailedInsertQuery{stack="zweit"}', values: '0x120' }
+      - { series: 'node_filesystem_size_bytes{mountpoint="/daten"}', values: '100x120' }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/daten"}', values: '30x60 19x60' }
+      - { series: 'node_filesystem_size_bytes{mountpoint="/boot/efi"}', values: '100x120' }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/boot/efi"}', values: '1x120' }
+      - { series: 'probe_success{job="seite"}', values: '1x60 0x60' }
+      - { series: 'fahrtenschreiber_echtzeit_rueckstand_sekunden{stack="zweit"}', values: '60x100 660+60x19' }
+    alert_rule_test:
+      - { eval_time: 60m, alertname: SeiteAntwortetNicht, exp_alerts: [] }
+      - { eval_time: 70m, alertname: PlatteVoll, exp_alerts: [] }
+    promql_expr_test:
+      - expr: 'count by (alertname, mountpoint) (ALERTS{alertstate="firing",alertname!="MessungFehlt"})'
+        eval_time: 65m
+        exp_samples: [{ labels: '{alertname="SeiteAntwortetNicht"}', value: 1 }]
+      - expr: 'count by (alertname, mountpoint) (ALERTS{alertstate="firing",alertname!="MessungFehlt"})'
+        eval_time: 90m
+        exp_samples:
+          - { labels: '{alertname="SeiteAntwortetNicht"}', value: 1 }
+          - { labels: '{alertname="ClickHouseNimmtNichtAn"}', value: 1 }
+          - { labels: '{alertname="PlatteVoll",mountpoint="/daten"}', value: 1 }
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname="EchtzeitSteht"})'
+        eval_time: 105m
+        exp_samples: [{ labels: '{alertname="EchtzeitSteht"}', value: 1 }]
+
+  # Der Lauf der Reisezeiten beginnt und endet nie, weil die Auskunft währenddessen neu startet; der des Sammlers bleibt aus
+  - name: Nächte
+    interval: 10m
+    input_series:
+      - { series: 'fahrtenschreiber_reise_nachtlauf_beginn_sekunden{stack="zweit"}', values: '0x5 3600x3 0x200' }
+      - { series: 'fahrtenschreiber_reise_nachtlauf_ende_sekunden{stack="zweit"}', values: '0x210' }
+      - { series: 'fahrtenschreiber_nachtlauf_ende_sekunden{stack="zweit"}', values: '0x5 3600x3 0x200' }
+    promql_expr_test:
+      - { expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"Nachtlauf.*"})', eval_time: 4h, exp_samples: [] }
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"Nachtlauf.*"})'
+        eval_time: 6h
+        exp_samples: [{ labels: '{alertname="NachtlaufReisenFehlt"}', value: 1 }]
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"Nachtlauf.*"})'
+        eval_time: 29h
+        exp_samples:
+          - { labels: '{alertname="NachtlaufReisenFehlt"}', value: 1 }
+          - { labels: '{alertname="NachtlaufSammlerFehlt"}', value: 1 }
+
+  - name: Überwachung selbst
+    interval: 1m
+    input_series:
+      - { series: 'up{job="vm"}', values: '1x100' }
+      - { series: 'up{job="seite"}', values: '0x100' }
+    promql_expr_test:
+      - expr: 'count by (alertname, job) (ALERTS{alertstate="firing"})'
+        eval_time: 40m
+        exp_samples:
+          - { labels: '{alertname="MessungFehlt",job="seite"}', value: 1 }
+          - { labels: '{alertname="MessungFehlt",job="container"}', value: 1 }
+          - { labels: '{alertname="MessungFehlt",job="quellen"}', value: 1 }
+
+  # so sieht der Text einer Mail aus
+  - name: Texte
+    interval: 1m
+    input_series:
+      - { series: 'up{job="clickhouse",stack="zweit"}', values: '0x20' }
+      - { series: 'node_filesystem_size_bytes{mountpoint="/"}', values: '1000x30' }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/"}', values: '166x30' }
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PlatteVoll
+        exp_alerts:
+          - exp_labels: { mail: "ja", schwere: warnung, mountpoint: / }
+            exp_annotations:
+              betreff: "Platte / ist zu 83 % voll"
+              was: "Auf der Systemplatte liegen Docker und die Protokolle. Ist sie voll, starten Dienste nicht mehr."
+              tun: "sudo docker system df zeigt, was Docker belegt, sudo journalctl --disk-usage die Protokolle. Alte Abbilder oepnv-zweit räumt ausrollen.sh selbst weg."

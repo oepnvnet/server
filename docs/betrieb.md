@@ -435,11 +435,8 @@ Was Prometheus liest (`deploy/monitoring/prometheus/prometheus.yml`):
 - Eingang (Caddy, Port 2020), VM, Container; von authentik, Prometheus und Grafana nur je ein paar Werte (zusammen
   sparen die Filter rund 6 500 Reihen).
 
-Warnungen (`deploy/monitoring/prometheus/regeln.yml`, Seite Alerts unter prometheus.oepnv.net; ohne Alertmanager, also
-ohne Mail oder Push): ein Container eines Stapels startet in 30 Minuten mindestens dreimal (cAdvisor,
-`container_start_time_seconds`; ein neu erstellter Container beginnt eine neue Reihe, Ausrollen zählt nicht), ein
-Container wurde wegen seines Speicherlimits beendet (`container_oom_events_total`), der Verarbeiter meldet seit 10
-Minuten ein Problem unter `/health`.
+Was als Störung gilt, steht in `deploy/monitoring/prometheus/regeln.yml` und auf der Seite Alerts unter prometheus.oepnv.net.
+Per Mail meldet sie der Dienst `waechter` des zweiten Stapels, siehe „Meldungen per Mail“.
 
 Dashboards (Startseite ist „VM“): Aufzeichnung je Quelle, Verarbeitung, Öffentliche Seite,
 ClickHouse, VM, Eingang. Sie stehen als JSON in `deploy/monitoring/grafana/dashboards` und lassen sich in Grafana nicht
@@ -480,7 +477,8 @@ Ordner bliebe im laufenden Container der alte. Deshalb bindet `compose.yml` imme
 
 status.oepnv.net zeigt öffentlich und ohne Anmeldung, ob die Seite antwortet, ob die Quellen ankommen, ob die
 Verarbeitung nachkommt und ob die Zahlen aktuell sind, dazu je Teil 90 Tage als Reihe von Tagen und die Störungen,
-die sich aus den Messwerten ergeben. Niemand schreibt Störungstexte; keine Mails, keine Push-Meldungen.
+die sich aus den Messwerten ergeben. Niemand schreibt Störungstexte. Sie verschickt nichts; Mails an den Betreiber kommen vom
+Dienst `waechter` („Meldungen per Mail“).
 
 | Merkmal | Wert |
 |---|---|
@@ -2199,7 +2197,7 @@ Rohdaten. Dateien: `deploy/zweit/`.
 | Gelesen, nur lesend | `/daten/fahrtenschreiber/daten/roh` und `woerterbuecher/` des laufenden Stapels |
 | Image | `oepnv-zweit:<Commit>`, in Betrieb auch `oepnv-zweit:aktuell`, der Stand davor `oepnv-zweit:vorher`; die Dienste starten mit der ID aus `/opt/oepnv-zweit/abbild.env`; Sammler und Verarbeiter behalten ihr Image, solange sich an ihnen nichts ändert |
 | ClickHouse | gleiche Hauptversion wie der laufende Stapel, über den Digest festgelegt; Prometheus-Endpunkt eingebaut |
-| Meldungen | keine: `benachrichtigung.ziele` leer, keine SMTP-Zugangsdaten, kein Wächter |
+| Meldungen | Dienst `waechter`, Angaben in `/opt/oepnv-zweit/melder.env` (Rechte 600); die übrigen Dienste verschicken nichts |
 
 Ports, alle nur auf 127.0.0.1:
 
@@ -2386,6 +2384,7 @@ sudo bash ausrollen.sh main
 | Vergleich eines Tages | `sudo bash /opt/oepnv-zweit/repo/deploy/zweit/vergleich.sh 2026-12-18` |
 | Kosten für den laufenden Stapel | `bash deploy/zweit/messen.sh aufzeichnen <Datei>`, danach `… auswerten <Datei> <von> <bis>` |
 | Logs | `sudo docker logs --tail 50 oepnv-zweit-<dienst>-1` |
+| Störungen, Testmail, Wartung | `sudo bash /opt/oepnv-zweit/repo/deploy/zweit/meldungen.sh stand`, `test`, `pause 1h` |
 
 `ausrollen.sh` holt den Stand, baut das Image und stellt dann um:
 
@@ -2418,6 +2417,50 @@ schon das neue nimmt, vorher in `/opt/oepnv-zweit/repo` `sudo git fetch` und `su
 
 `zurueck.sh` wechselt genauso auf das vorige Image (`oepnv-zweit:vorher`) und dessen Dateien. Ein Stand, der beim Start das Schema
 umbaut, braucht für den Rückweg zusätzlich die Daten von vorher.
+
+### Meldungen per Mail
+
+Der Dienst `waechter` meldet Störungen des zweiten Stapels: eine Mail, wenn etwas beginnt, eine, wenn es vorbei ist, dazwischen
+keine. Beginnt mehreres zugleich, steht es in einer Mail. Jede sagt, was los ist und was zu tun ist.
+
+Was eine Störung ist, entscheidet Prometheus nach `deploy/monitoring/prometheus/regeln.yml`; der Dienst fragt alle 30 Sekunden
+nach den Regeln mit dem Label `mail: "ja"` und führt Buch in `/daten/oepnv/zweit/waechter/stand.json`. Eine neue Störung ist also
+eine neue Regel mit `betreff`, `was` und `tun`, dazu ein Fall in `internal/waechter/testdata/regeln_test.yml`.
+
+| Störung | Ab wann |
+|---|---|
+| Quelle liefert nichts | kein Abruf seit dem Anderthalbfachen ihres Abstands und zehn Minuten; bei Quellen mit Uhrzeit sechs Stunden nach einem verpassten Termin (`planer.ErwartetAb`) |
+| Quelle bringt nichts Neues | Antworten kommen, der Inhalt steht still: 30 Minuten, `vbb_rt` 90, `openstation_siri` 3 Stunden (`benachrichtigung.stillstand_*`) |
+| Echtzeit steht still | die Auskunft lädt zehn Minuten nichts nach |
+| Verarbeitung kommt nicht nach | 20 Minuten hinter der Aufzeichnung, oder `/health` meldet 15 Minuten ein Problem |
+| Dienst antwortet nicht, Auskunft lädt ewig | 5 und 15 Minuten |
+| Dienst neu gestartet, wegen Speichermangels beendet, VM neu gestartet | sofort, wenn es niemand angekündigt hat |
+| ClickHouse nimmt keine Daten an | zehn Minuten lang immer wieder |
+| Platte voll | `/` oder `/daten` über 80 % |
+| oepnv.net antwortet nicht | die Hälfte der Abrufe von fünf Minuten misslingt, das sind rund vier Minuten Ausfall |
+| Nächtlicher Lauf nicht fertig | Sammler: kein Ende seit 27 Stunden oder an der Zeitgrenze abgebrochen; Reisezeiten: vier Stunden nach Beginn nicht fertig |
+| Überwachung blind | Prometheus antwortet zehn Minuten nicht, wertet eine Regel nicht aus, oder Messwerte fehlen |
+
+Keine Meldungen gibt es, solange `ausrollen.sh`, `zurueck.sh`, `sammler-uebernehmen.sh` oder der Tausch von `neuaufbau.sh` läuft
+(Sperre `/run/lock/oepnv-zweit-umbau.lock`), in einer angekündigten Wartung und jeweils zehn Minuten danach. Was dann noch
+gestört ist, meldet er; Neustarts aus dieser Zeit nur, wenn ein Dienst nicht zur Ruhe kommt. Ein Ausrollen, das nach zwei Stunden
+nicht fertig ist, ist selbst eine Störung. Vorbei gilt etwas erst nach 15 Minuten ohne die Störung.
+
+```sh
+cd /opt/oepnv-zweit/repo/deploy/zweit
+sudo bash meldungen.sh einrichten     # einmal: Empfänger, Mailserver und Zugang vom bisherigen Stapel übernehmen, starten
+sudo bash meldungen.sh test           # eine Testmail
+sudo bash meldungen.sh stand          # was gestört ist und wann er zuletzt nachsah
+sudo bash meldungen.sh pause 1h       # vor einem Neustart der VM oder Arbeiten von Hand; läuft von selbst ab
+sudo bash meldungen.sh weiter         # Wartung vorzeitig beenden
+```
+
+- Der Zugang steht nur in `/opt/oepnv-zweit/melder.env`: `SMTP_BENUTZER`, `SMTP_PASSWORT`, `FS__BENACHRICHTIGUNG__ZIELE`
+  (`mail:<Adresse>`), `FS__BENACHRICHTIGUNG__SMTP_SERVER`, `FS__BENACHRICHTIGUNG__SMTP_ABSENDER`. Nicht in `.env`: Die lesen alle
+  Dienste, und jede Änderung daran erstellte auch ClickHouse neu. Mit der Datei gehört `waechter` zu jedem Ausrollen.
+- Endet eine Quelle für immer oder soll sie nicht gemeldet werden: `quellen.<name>.stille_melden = false`.
+- Nicht gemeldet wird, wenn die ganze VM, ihr Netz oder Docker ausfällt: Der Wächter läuft auf derselben VM. Dafür bräuchte es
+  eine Prüfung von außerhalb. Kommt die VM wieder, meldet er den Neustart.
 
 ### Geschichte
 
@@ -2593,6 +2636,11 @@ Legen die wichtigsten Quellen nicht binnen sieben Minuten neue Antworten ab, keh
 dürfen nie zugleich laufen: `ausrollen.sh` und `zurueck.sh` brechen dann ab. Der bisherige Stapel darf danach auch nicht
 mehr mit `docker compose up` angefasst werden. In einer Sandbox geprüft: Übernahme, stille Quelle (von selbst zurück),
 beide zugleich, Rückweg.
+
+**Alter Wächter.** Nach Schritt 4 hat er nichts mehr zu tun. Abschalten, damit eine gelöschte `wachter.aus` die alten Dienste
+nicht wieder startet: `sudo systemctl disable --now fahrtenschreiber-wachter.timer`. Zurück: `enable --now`. Die Meldungen
+übernimmt schon vorher der Dienst `waechter` („Meldungen per Mail“); er braucht vom bisherigen Stapel nichts mehr, sobald
+`melder.env` angelegt ist.
 
 Bis zur Übernahme ruft der zweite Stapel seine Quellen in den eigenen Rohspeicher ab (`/daten/oepnv/zweit/daten/roh`), danach
 schreibt er in den gemeinsamen. Quellen, die es nur im eigenen gibt (Umweltdaten), zieht das Skript mit Aufzeichnung und

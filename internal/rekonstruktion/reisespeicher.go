@@ -139,6 +139,7 @@ func (a *Auskunft) reiseNachrechnen(ctx context.Context) {
 	if !ok {
 		return
 	}
+	metrikReiseNachtBeginn.Set(float64(time.Now().Unix()))
 	grenze := a.jetzt().Add(-a.e.ReiseZeitenAufbewahrung.D())
 	if err := rs.RaeumeReisenAuf(ctx, a.e.ReiseZeitenStand, grenze); err != nil {
 		a.log.Warn("Alte Reisezeiten nicht abgeräumt; nächster Versuch in der nächsten Nacht", "fehler", err)
@@ -162,5 +163,6 @@ func (a *Auskunft) reiseNachrechnen(ctx context.Context) {
 		}
 		gerechnet++
 	}
+	metrikReiseNachtEnde.Set(float64(time.Now().Unix()))
 	a.log.Info("Reisezeiten nachts ergänzt", "strecken", gerechnet, "gefragt", len(liste), "sekunden", int(time.Since(start).Seconds()))
 }

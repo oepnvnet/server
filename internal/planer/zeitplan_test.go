@@ -42,6 +42,37 @@ func TestNaechsterTaktNachUhrzeitWochentagUndMonat(t *testing.T) {
 	}
 }
 
+// ErwartetAb: Eine Quelle darf so lange still sein wie ihr Abstand oder Zeitplan, nicht länger.
+func TestErwartetAb(t *testing.T) {
+	jetzt := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC) // ein Freitag
+	mit := func(f func(*einstellungen.Quelle)) einstellungen.Quelle {
+		q := einstellungen.NeueQuelleVorlage()
+		f(&q)
+		return q
+	}
+	std := func(h float64) einstellungen.Dauer { return einstellungen.Dauer(h * float64(time.Hour)) }
+	winter := func(q *einstellungen.Quelle) {
+		q.Uhrzeiten, q.Wochentage, q.Monate = []string{"11:00"}, []string{"mo"}, []int{10, 11, 12, 1, 2, 3, 4, 5}
+	}
+	for name, f := range map[string]struct {
+		q     einstellungen.Quelle
+		jetzt time.Time
+		soll  time.Time
+	}{
+		"alle 10 Sekunden":           {mit(func(q *einstellungen.Quelle) { q.Intervall = einstellungen.Dauer(10 * time.Second) }), jetzt, jetzt.Add(-10*time.Minute - 15*time.Second)},
+		"täglich im Abstand":         {mit(func(q *einstellungen.Quelle) { q.Intervall = std(24) }), jetzt, jetzt.Add(-36*time.Hour - 10*time.Minute)},
+		"stündliche Dateien":         {mit(func(q *einstellungen.Quelle) { q.Art, q.Schritt = "zeitreihe", std(1) }), jetzt, jetzt.Add(-3*time.Hour - 10*time.Minute)},
+		"Takt läuft vielleicht noch": {mit(func(q *einstellungen.Quelle) { q.Uhrzeiten = []string{"07:00"} }), jetzt, time.Date(2026, 12, 24, 7, 0, 0, 0, time.UTC)},
+		"Takt ist lange vorbei":      {mit(func(q *einstellungen.Quelle) { q.Uhrzeiten = []string{"04:10"} }), jetzt, time.Date(2026, 12, 25, 4, 10, 0, 0, time.UTC)},
+		"wöchentlich":                {mit(winter), jetzt, time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)},
+		"Sommerpause":                {mit(winter), time.Date(2027, 8, 10, 12, 0, 0, 0, time.UTC), time.Date(2027, 5, 31, 11, 0, 0, 0, time.UTC)},
+	} {
+		if ist := ErwartetAb(f.q, f.jetzt); !ist.Equal(f.soll) {
+			t.Errorf("%s: %s, erwartet %s", name, ist, f.soll)
+		}
+	}
+}
+
 // zaehlQuelle hält fest, wann der Planer nach Abrufen fragt, und beendet den Lauf nach n Takten.
 type zaehlQuelle struct {
 	u     *testUhr
