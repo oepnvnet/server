@@ -78,10 +78,12 @@ type API struct {
 	zeitBis  time.Time
 }
 
-// gilt sagt, wie lange eine Antwort gilt; fest: ihre Zahlen ändern sich nicht mehr.
+// gilt sagt, wie lange eine Antwort gilt; fest: ihre Zahlen ändern sich nicht mehr. ende: Die Frage meint heute, gestern oder jetzt;
+// ab Mitternacht des Tages, an dem sie begann, steht unter ihrer Adresse ein anderer Tag.
 type gilt struct {
 	dauer time.Duration
 	fest  bool
+	ende  time.Time
 }
 
 type gemerkt struct {
@@ -221,10 +223,11 @@ func (a *API) beantworte(ctx context.Context, b besucher, e *vertrag.Endpunkt, q
 	if f != nil {
 		return fehlerErgebnis(f)
 	}
-	schluessel := angaben.Schluessel() + "|" + a.f.Jetzt().Format(time.DateOnly) // heute und gestern wechseln um Mitternacht
+	beginn := a.f.Jetzt()
+	schluessel := angaben.Schluessel() + "|" + beginn.Format(time.DateOnly) // heute und gestern wechseln um Mitternacht
 	if m, ok := a.speicher.Hole(schluessel); ok {
 		if rest := time.Until(m.bis); rest > 0 {
-			return Ergebnis{Status: http.StatusOK, Roh: m.roh, gilt: gilt{rest, m.g.fest}}
+			return Ergebnis{Status: http.StatusOK, Roh: m.roh, gilt: gilt{rest, m.g.fest, m.g.ende}}
 		}
 	}
 	p, ok := a.alle.belege(ctx, a.e.Warten.D())
@@ -239,7 +242,8 @@ func (a *API) beantworte(ctx context.Context, b besucher, e *vertrag.Endpunkt, q
 		return a.ausFehler(ctx, e, err)
 	}
 	if angaben.Relativ() { // unter derselben Adresse steht nach Mitternacht ein anderer Tag
-		g.fest, g.dauer = false, min(g.dauer, bisMitternacht(a.f.Jetzt()))
+		g.fest, g.ende = false, mitternachtNach(beginn)
+		g.dauer = min(g.dauer, g.ende.Sub(a.f.Jetzt()))
 	}
 	if h, ok := wert.(interface{ Nenne(string) }); ok {
 		h.Nenne(a.kurzeNennung())
@@ -266,9 +270,9 @@ func gibPlatzFrei(ctx context.Context) {
 	}
 }
 
-func bisMitternacht(jetzt time.Time) time.Duration {
-	j, m, t := jetzt.Date()
-	return time.Date(j, m, t+1, 0, 0, 0, 0, jetzt.Location()).Sub(jetzt)
+func mitternachtNach(t time.Time) time.Time {
+	j, m, d := t.Date()
+	return time.Date(j, m, d+1, 0, 0, 0, 0, t.Location())
 }
 
 // ausFehler macht aus jedem Fehler eine Antwort, die sagt, was nicht stimmt und was hilft.
@@ -319,6 +323,13 @@ func (a *API) schreibe(w http.ResponseWriter, x Ergebnis) {
 	switch {
 	case x.Status == http.StatusAccepted:
 		frische.Setze(w, frische.Nie)
+	case !x.gilt.ende.IsZero():
+		jetzt := a.f.Jetzt()
+		ende := jetzt.Add(x.gilt.dauer)
+		if x.gilt.ende.Before(ende) {
+			ende = x.gilt.ende
+		}
+		frische.BisStreng(w, ende, jetzt)
 	case x.gilt.fest:
 		frische.Tag(w, true)
 	case x.gilt.dauer > 0:
@@ -329,7 +340,8 @@ func (a *API) schreibe(w http.ResponseWriter, x Ergebnis) {
 		w.Header().Set("Retry-After", strconv.Itoa(x.Warten))
 	}
 	w.WriteHeader(x.Status)
-	w.Write(append(x.Roh, '\n'))
+	w.Write(x.Roh) // ohne append: Mehrere Anfragen teilen sich die Antwort aus dem Zwischenspeicher
+	w.Write([]byte{'\n'})
 }
 
 // Routen hängt /api/v1 an.

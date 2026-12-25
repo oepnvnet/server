@@ -19,7 +19,8 @@ in Konfiguration, Datenformat oder API.
   Stück rechnet die API höchstens 5 Minuten an einer Reise (`api.reise_frist`), fertige Tage bleiben gespeichert. Seite und API rechnen
   ihre Reisen getrennt, auch dieselbe zur gleichen Zeit.
 - Wer nach einer Reise fragt, deren Rechnung gerade abläuft oder abgebrochen wird, bekommt eine neue statt eines Fehlers.
-- API: Fragen nach gestern gelten in Zwischenspeichern nur noch bis Mitternacht. Vorher konnte dort einen Tag lang der falsche Tag stehen.
+- API: Fragen nach heute und gestern gelten in Zwischenspeichern nur noch bis Mitternacht, auch wenn die Antwort erst danach fertig wird.
+  Vorher konnte dort einen Tag lang der falsche Tag stehen.
 - `oepnv` und die Antworten des MCP-Servers geben keine Steuerzeichen aus Namen weiter, und `oepnv` folgt keiner Weiterleitung von
   https auf http.
 
