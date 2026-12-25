@@ -40,7 +40,7 @@ func Aktuell(tabelle string) string { return tabelle + "_aktuell" }
 type aufbau struct {
 	engine      string // der Faktentabelle, mit Einstellungen
 	da          bool   // <tabelle>_aktuell gibt es
-	eigeneDaten bool   // sie ist eine echte Tabelle, keine Sicht (vor Version 0.18.18)
+	eigeneDaten bool   // sie ist eine echte Tabelle, keine Sicht (bis 25.12.2026)
 	gleich      bool   // gleiche Spalten in derselben Reihenfolge
 	schluessel  bool   // gleiche Partitionen und Sortierung
 	eigeneSicht bool   // eine Sicht auf diese Datenbank

@@ -2063,7 +2063,7 @@ Faktenschreiber sie seit Version 0.14.16 vorläufig bereit, damit „heute“ nu
   je Tag den ganzen Stand: die endgültigen Fahrten und vorläufig alle, die begonnen haben, mit den Halten, deren Soll-Zeit
   erreicht ist. Ein verspäteter Halt zählt mit der gemeldeten Prognose. Auswertungen lesen diese Tabellen. Zug, Linie und
   Laufweg brauchen ganze Fahrten und lesen `ankunft`.
-- Seit Version 0.18.18 sind das echte Tabellen; vorher waren es Sichten auf `ankunft` und `ankunft_offen`. Jede Runde
+- Seit dem 25.12.2026 sind das echte Tabellen; vorher waren es Sichten auf `ankunft` und `ankunft_offen`. Jede Runde
   (`editor.schreibtakt`) baut den Tag daneben fertig (`<tabelle>_offen_bau_JJJJMMTT`: die vorläufigen Zeilen, dazu die Teile der
   endgültigen als Verweis auf dieselben Dateien) und tauscht dann die Partition. Leser sehen den Tag von vorher oder den neuen,
   nie einen halben und nie eine Fahrt doppelt, auch nicht nach einem Absturz.
