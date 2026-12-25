@@ -30,7 +30,7 @@ func (a *API) mcpRouten(mux *frische.Mux) {
 		s := &mcp.Server{Geduld: mcpGeduld, Lesefrist: mcpLesefrist,
 			Einlass: func() *vertrag.Fehler {
 				var f *vertrag.Fehler
-				errors.As(a.zahle(b, klasseAlle), &f)
+				errors.As(a.zahle(r.Context(), b, klasseAlle), &f)
 				return f
 			},
 			Frage: func(ctx context.Context, e *vertrag.Endpunkt, q url.Values) mcp.Ergebnis {

@@ -979,9 +979,9 @@ Die Seite `/api` der Oberfläche erklärt sie Besuchern.
 - **Reisen** der API rechnen einzeln (`reisen_gleichzeitig`) und nur, solange auf der Seite keine Reise rechnet. Beginnt dort
   eine, bricht der laufende Tag der API sofort ab und beginnt danach neu. Nach jedem Tag ruhen sie so lange, wie er gerechnet hat. Sie zählen nicht gegen `auskunft.reise_zeiten_auftraege`
   und kommen nicht in das nächtliche Ergänzen. Am Stück rechnet die API höchstens `reise_frist` (5 min) an einer Reise; fertige Tage bleiben
-  gespeichert, die nächste Frage setzt dort fort. Solange ein Besucher der Seite auf dieselbe Reise wartet, gilt die Frist nicht; geht er, gilt sie wieder. Nach
-  einer Reise beginnt derselbe Besucher erst nach einer Pause die nächste: so lange, wie die vorige rechnete, mindestens 20 Sekunden. Alle
-  anderen kommen nach 15 Sekunden wieder und sind so dazwischen dran. Adressen mit Straße löst die API nicht auf, denn die Adresssuche (Photon) gehört
+  gespeichert, die nächste Frage setzt dort fort. Fragt die Seite nach derselben Reise, rechnet sie selbst; fertige Tage teilen sich
+  beide. Je Besucher rechnet eine Reise zugleich, und die nächste beginnt erst nach einer Pause: so lange, wie die vorige rechnete,
+  mindestens 20 Sekunden, höchstens 5 Minuten. Alle anderen kommen nach 15 Sekunden wieder und sind so dazwischen dran. Adressen mit Straße löst die API nicht auf, denn die Adresssuche (Photon) gehört
   einem Dritten.
 - **Quellen und Lizenzen** nennt `internal/api/quellen.go`. Eine neue Quelle, aus der Antworten entstehen, gehört dorthin.
   Die Daten gehen unter CC BY-SA 4.0 hinaus. Ausgenommen ist, was aus IRIS kommt: Zum Zugang ohne Schlüssel nennt die Bahn keine Lizenz.

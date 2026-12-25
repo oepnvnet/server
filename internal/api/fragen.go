@@ -471,10 +471,6 @@ func (a *API) loeseLinie(name string, eingegrenzt bool) ([]string, error) {
 
 // ---- Reise ----
 
-// reisePauseMindestens: So lange wartet ein Besucher nach einer Reise mindestens auf die nächste, sonst so lange, wie sie rechnete.
-// Alle anderen fragen nach 15 Sekunden wieder und kommen so dazwischen dran.
-const reisePauseMindestens = 20 * time.Second
-
 func (a *API) reise(ctx context.Context, b besucher, g vertrag.Angaben) (any, gilt, error) {
 	ab, bis := g.Zahl("ab_stunde"), g.Zahl("bis_stunde")
 	if ab >= bis {
@@ -487,16 +483,13 @@ func (a *API) reise(ctx context.Context, b besucher, g vertrag.Angaben) (any, gi
 			if pause := a.zaehler.reisePause(b, jetzt); pause > 0 {
 				return a.zuViele("besucher", pause, "Nach einer Reise macht die API eine Pause, so lange wie die Rechnung, damit auch andere drankommen. Fertige Tage bleiben gespeichert.", hilfeWarten)
 			}
-			if err := a.zahle(b, klasseReise); err != nil {
+			if err := a.zahle(ctx, b, klasseReise); err != nil {
 				return err
 			}
-			a.zaehler.setzeReiseAb(b, jetzt, jetzt.Add(a.e.ReiseFrist.D()+reisePauseMindestens)) // bis Fertig
+			a.zaehler.reiseBeginnt(b, jetzt, a.e.ReiseFrist.D())
 			return nil
 		},
-		Fertig: func(dauer time.Duration) {
-			jetzt := time.Now()
-			a.zaehler.setzeReiseAb(b, jetzt, jetzt.Add(max(min(dauer, a.e.ReiseFrist.D()), reisePauseMindestens)))
-		}})
+		Fertig: func(dauer time.Duration) { a.zaehler.reiseEndet(b, time.Now(), dauer) }})
 	if errors.Is(err, rekonstruktion.ErrReiseFrist) {
 		s := max(1, int(math.Ceil(a.zaehler.reisePause(b, time.Now()).Seconds())))
 		return nil, gilt{}, &vertrag.Fehler{Fehler: fmt.Sprintf("Diese Reise zu rechnen dauert länger als %.0f Minuten.", a.e.ReiseFrist.D().Minutes()),
