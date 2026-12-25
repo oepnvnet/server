@@ -66,3 +66,21 @@ func TestWarteAufGebiete(t *testing.T) {
 		t.Fatalf("nach %d Abrufen: %+v %v", abrufe.Load(), g.Bestimme(51, 10), err)
 	}
 }
+
+// Ohne eigene Ziele misst die Auskunft auch Quellen, die ein anderer Sammler abruft (zweiter Stapel); mit Zielen meldet sie wie
+// bisher nur aktive.
+func TestStillstandswaechterMisstAuchFremdeQuellen(t *testing.T) {
+	e := einstellungen.Vorgaben()
+	e.Benachrichtigung.StillstandQuellen = []string{"iris", "fasta"}
+	for ziel, soll := range map[string][]string{"": {"iris", "fasta"}, "ntfy:https://ntfy.example.org/x": {"iris"}} {
+		if ziel != "" {
+			e.Benachrichtigung.Ziele = []string{ziel}
+		} else {
+			e.Benachrichtigung.Ziele = nil
+		}
+		w, err := stillstandswaechter(e, func(string) string { return "" }, slog.New(slog.DiscardHandler), nil)
+		if err != nil || !slices.Equal(w.Quellen, soll) {
+			t.Errorf("Ziel %q: %v %v, erwartet %v", ziel, w.Quellen, err, soll)
+		}
+	}
+}

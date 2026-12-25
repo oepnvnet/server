@@ -187,6 +187,41 @@ services:
       - "127.0.0.1:${ZWEIT_PORT_HELFER:-18194}:8082"
       - "127.0.0.1:${ZWEIT_PORT_HELFER_OEFFENTLICH:-18195}:8083"
 
+  # Meldet Störungen per Mail, die Prometheus feststellt (deploy/monitoring/prometheus/regeln.yml): Beginn und Ende je einmal,
+  # nichts beim Ausrollen. Läuft nur mit der Datei /opt/oepnv-zweit/melder.env (meldungen.sh einrichten).
+  waechter:
+    <<: *dienst
+    image: ${ZWEIT_IMAGE_WAECHTER:-${ZWEIT_IMAGE:-oepnv-zweit:aktuell}}
+    restart: always # auch nach einem Neustart der VM, wenn ihn jemand angehalten hatte
+    profiles: [meldungen]
+    command: ["waechter", "-konfig", "/konfig/fahrtenschreiber.toml"]
+    env_file:
+      # Empfänger, Mailserver und Zugang; nicht in .env, sonst entstünden alle Dienste neu
+      - path: ${ZWEIT_MELDER:-/opt/oepnv-zweit/melder.env}
+        required: false
+    environment:
+      GOMEMLIMIT: 48MiB
+      FS__WAECHTER__NAME: "oepnv.net"
+      FS__WAECHTER__PROMETHEUS: ${ZWEIT_PROMETHEUS:-http://oepnv-monitoring-prometheus-1:9090}
+      FS__WAECHTER__ORDNER: "/waechter"
+      FS__WAECHTER__UMBAU_SPERRE: "/sperren/oepnv-zweit-umbau.lock"
+    volumes:
+      - ./fahrtenschreiber.toml:/konfig/fahrtenschreiber.toml:ro
+      - ${ZWEIT_DATEN:-/daten/oepnv/zweit}/waechter:/waechter
+      # Sperre, die ein Ausrollen hält (umbau_beginnt in lib.sh)
+      - /run/lock:/sperren:ro
+    healthcheck:
+      test: ["CMD", "/fahrtenschreiber", "waechter", "-pruefe", "-konfig", "/konfig/fahrtenschreiber.toml"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    cpu_shares: 1024
+    oom_score_adj: -500 # bei Speichermangel soll er es noch melden können
+    cpus: 0.25
+    mem_limit: 96m
+    stop_grace_period: 10s
+
   # Verläufe der Karte auf Gleisen und Straßen von OpenStreetMap. Laufen nur mit der Datei /opt/oepnv-zweit/strecken.an
   # (lib.sh): Eine Runde von strassen belegt bis zu 9,2 GB, neben dem bisherigen Stapel ist dafür kein Platz.
   gleise:

@@ -30,6 +30,7 @@ func TestDiensteNennenIhrePakete(t *testing.T) {
 	// die Pakete, die cmd/fahrtenschreiber/main.go für den Dienst startet
 	for dienst, pakete := range map[string][]string{
 		"sammler":     {"sammler"},
+		"waechter":    {"waechter", "status"},
 		"verarbeiter": {"verarbeitung", "umwelt", "zusammenhang", "kalender"},
 	} {
 		args := []string{"list", "-deps"}

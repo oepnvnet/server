@@ -239,6 +239,7 @@ var regionaleGTFS = []string{
 func NeueQuelleVorlage() Quelle {
 	return Quelle{
 		Aktiv:                true,
+		StilleMelden:         true,
 		Art:                  "einfach",
 		Zerlegung:            "keiner",
 		Kompression:          "zstd",
@@ -1058,6 +1059,16 @@ func Vorgaben() Einstellungen {
 			StillstandNachJeQuelle: map[string]Dauer{"vbb_rt": Dauer(90 * time.Minute)},
 			StillstandPruefabstand: Dauer(5 * time.Minute),
 			StillstandRueckschau:   Dauer(24 * time.Hour),
+		},
+		Waechter: Waechter{
+			Name:                "fahrtenschreiber",
+			Prometheus:          "http://prometheus:9090",
+			Takt:                Dauer(30 * time.Second),
+			Ordner:              "/waechter",
+			UmbauHoechstens:     Dauer(2 * time.Hour),
+			Nachlauf:            Dauer(10 * time.Minute),
+			EntwarnungNach:      Dauer(15 * time.Minute),
+			PrometheusFehltNach: Dauer(10 * time.Minute),
 		},
 		Umwelt: Umwelt{
 			Aktiv:               false,

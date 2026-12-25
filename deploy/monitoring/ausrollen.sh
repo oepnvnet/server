@@ -53,6 +53,12 @@ chmod -R go-w . && chmod -R a+rX prometheus grafana blackbox
 
 docker compose config -q
 docker compose pull -q
+# nicht über compose: Prometheus hat eine feste Adresse, ein zweiter Container daneben bekäme sie nicht
+docker run --rm --network none -v "$ordner/prometheus:/etc/prometheus:ro" --entrypoint promtool "$(docker compose config --images prometheus)" \
+  check config /etc/prometheus/prometheus.yml >/dev/null || {
+  echo "FEHLER: prometheus.yml oder regeln.yml ist ungültig (Meldung oben). Der laufende Prometheus liest sie erst nach einem Signal. Zurück: sudo bash $ordner/zurueck.sh" >&2
+  exit 1
+}
 ausgabe=$(docker compose up -d --remove-orphans 2>&1) || {
   echo "$ausgabe" >&2
   echo "FEHLER: docker compose up -d ist fehlgeschlagen (Meldung oben). Zurück: sudo bash $ordner/zurueck.sh" >&2
@@ -75,7 +81,9 @@ for dienst in prometheus grafana; do
   done
 done
 # geänderte Ziele ohne Neustart übernehmen; erst wenn Prometheus läuft, ein frisch gestarteter endete sonst am Signal
-docker compose kill -s HUP prometheus >/dev/null
+# Das Signal kommt aus dem Container, nicht von „docker kill“: Danach gälte er als von Hand angehalten, und Docker startete ihn
+# weder nach einem Absturz noch nach einem Neustart der VM (25.12.2026)
+docker compose exec -T prometheus kill -HUP 1
 for dienst in node-exporter cadvisor blackbox; do
   [ "$(docker inspect -f '{{.State.Running}}' "$(docker compose ps -q "$dienst")" 2>/dev/null)" = true ] ||
     fehler "$dienst läuft nicht: docker compose -f $ordner/compose.yml logs $dienst"
@@ -85,17 +93,19 @@ done
 [ "$(curl -s -o /dev/null -w '%{http_code}' http://172.31.90.11:9090/-/ready)" = 200 ] || fehler "Prometheus antwortet dem Eingang nicht."
 [ "$(curl -s -o /dev/null -w '%{http_code}' http://172.31.90.12:3000/api/health)" = 200 ] || fehler "Grafana antwortet dem Eingang nicht."
 
-# alle Ziele erreichbar? Prometheus liest alle 15 s; nach dem Start eine Runde abwarten. Ziele des zweiten Stapels
-# dürfen fehlen (er läuft nicht immer), sie werden nur genannt.
+# alle Ziele erreichbar? Prometheus liest alle 15 s; nach dem Start eine Runde abwarten. Ziele der beiden Stapel dürfen
+# fehlen (der bisherige steht zum Teil still), sie werden nur genannt.
 sleep 20
 unten() {
   curl -s --data-urlencode "query=$1" http://172.31.90.11:9090/api/v1/query |
     grep -o '"instance":"[^"]*"' | cut -d'"' -f4 | sort -u | paste -sd' ' || true
 }
-fehlt=$(unten 'up{stack!="zweit"} == 0')
+fehlt=$(unten 'up{stack=""} == 0')
 [ -z "$fehlt" ] || fehler "Prometheus erreicht diese Ziele nicht: $fehlt (Seite Status > Targets)."
-fehlt=$(unten 'up{stack="zweit"} == 0')
-[ -z "$fehlt" ] || echo "Hinweis: Ziele des zweiten Stapels nicht erreichbar: $fehlt"
+fehlt=$(unten 'up{stack!=""} == 0')
+[ -z "$fehlt" ] || echo "Hinweis: Ziele der Stapel nicht erreichbar: $fehlt"
+# ohne Regeln fiele keine Störung auf
+grep -q '"mail":"ja"' <<<"$(curl -s 'http://172.31.90.11:9090/api/v1/rules?type=alert')" || fehler "Prometheus hat keine Regeln mit mail geladen (docker compose logs prometheus)."
 
 docker compose ps --format '{{.Service}}: {{.Status}}'
 echo "Überwachung läuft, alle Ziele erreichbar."

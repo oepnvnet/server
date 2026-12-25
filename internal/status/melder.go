@@ -2,13 +2,16 @@ package status
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net"
 	"net/http"
 	"net/smtp"
 	"strings"
+	"time"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
@@ -60,7 +63,10 @@ type Mail struct {
 	Server, Absender, An, Benutzer, Passwort string
 }
 
-func (m Mail) Melde(_ context.Context, titel, text string, _ bool) error {
+// mailFrist begrenzt den ganzen Versand: Ein Server, der annimmt und schweigt, hielte sonst jeden an, der meldet
+const mailFrist = time.Minute
+
+func (m Mail) Melde(ctx context.Context, titel, text string, _ bool) error {
 	host, _, err := net.SplitHostPort(m.Server)
 	if err != nil {
 		return fmt.Errorf("benachrichtigung.smtp_server %q braucht die Form host:port.", m.Server)
@@ -71,9 +77,58 @@ func (m Mail) Melde(_ context.Context, titel, text string, _ bool) error {
 	}
 	nachricht := "From: " + m.Absender + "\r\nTo: " + m.An + "\r\nSubject: " + mime.QEncoding.Encode("utf-8", titel) +
 		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + text + "\r\n"
-	if err := smtp.SendMail(m.Server, auth, m.Absender, []string{m.An}, []byte(nachricht)); err != nil {
+	if err := m.sende(ctx, host, auth, nachricht); err != nil {
 		return fmt.Errorf("Mail an %s über %s ließ sich nicht senden: %w. SMTP-Server, Zugang (SMTP_BENUTZER, SMTP_PASSWORT) und Absender prüfen.", m.An, m.Server, err)
 	}
+	return nil
+}
+
+// sende tut dasselbe wie smtp.SendMail (STARTTLS, wenn der Server es anbietet, dann Anmeldung), aber mit Frist.
+func (m Mail) sende(ctx context.Context, host string, auth smtp.Auth, nachricht string) error {
+	ende := time.Now().Add(mailFrist)
+	if d, ok := ctx.Deadline(); ok && d.Before(ende) {
+		ende = d
+	}
+	conn, err := (&net.Dialer{Deadline: ende}).DialContext(ctx, "tcp", m.Server)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	conn.SetDeadline(ende)
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return err
+	}
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(&tls.Config{ServerName: host}); err != nil {
+			return err
+		}
+	}
+	if auth != nil {
+		if ok, _ := c.Extension("AUTH"); !ok {
+			return errors.New("der Server bietet keine Anmeldung an")
+		}
+		if err := c.Auth(auth); err != nil {
+			return err
+		}
+	}
+	if err := c.Mail(m.Absender); err != nil {
+		return err
+	}
+	if err := c.Rcpt(m.An); err != nil {
+		return err
+	}
+	d, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := io.WriteString(d, nachricht); err != nil {
+		return err
+	}
+	if err := d.Close(); err != nil {
+		return err
+	}
+	c.Quit() // angenommen ist angenommen: Ein Fehler hier führte sonst zu einer zweiten Mail
 	return nil
 }
 

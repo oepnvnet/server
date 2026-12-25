@@ -53,6 +53,32 @@ func passtTag(q einstellungen.Quelle, d time.Time) bool {
 	return true
 }
 
+// ErwartetAb liefert den Zeitpunkt, nach dem der letzte erfolgreiche Abruf von q liegen muss, sonst ist die Quelle länger still
+// als normal:
+//   - mit Zeitplan der letzte Takt, der mindestens sechs Stunden zurückliegt (ein Takt darf dauern und wiederholen)
+//   - bei einer Zeitreihe drei Schritte: Fehlt eine Datei beim Anbieter, ist er nicht ausgefallen
+//   - sonst das Anderthalbfache des Intervalls und zehn Minuten (gemessen über sechs Tage im Dezember 2026: keine Quelle war
+//     länger still als ihr Intervall und fünf Minuten)
+func ErwartetAb(q einstellungen.Quelle, jetzt time.Time) time.Time {
+	const puffer = 10 * time.Minute
+	if len(q.Uhrzeiten) > 0 {
+		grenze := jetzt.Add(-6 * time.Hour)
+		for _, tage := range []int{2, 9, 380} { // zuerst nahe: täglich, wöchentlich, dann über eine Sommerpause hinweg
+			var letzter time.Time
+			for t, ok := NaechsterTakt(q, grenze.AddDate(0, 0, -tage)); ok && !t.After(grenze); t, ok = NaechsterTakt(q, t) {
+				letzter = t
+			}
+			if !letzter.IsZero() {
+				return letzter
+			}
+		}
+	}
+	if q.Art == "zeitreihe" && q.Schritt.D() > 0 {
+		return jetzt.Add(-3*q.Schritt.D() - puffer)
+	}
+	return jetzt.Add(-q.Intervall.D()*3/2 - puffer)
+}
+
 // LaengsteLuecke liefert den größten Abstand zweier Takte im Zeitplan des nächsten Jahres, für die Frist der
 // Statusseite; ohne Zeitplan das Intervall.
 func LaengsteLuecke(q einstellungen.Quelle, jetzt time.Time) time.Duration {

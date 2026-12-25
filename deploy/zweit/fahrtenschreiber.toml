@@ -6,7 +6,8 @@
 # zulassen (offen, ohne Schlüssel, ohne Grenze, große öffentliche Stelle). Alle anderen spielt der Stapel aus der
 # Aufzeichnung ab. Begründung je Quelle: Abschnitt „Zweiter Stapel“ in docs/betrieb.md.
 #
-# Keine Meldungen per Mail: benachrichtigung.ziele bleibt leer (Vorgabe), .env enthält keine SMTP-Zugangsdaten.
+# benachrichtigung.ziele bleibt hier leer: Mails verschickt nur der Dienst waechter, seine Angaben stehen in
+# /opt/oepnv-zweit/melder.env (meldungen.sh einrichten).
 
 [abruf]
 # eigene Kennung, damit Anbieter den zweiten Abrufer vom ersten unterscheiden können
@@ -14,6 +15,13 @@ nutzeragent = "oepnv.net-zweit/0.1 (+https://github.com/oepnvnet/server)"
 
 [status]
 adresse = "0.0.0.0:8080"
+
+# Quellen, bei denen auch der Inhalt überwacht wird: So lange darf nichts Neues kommen, bevor der Dienst waechter es meldet
+# (längste Pausen vom 20. bis 24.12.2026: iris 14 min, fasta 25 min, vbb_rt 68 min, openstation_siri 85 min)
+[benachrichtigung]
+stillstand_quellen = ["delfi_original_rt", "vbb_rt", "vbn_rt", "iris", "fasta", "openstation_siri"]
+stillstand_nach = "30m"
+stillstand_nach_je_quelle = { vbb_rt = "90m", openstation_siri = "3h" }
 
 [verarbeiter]
 adresse = "0.0.0.0:8081"

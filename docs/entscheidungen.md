@@ -59,6 +59,18 @@ nicht zeigen, Berliner Versammlungen nicht.
 | E66 | Zuordnung je Gemeinde | nächster Messort je Gemeinde (Mitte ihrer Halte), RADOLAN je Halt über die Rasterzelle in SQL | 10.500 Gemeinden statt 460.000 Halten; Wetterstationen liegen 15 bis 40 km auseinander, feiner als die Gemeinde wird es nicht; Regen auf 1 km braucht den Halt und kostet als Ausdruck keine Zeile |
 | E67 | Kalender und Tageslicht gerechnet | Merkmale bundesweit und je Land, Feiertage und Ferien aus der OpenHolidays API wie die Fakten, Tageslicht je Kreis (Sonnenaufgangsgleichung, auf zwei Minuten am NOAA-Rechner geprüft) | keine Abrufe außer zwei je Jahr; die Sonne verschiebt sich innerhalb eines Kreises um höchstens wenige Minuten, je Gemeinde wären es 15-mal so viele Zeilen |
 | E68 | Gesundheit nicht öffentlich | `umwelt_quelle.oeffentlich = 0` für `rki` | Entscheidung des Betreibers vom 17.12.2026: erst zeigen, wenn er das Ergebnis über eine Saison gesehen hat |
+
+## 25.12.2026 · Meldungen per Mail
+
+Anlass: Der Wächter des bisherigen Stapels ist seit dem 24.12.2026 angehalten, stille Quellen und ausgefallene Dienste des zweiten
+fielen niemandem auf.
+
+| # | Punkt | Festlegung | Grund |
+|---|---|---|---|
+| E87 | Wer entscheidet, was gestört ist | die Regeln in Prometheus; ein kleiner Dienst (`waechter`) verschickt nur | Prometheus misst schon alles Nötige, und die Regeln lassen sich mit gestellten Messwerten testen |
+| E88 | Kein Alertmanager, keine Warnungen aus Grafana | eigener Dienst mit dem vorhandenen Mailversand (`benachrichtigung.*`) | beide kennen die Sperre des Ausrollens nicht, wiederholen von sich aus, und der Zugang zum Mailserver läge an einer zweiten Stelle |
+| E89 | Wie lange eine Quelle still sein darf | aus ihrem Abstand oder Zeitplan in den Einstellungen | eine neue Quelle ist ohne weitere Angabe überwacht; die Abstände stimmten im Dezember 2026 mit den gemessenen Pausen überein |
+
 ## 17.12.2026 · Statusseite und Härtung der VM
 
 Anlass: öffentliche Statusseite unter status.oepnv.net (Entscheidung von Linus: öffentlich, ohne Mail und Push) und

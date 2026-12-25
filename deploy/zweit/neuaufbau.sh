@@ -426,6 +426,7 @@ umstellen() {
   printf '%s\n' "$1" "$2" "$3" "$4" "$db" "$pfade" > "$OFFENER_TAUSCH.neu"
   sync "$OFFENER_TAUSCH.neu"
   mv "$OFFENER_TAUSCH.neu" "$OFFENER_TAUSCH"
+  umbau_beginnt
   trap rette EXIT
   # shellcheck disable=SC2086
   dc stop $DIENSTE >/dev/null 2>&1
@@ -599,6 +600,7 @@ zurueck() {
 
 reparieren() {
   [ -s "$OFFENER_TAUSCH" ] || fehler "Es gibt keinen abgebrochenen Tausch."
+  umbau_beginnt
   rette 0
 }
 

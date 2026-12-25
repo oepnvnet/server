@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 type stillQuelle struct {
@@ -136,6 +138,34 @@ func TestDauerWort(t *testing.T) {
 	for d, w := range map[time.Duration]string{40 * time.Minute: "40 min", 3*time.Hour + 10*time.Minute: "3 h 10 min", 2 * time.Hour: "2 h", 60 * time.Hour: "2,5 Tage"} {
 		if g := dauerWort(d); g != w {
 			t.Errorf("dauerWort(%v) = %q, erwartet %q", d, g, w)
+		}
+	}
+}
+
+// Nach diesen Kennzahlen meldet der Dienst waechter Quellen, die antworten, aber nichts Neues bringen. Kam länger als die
+// Rückschau nichts, gilt deren Beginn: Ohne Wert endete die Störung scheinbar.
+func TestStillstandKennzahlen(t *testing.T) {
+	jetzt := time.Date(2026, 12, 25, 3, 0, 0, 0, time.UTC)
+	q := &stillQuelle{letzte: map[string]time.Time{"vbb_rt": jetzt.Add(-40 * time.Minute)}}
+	w := neuerWaechter(30*time.Minute, 24*time.Hour, &jetzt, q, &stillMelder{})
+	w.NachJeQuelle = map[string]time.Duration{"vbb_rt": 90 * time.Minute}
+	w.Pruefe(context.Background())
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(metrikQuelleNeues, metrikQuelleStillNach)
+	reihen, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ist := map[string]float64{}
+	for _, r := range reihen {
+		for _, m := range r.GetMetric() {
+			ist[r.GetName()+" "+m.GetLabel()[0].GetValue()] = m.GetGauge().GetValue()
+		}
+	}
+	for quelle, soll := range map[string][2]float64{"vbb_rt": {2400, 5400}, "iris": {86400, 1800}} {
+		alter, nach := float64(jetzt.Unix())-ist["fahrtenschreiber_quelle_neues_sekunden "+quelle], ist["fahrtenschreiber_quelle_still_nach_sekunden "+quelle]
+		if alter != soll[0] || nach != soll[1] {
+			t.Errorf("%s: %v s alt, still nach %v s, erwartet %v", quelle, alter, nach, soll)
 		}
 	}
 }

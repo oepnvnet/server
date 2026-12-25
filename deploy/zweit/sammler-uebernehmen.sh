@@ -167,6 +167,7 @@ case "${1:-}" in
   uebernehmen | zurueck)
     exec 9>"$ZWEIT_SPERRE"
     flock -n 9 || fehler "Ein Ausrollen läuft gerade (Sperre $ZWEIT_SPERRE)."
+    umbau_beginnt
     "$1"
     ;;
   pruefen) pruefen ;;
