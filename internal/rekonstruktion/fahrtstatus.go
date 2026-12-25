@@ -80,41 +80,65 @@ func (q CHQuelle) ladeFahrtStatus(ctx context.Context, p *Fahrplan, z *Zeitleist
 	je := map[int32][]statusWechsel{}
 	zusatz := map[string][]statusWechsel{}
 	hoechste := ab
-	for rows.Next() {
-		var trip string
-		var hash uint64
-		var w statusWechsel
-		if err := rows.Scan(&trip, &hash, &w.t, &w.status); err != nil {
-			rows.Close()
-			return fehler(err)
+	err = leseFahrtStatus(rows, func(trip string, hash uint64, ws []statusWechsel) {
+		for _, w := range ws {
+			hoechste = max(hoechste, w.t)
 		}
-		hoechste = max(hoechste, w.t)
 		f, ok := p.FahrtNachHash(hash)
 		if !ok {
 			f, ok = z.nachfolger[hash]
 		}
 		if ok {
-			je[f] = append(je[f], w)
+			je[f] = append(je[f], ws...)
 		} else {
-			zusatz[trip] = append(zusatz[trip], w)
+			zusatz[trip] = append(zusatz[trip], ws...)
 		}
-	}
-	err = rows.Err()
+	})
 	rows.Close()
-	if err != nil {
-		return fehler(err)
+	var halte []zusatzMeldung
+	var halteBis uint32
+	if err == nil {
+		halte, halteBis, err = q.zusatzHalte(ctx, z.Datum, quelle, halteAb)
 	}
-	halte, halteBis, err := q.zusatzHalte(ctx, z.Datum, quelle, halteAb)
-	if err != nil {
-		return fehler(err)
-	}
+	// Auch nach einem Fehler: Schließt der Tag gleich danach (Auskunft.schliesse), fragt niemand mehr nach dem, was schon da ist.
 	z.fuegeFahrtStatus(p, quelle, je, zusatz, halte)
+	if err != nil {
+		return fehler(err)
+	}
 	z.mu.Lock()
 	if z.fahrtStand == nil {
 		z.fahrtStand = map[string]uint32{}
 	}
 	z.fahrtStand[schluessel], z.fahrtStand[schluessel+"/halte"] = max(z.fahrtStand[schluessel], hoechste), max(z.fahrtStand[schluessel+"/halte"], halteBis)
 	z.mu.Unlock()
+	return nil
+}
+
+// leseFahrtStatus gibt die Wechsel je Fahrt an ab, wie die Abfrage sie ordnet. Nach einem Fehler fehlt die letzte Fahrt: Von ihr kam
+// vielleicht der Ausfall, aber nicht mehr, dass sie doch fährt.
+func leseFahrtStatus(rows ergebniszeilen, ab func(trip string, hash uint64, ws []statusWechsel)) error {
+	var fahrt string
+	var fahrtHash uint64
+	var ws []statusWechsel
+	for rows.Next() {
+		var trip string
+		var hash uint64
+		var w statusWechsel
+		if err := rows.Scan(&trip, &hash, &w.t, &w.status); err != nil {
+			return err
+		}
+		if len(ws) > 0 && trip != fahrt {
+			ab(fahrt, fahrtHash, ws)
+			ws = ws[:0]
+		}
+		fahrt, fahrtHash, ws = trip, hash, append(ws, w)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(ws) > 0 {
+		ab(fahrt, fahrtHash, ws)
+	}
 	return nil
 }
 

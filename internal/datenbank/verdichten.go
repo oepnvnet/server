@@ -11,6 +11,9 @@ import (
 // VerteilungBis ist die letzte Minute, die verteilung einzeln zählt.
 const VerteilungBis = 60
 
+// verteilungStelle ist die Stelle eines Halts in verteilung, ab 0.
+const verteilungStelle = "least(61, greatest(0, toInt32(ceil(verspaetung_s / 60))))"
+
 // zaehlwerte sind die Spalten der verdichteten Tabellen nach den Schlüsseln (Reihenfolge wie im Schema).
 // verteilung: je gefahrenem Halt mit Echtzeit eine 1 an der Stelle der angefangenen Verspätungsminute
 // (0 bis VerteilungBis, danach eine Stelle für mehr); sumForEach legt Felder verschiedener Länge stellenweise zusammen.
@@ -18,7 +21,7 @@ const zaehlwerte = `count(), countIf(echtzeit = 1), countIf(echtzeit = 1 AND sta
   sumIf(toInt64(verspaetung_s), echtzeit = 1 AND status = 'gefahren'),
   countIf(echtzeit = 1 AND status IN ('ausgefallen', 'ausgelassen')),
   sumForEach(if(echtzeit = 1 AND status = 'gefahren',
-    arrayPushBack(arrayWithConstant(least(61, greatest(0, toInt32(ceil(verspaetung_s / 60)))), toUInt64(0)), toUInt64(1)),
+    arrayPushBack(arrayWithConstant(` + verteilungStelle + `, toUInt64(0)), toUInt64(1)),
     CAST([] AS Array(UInt64))))`
 
 // fahrtenwerte stehen in ankunft_tag zwischen dem Schlüssel und den Zählwerten: Fahrten und ausgefallene Fahrten
@@ -294,6 +297,19 @@ func (c *ClickHouse) pruefeVerdichtung(ctx context.Context, tag time.Time, abges
 		return b, c.gleicheAktuelleAb(ctx)
 	}
 	return b, nil
+}
+
+// BereinigeTag legt doppelte Zeilen eines Tages in ankunft zusammen, wenn es welche gibt. VerdichteRunde macht das mit genau selbst; wer
+// nicht verdichtet, ruft es nach der ersten Runde mit Zeilen nach einem Start oder Fehler auf.
+func (c *ClickHouse) BereinigeTag(ctx context.Context, tag time.Time) error {
+	c.bauMu.Lock()
+	defer c.bauMu.Unlock()
+	var n uint64
+	if err := c.conn.QueryRow(ctx, abfrageVerdichtungDoppelte, "SELECT count() FROM ankunft WHERE tag = '"+tagText(tag)+"'").Scan(&n); err != nil {
+		return fmt.Errorf("Zeilen des %s in ankunft lassen sich nicht zählen: %w", tagText(tag), err)
+	}
+	_, err := c.bereinigeAnkunft(ctx, tag, n)
+	return err
 }
 
 // bereinigeAnkunft prüft ankunft eines Tages auf doppelte Zeilen (eine Runde schrieb Fahrten und brach vor dem

@@ -2,7 +2,9 @@ package rekonstruktion
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"slices"
@@ -108,6 +110,21 @@ func TestLadeFahrtStatusEcht(t *testing.T) {
 	p.Indexe(hashes)
 	stufe := NeueZeitleiste(testTag)
 	schreibe("echtzeit_fahrt_aenderung", status(7, 0, "F1", 3), status(7, 0, "F2", 3))
+	exec := func(sql string) {
+		if rows, err := ch.Zeilen(ctx, abfrageFahrtStatus, sql); err == nil {
+			rows.Close()
+		} else if !errors.Is(err, io.EOF) { // so endet eine Anweisung ohne Ergebnis
+			t.Fatal(err)
+		}
+	}
+	halb := NeueZeitleiste(testTag)
+	exec("DROP TABLE IF EXISTS echtzeit_aenderung_weg SYNC")          // von einem abgebrochenen Test
+	exec("RENAME TABLE echtzeit_aenderung TO echtzeit_aenderung_weg") // ohne sie scheitert die zweite Abfrage des Status, die erste nicht
+	err = quelle.ladeFahrtStatus(ctx, p, halb, q)
+	exec("RENAME TABLE echtzeit_aenderung_weg TO echtzeit_aenderung")
+	if s := lageText(halb, p, 0); err == nil || s != "- - - ausgefallen=true" { // Befund 91
+		t.Fatalf("zweite Abfrage gescheitert (%v): %s", err, s)
+	}
 	lade(stufe)
 	if a, b := lageText(stufe, p, 0), lageText(stufe, p, 1); a != "- - - ausgefallen=true" || b != "- - ausgefallen=true" {
 		t.Fatalf("ausgefallen: %s, %s", a, b)

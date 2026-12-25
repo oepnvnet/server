@@ -477,6 +477,7 @@ func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
 				q.nachgeholt = nil
 				b.a.tage[testTag].laden.Unlock()
 			case "beim Schreiben":
+				b.fs.e.SchreibStapel = 1 // je Fahrt einer
 				b.ziel.stoere = func(was string, _ Datum) error {
 					if was == "schreiben" {
 						gestoert()
@@ -500,6 +501,54 @@ func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
 				t.Fatalf("danach: %q, Stand %v", s, b.ziel.stand[testTag])
 			}
 		})
+	}
+}
+
+// Beginnt ein Nachladen, während endgültige Fahrten entstehen, und bringt erst die Verspätung einer Fahrt und dann ihren Ausfall, liest
+// der Faktenschreiber sie nicht dazwischen (Befund 86).
+func TestFaktenNichtMittenImAbruf(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 14, testTag, nil)
+	b.fs.e.SchreibStapel = 1 // je Fahrt einer
+	ctx := context.Background()
+	b.a.Aktualisiere(ctx)
+	b.a.vorladen(ctx)
+	b.vor(65 * time.Minute)
+	if _, err := b.a.ladeFaellige(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.a.ladeNach(ctx); err != nil {
+		t.Fatal(err)
+	}
+	halb, fertig, z := make(chan struct{}), make(chan error, 1), b.a.tage[testTag]
+	q.nachgeholt = func(d Datum) {
+		if d != testTag {
+			return
+		}
+		close(halb)
+		time.Sleep(100 * time.Millisecond) // so lange könnte der Faktenschreiber F2 lesen
+		z.fuegeFahrtStatus(p, "rt", map[int32][]statusWechsel{1: {{uint32(zeit(p, 7, 5)), fahrtFaelltAus}}}, nil, nil)
+	}
+	erster := true
+	b.ziel.stoere = func(was string, d Datum) error {
+		if was == "schreiben" && d == testTag && erster { // F1 ist geschrieben, F2 noch nicht gelesen
+			erster = false
+			q.meldungen = []betriebsMeldung{melde(p, testTag, 1, 1, uhr(15, 5), uhr(7, 0), 9)}
+			go func() { fertig <- b.a.ladeNach(ctx) }()
+			<-halb
+		}
+		return nil
+	}
+	if err := b.fs.Runde(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-fertig; err != nil {
+		t.Fatal(err)
+	}
+	for _, pos := range []string{"0", "1"} {
+		if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" F2 "+pos]; !strings.Contains(s, "ausgefallen") {
+			t.Fatalf("F2, Halt %s: %q", pos, s)
+		}
 	}
 }
 
@@ -1027,6 +1076,7 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 		return nil
 	}
 	b.schritt(0)
+	b.fs.e.SchreibStapel = 1 + r.IntN(20)
 	q.stoere, b.ziel.stoere = stoere, func(was string, d Datum) error {
 		if was == "schreiben" && r.IntN(3) == 0 { // ein Nachladen beginnt, während endgültige Fahrten entstehen
 			b.a.ladeNach(context.Background())

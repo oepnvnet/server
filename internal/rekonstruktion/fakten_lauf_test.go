@@ -299,6 +299,23 @@ type verdichtungsSpeicher struct {
 	aufrufe    []string // je VerdichteRunde: Tag, Runde (geschrieben der neuen Zeilen oder „prüfen“, dazu „genau“), abgeschlossen
 	faktor     float64
 	scheitern  int // so viele Aufrufe von VerdichteRunde scheitern noch
+	bereinigt  []Datum
+	ohne       bool // der Dienst verdichtet nicht
+}
+
+// BereinigeTag behält wie OPTIMIZE … FINAL je Halt einer Fahrt die letzte Zeile.
+func (v *verdichtungsSpeicher) BereinigeTag(_ context.Context, d Datum) error {
+	v.bereinigt = append(v.bereinigt, d)
+	da := map[string]bool{}
+	slices.Reverse(v.zeilen)
+	v.zeilen = slices.DeleteFunc(v.zeilen, func(z []any) bool {
+		k := fmt.Sprint(z[:3])
+		alt := da[k]
+		da[k] = true
+		return alt && z[0].(time.Time).Equal(d.Zeit())
+	})
+	slices.Reverse(v.zeilen)
+	return nil
 }
 
 func (v *verdichtungsSpeicher) TauscheFeste(ctx context.Context, d Datum, fahrplan string, verdichten bool) error {
@@ -306,8 +323,8 @@ func (v *verdichtungsSpeicher) TauscheFeste(ctx context.Context, d Datum, fahrpl
 		v.scheitern--
 		return errors.New("ClickHouse weg")
 	}
-	if !verdichten {
-		return errors.New("verdichten erwartet")
+	if verdichten == v.ohne {
+		return fmt.Errorf("verdichten: %v", verdichten)
 	}
 	return v.faktenSpeicher.TauscheFeste(ctx, d, fahrplan, verdichten)
 }
@@ -413,6 +430,58 @@ func TestFaktenVerdichtungNachAbbruch(t *testing.T) {
 	if len(ziel.aufrufe) != 2 || ziel.aufrufe[0] != testTag.String()+" prüfen false" || !strings.Contains(ziel.aufrufe[1], " genau ") {
 		t.Fatalf("nach dem Abbruch erwartet erst eine Prüfung des Testtags, dann seine Zeilen genau: %v", ziel.aufrufe)
 	}
+}
+
+// Auch ohne verdichtete Tabellen (editor.verdichten = false) stehen die Fahrten einer Runde, die nach dem Schreiben abbrach, nach der
+// nächsten nur einmal da (Befund 87).
+func TestFaktenOhneVerdichtungNachAbbruch(t *testing.T) {
+	e := einstellungen.Vorgaben().Editor
+	e.AbTag, e.Verdichten, e.SchreibStapel = testTag.String(), false, 1
+	a := testAuskunft(t)
+	a.e.EchtzeitGanzTakt = 0
+	p := a.p
+	ziel := &abbruchSpeicher{verdichtungsSpeicher: &verdichtungsSpeicher{ohne: true, faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}}}
+	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	um := func(h, m int) { a.jetzt = func() time.Time { return time.Unix(zeit(p, h, m), 0) } }
+	um(11, 25) // Puffer 3 h: Fahrten bis 8:25
+	if err := rundeGanz(fs); err != nil {
+		t.Fatal(err)
+	}
+	um(12, 0)
+	ziel.nach = func() { a.tage[testTag].gescheitert.Add(1) } // wie ein Nachladen, das gerade scheitert
+	vorher := zeilenAm(ziel.faktenSpeicher, testTag)
+	if err := rundeGanz(fs); err == nil || zeilenAm(ziel.faktenSpeicher, testTag) == vorher {
+		t.Fatalf("Abbruch nach den ersten Zeilen erwartet: %v", err)
+	}
+	ziel.nach = nil
+	if err := rundeGanz(fs); err != nil {
+		t.Fatal(err)
+	}
+	da := map[string]bool{}
+	for _, z := range ziel.zeilen {
+		k := fmt.Sprint(z[:3])
+		if da[k] {
+			t.Fatalf("doppelt: %s", k)
+		}
+		da[k] = true
+	}
+	if len(ziel.bereinigt) != 1 || len(ziel.aufrufe) > 0 {
+		t.Fatalf("bereinigt %v, verdichtet %v", ziel.bereinigt, ziel.aufrufe)
+	}
+}
+
+// abbruchSpeicher ruft nach jedem Schreiben endgültiger Zeilen nach auf.
+type abbruchSpeicher struct {
+	*verdichtungsSpeicher
+	nach func()
+}
+
+func (s *abbruchSpeicher) SchreibeFakten(ctx context.Context, z [][]any) error {
+	err := s.verdichtungsSpeicher.SchreibeFakten(ctx, z)
+	if s.nach != nil {
+		s.nach()
+	}
+	return err
 }
 
 // offenerSpeicher nimmt neben den endgültigen auch die vorläufigen Zeilen auf. aktuell ist der ganze Tag, wie ihn Leser sehen; er

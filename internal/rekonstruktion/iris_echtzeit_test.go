@@ -2,8 +2,10 @@ package rekonstruktion
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -154,6 +156,44 @@ func TestIRISNebenDELFI(t *testing.T) {
 	z.Lage(p, 0, basis, Ist, &l)
 	if l.Ab[0] != zeit(p, 8, 0) || l.Ab[1] != zeit(p, 8, 16) || l.Ab[2] != zeit(p, 9, 10) || z.QuelleVon(0) != delfi || z.Verdraengt()["vbb_rt"] != 2 {
 		t.Fatalf("Rang: %v, Quelle %q, verdrängt %v", l.Ab, z.QuelleVon(0), z.Verdraengt())
+	}
+}
+
+// abgebrochen liefert Zeilen und danach einen Fehler, wie eine Abfrage, deren Kontext endet.
+type abgebrochen struct {
+	zeilen [][]any
+	err    error
+}
+
+func (a *abgebrochen) Next() bool { return len(a.zeilen) > 0 }
+func (a *abgebrochen) Err() error { return a.err }
+func (a *abgebrochen) Scan(ziele ...any) error {
+	for i, x := range a.zeilen[0] {
+		reflect.ValueOf(ziele[i]).Elem().Set(reflect.ValueOf(x))
+	}
+	a.zeilen = a.zeilen[1:]
+	return nil
+}
+
+// Bricht eine Abfrage mittendrin ab, zählt, was schon ankam (Befund 91): Schließt der Tag gleich danach, liest es niemand mehr. Vom
+// Status zählt die letzte Fahrt nicht, ihre übrigen Wechsel fehlen vielleicht.
+func TestLesenAbgebrochen(t *testing.T) {
+	var iris []irisZeile
+	hoechste, err := leseIRIS(&abgebrochen{[][]any{{"00101", int64(60), int64(120), uint32(7), true, false}, {"102", int64(60), int64(0), uint32(9), true, true}}, context.Canceled},
+		func(z []irisZeile) { iris = append(iris, z...) })
+	if !errors.Is(err, context.Canceled) || hoechste != 9 || len(iris) != 2 || iris[0].zug != "101" || !iris[1].ausfall {
+		t.Fatalf("IRIS: %v, %d, %+v", err, hoechste, iris)
+	}
+	for _, x := range []struct {
+		err  error
+		soll string
+	}{{nil, "a:2 b:1 "}, {context.Canceled, "a:2 "}} {
+		var ist string
+		err := leseFahrtStatus(&abgebrochen{[][]any{{"a", uint64(1), uint32(5), uint8(3)}, {"a", uint64(1), uint32(6), uint8(0)}, {"b", uint64(2), uint32(5), uint8(3)}}, x.err},
+			func(trip string, _ uint64, ws []statusWechsel) { ist += fmt.Sprintf("%s:%d ", trip, len(ws)) })
+		if !errors.Is(err, x.err) || ist != x.soll {
+			t.Fatalf("Status: %v, %q statt %q", err, ist, x.soll)
+		}
 	}
 }
 
