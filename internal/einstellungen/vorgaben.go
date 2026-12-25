@@ -1,6 +1,9 @@
 package einstellungen
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Alle Vorgaben des Sammlers stehen in dieser Datei. Der übrige Code liest nur Einstellungen.
 
@@ -151,6 +154,16 @@ func umweltQuellen() map[string]Quelle {
 	uba.Lizenz, uba.Namensnennung, uba.Bedingungen = "Nutzung mit Quellenvermerk nach § 12a EGovG", "Umweltbundesamt mit Daten der Messnetze der Länder und des Bundes",
 		"https://luftdaten.umweltbundesamt.de/datenschutz-haftung-und-urheberrecht"
 	m["uba_luft"] = uba
+
+	// Bundesamt für Strahlenschutz, Ortsdosisleistung (Gammastrahlung) der letzten Stunde an rund 1.700 Messstellen, alle in
+	// einer Datei. Zehn Minuten vor der vollen Stunde haben fast alle Messstellen die vorige Stunde gemeldet.
+	bfs := basis("einfach", "bfs-odl")
+	bfs.URLs = []string{"https://www.imis.bfs.de/ogc/opendata/ows?service=WFS&version=1.1.0&request=GetFeature&typeName=opendata:odlinfo_odl_1h_latest&outputFormat=application/json"}
+	for h := range 24 {
+		bfs.Uhrzeiten = append(bfs.Uhrzeiten, fmt.Sprintf("%02d:50", h))
+	}
+	bfs.Lizenz, bfs.Namensnennung, bfs.Bedingungen = "dl-de/by-2.0", "Bundesamt für Strahlenschutz", "https://www.imis.bfs.de/geoportal/resources/sitepolicy.html"
+	m["bfs_odl"] = bfs
 
 	// OpenLigaDB: Spiele der 1. bis 3. Liga und des DFB-Pokals mit Anstoß in UTC, je Saison eine Datei. Die nächste Saison
 	// steht schon dabei: Bis ihr Spielplan da ist, antwortet der Dienst mit einer leeren Liste (2 Byte)
@@ -1054,7 +1067,7 @@ func Vorgaben() Einstellungen {
 			BezugUmkreis: map[string]int{"dwd_zehn_tu": 30000, "dwd_zehn_rr": 20000, "dwd_zehn_ff": 40000, "dwd_zehn_fx": 40000,
 				"dwd_schnee": 20000, "pegelonline": 10000, "dwd_phaenologie": 25000,
 				// Pollen: Abstand zum Gebiet, null innerhalb
-				"dwd_pollen": 5000, "dwd_uv": 80000, "uba_luft": 20000},
+				"dwd_pollen": 5000, "dwd_uv": 80000, "uba_luft": 20000, "bfs_odl": 20000},
 		},
 		Quellen: map[string]Quelle{
 			"delfi_gtfs":          zip(true, 6*time.Hour, "", "https://download.gtfs.de/germany/free/latest.zip"),
