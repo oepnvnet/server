@@ -886,41 +886,41 @@ type irisSeite struct {
 // immer wieder denselben Anschluss.
 func (l *Lage) rechneZeiten(p *Fahrplan, a int32, basis int64) {
 	n := len(l.An)
-	var weiter, zuletzt int64
-	bekannt := false // weiter kommt aus einer Meldung
+	var zuletzt int64
+	var bisher mitlaufend
 	for i := range n {
 		sollAn, sollAb := basis+int64(p.An[a+int32(i)]), basis+int64(p.Ab[a+int32(i)])
 		l.Bedient[i] = !l.entfaellt(i, n)
 		if !l.Bedient[i] {
-			l.An[i], l.Ab[i], l.plus[i] = sollAn+weiter, sollAb+weiter, weiter
+			l.An[i], l.Ab[i], l.plus[i] = sollAn+bisher.s, sollAb+bisher.s, bisher.s
 			continue
 		}
 		if l.st[i] == 2 { // keine Daten: Soll, die Verspätung reicht nicht weiter
-			weiter, bekannt = 0, false
+			bisher = mitlaufend{}
 		}
 		beginnt := l.AnAus[i]
 		if i == 0 && !beginnt { // am ersten Halt zählt die Abfahrt, eine Ankunft nur, solange nichts anderes bekannt ist
-			d := l.seite(0, 1, false, 0, false)
-			if d == keinWert {
-				d = l.seite(0, 0, false, 0, false)
+			if d := l.seite(0, 1, false, mitlaufend{}, 0); d.bekannt {
+				bisher = d
+			} else if d := l.seite(0, 0, false, mitlaufend{}, 0); d.bekannt {
+				bisher = d
 			}
-			if d != keinWert {
-				weiter, bekannt = int64(d), true
+		} else {
+			seite := 0
+			if beginnt { // der Zug beginnt hier, seine Ankunft gibt es nicht
+				seite = 1
 			}
-		} else if !beginnt {
-			if d := l.seite(i, 0, false, weiter, bekannt); d != keinWert {
-				weiter, bekannt = int64(d), true
+			if d := l.seite(i, seite, beginnt, bisher, 0); d.bekannt {
+				bisher = d
 			}
-		} else if d := l.seite(i, 1, true, weiter, bekannt); d != keinWert {
-			weiter, bekannt = int64(d), true // der Zug beginnt hier, seine Ankunft gibt es nicht
 		}
-		l.An[i] = max(sollAn+weiter, zuletzt)
+		l.An[i] = max(sollAn+bisher.s, zuletzt)
 		if i > 0 && !beginnt && !l.AbAus[i] {
-			if d := l.seite(i, 1, false, weiter, bekannt); d != keinWert {
-				weiter, bekannt = int64(d), true
+			if d := l.seite(i, 1, false, bisher, sollAb-sollAn); d.bekannt {
+				bisher = d
 			}
 		}
-		l.Ab[i] = max(sollAb+weiter, l.An[i])
+		l.Ab[i] = max(sollAb+bisher.s, l.An[i])
 		zuletzt = l.Ab[i]
 		if l.plus[i] = l.An[i] - sollAn; i == 0 {
 			l.plus[i] = l.Ab[i] - sollAb
@@ -928,14 +928,44 @@ func (l *Lage) rechneZeiten(p *Fahrplan, a int32, basis int64) {
 	}
 }
 
+// mitlaufend ist die Verspätung, die entlang der Fahrt zuletzt galt: Sekunden, ob sie aus einer Meldung stammen und, kam die aus IRIS, deren
+// Schritt.
+type mitlaufend struct {
+	s       int64
+	bekannt bool
+	iris    uint16 // 0: aus einer anderen Quelle
+}
+
+const (
+	// langerHalt: Ab so viel geplanter Zeit am Halt holt ein Zug dort Verspätung auf, und die Abfahrt aus IRIS weiß das.
+	langerHalt = 10 * 60
+	// deutlichWeniger: So viel kleiner ist keine Unschärfe zwischen zwei Abrufen mehr.
+	deutlichWeniger = 10 * 60
+	// deutlichJuenger: Abrufe einer Runde liegen höchstens so weit auseinander.
+	deutlichJuenger = 60
+)
+
 // seite wählt für Ankunft (0) oder Abfahrt (1) am Halt i zwischen der letzten Angabe der anderen Quelle und der letzten aus
-// IRIS; keinWert: Keine gilt, die Verspätung davor reicht weiter. Die jüngere gilt. Ist das die aus IRIS, muss der Zug schon da
+// IRIS; bekannt false: Keine gilt, die Verspätung davor reicht weiter. Die jüngere gilt. Ist das die aus IRIS, muss der Zug schon da
 // gewesen sein, hier beginnen (beginnt), sonst nichts bekannt sein oder IRIS mehr Verspätung nennen als die andere Quelle:
 // Eine kleinere Prognose aus IRIS ist meist die ältere, der Sammler fragt jeden Bahnhof nur alle paar Minuten ab.
 //
+// Das gilt auch, wenn die Verspätung davor selbst aus IRIS kommt: Oft nennt IRIS für spätere Halte noch den alten Wert. Am 14.
+// und 15.12.2026 traf die Verspätung davor auf 2 Minuten genau öfter (60 bis 68 %) als die kleinere Prognose (51 bis 65 %).
+// Umgekehrt ist es in zwei Fällen, und nur dann gilt die kleinere: bei der Abfahrt nach einem langen Halt (49 bis 70 gegen 35
+// bis 47 %; halt sind dessen geplante Sekunden) und bei einer Ankunft, die jünger ist und deutlich weniger nennt (über 15 Minuten
+// weniger: im Mittel 12 statt 28 Minuten daneben). Ohne das behielt der NJ 403 am 25.12.2026 seine 24 Minuten aus Mainz bis Basel,
+// obwohl er in Frankfurt 28 Minuten steht und IRIS für Mannheim +6 nannte.
+//
 // Die Wahl fällt am Ende aus den letzten Angaben, nicht bei jeder Meldung neu: Sonst hinge sie daran, was zu einem Halt bekannt
 // war, der später entfiel.
-func (l *Lage) seite(i, seite int, beginnt bool, weiter int64, bekannt bool) int16 {
+func (l *Lage) seite(i, seite int, beginnt bool, bisher mitlaufend, halt int64) mitlaufend {
+	fremd := func(d int16) mitlaufend {
+		if d == keinWert {
+			return mitlaufend{}
+		}
+		return mitlaufend{s: int64(d), bekannt: true}
+	}
 	eigen, anders := l.an[i], l.ab[i]
 	if seite == 1 {
 		eigen, anders = anders, eigen
@@ -945,25 +975,28 @@ func (l *Lage) seite(i, seite int, beginnt bool, weiter int64, bekannt bool) int
 	}
 	x := l.irisZ[i][seite]
 	if x.d == keinWert || l.iris[i][seite] == 2 {
-		return eigen
+		return fremd(eigen)
 	}
 	vergleich := anders
 	if eigen != keinWert {
 		vergleich = eigen
 	}
 	if eigen != keinWert && l.wann[i][seite] > x.t {
-		return eigen
+		return fremd(eigen)
 	}
 	switch {
 	case x.da || beginnt:
 	case vergleich != keinWert:
 		if x.d <= vergleich {
-			return eigen
+			return fremd(eigen)
 		}
-	case bekannt && int64(x.d) <= weiter:
-		return eigen
+	case bisher.bekannt && int64(x.d) <= bisher.s:
+		juenger := bisher.iris != 0 && int64(l.z.zeit(x.t))-int64(l.z.zeit(bisher.iris)) > deutlichJuenger
+		if bisher.iris == 0 || halt < langerHalt && !(juenger && bisher.s-int64(x.d) > deutlichWeniger) {
+			return fremd(eigen)
+		}
 	}
-	return x.d
+	return mitlaufend{s: int64(x.d), bekannt: true, iris: x.t}
 }
 
 // EndetNach liefert die letzte Position, bis zu der die Fahrt von Halt i aus durchfährt: den nächsten Halt, an dem sie

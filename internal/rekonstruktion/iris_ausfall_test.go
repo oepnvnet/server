@@ -374,3 +374,54 @@ func TestBekanntAbMitErsatz(t *testing.T) {
 		}
 	}
 }
+
+// Nur IRIS meldet zum Zug: A 0:43 mit +24, B an 1:17, ab 1:45 (28 Minuten Halt), C 2:29, D 3:00. Am langen Halt holt er auf, und
+// die kleinere Abfahrt aus IRIS gilt für alles danach. An einem kurzen Halt gilt eine kleinere Prognose nur, wenn sie jünger ist
+// und deutlich weniger nennt; eine andere Quelle geht vor.
+func TestIRISVerspaetungAufgeholt(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Berlin")
+	for _, f := range []struct {
+		name     string
+		halt     int32 // geplante Minuten in B
+		quelle   string
+		anB, abB int // Verspätung in B laut IRIS, Minuten
+		um       int // Minute des Abrufs für B, der für A war um 0:50
+		soll     string
+	}{
+		{"langer Halt, gleicher Abruf", 28, "iris", 19, 8, 50, "+24 +24/+8 +8 +8"},
+		{"langer Halt, älterer Abruf", 28, "iris", 19, 8, 20, "+24 +24/+8 +8 +8"},
+		{"kurzer Halt, gleicher Abruf", 2, "iris", 8, 8, 50, "+24 +24/+24 +24 +24"},
+		{"kurzer Halt, jünger, deutlich weniger", 2, "iris", 8, 8, 55, "+24 +8/+8 +8 +8"},
+		{"kurzer Halt, jünger, wenig Unterschied", 2, "iris", 19, 19, 55, "+24 +24/+24 +24 +24"},
+		{"langer Halt, die Verspätung kommt aus DELFI", 28, "delfi_original_rt", 19, 8, 55, "+24 +24/+24 +24 +24"},
+	} {
+		p := &Fahrplan{Quelle: "delfi_original_gtfs", Version: "test", Zone: zone}
+		p.Halte = []Halt{{ID: "A", Name: "A", Station: -1}, {ID: "B", Name: "B", Station: -1}, {ID: "C", Name: "C", Station: -1}, {ID: "D", Name: "D", Station: -1}}
+		p.Linien = []Linie{{ID: "L1", Name: "NJ", Typ: 105}}
+		p.Kalender = []Kalender{{ID: "immer", Tage: 0x7f, Von: testTag - 30, Bis: testTag + 30}}
+		an, ab := []int32{uhr(0, 43), uhr(1, 17), uhr(2, 29), uhr(3, 0)}, []int32{uhr(0, 43), uhr(1, 17) + f.halt*60, uhr(2, 31), uhr(3, 0)}
+		p.FuegeFahrt(Fahrt{ID: "F", Nummer: "403"}, []int32{0, 1, 2, 3}, []uint32{1, 2, 3, 4}, an, ab)
+		p.Indexe([]uint64{1})
+		z := NeueZeitleiste(testTag)
+		z.SetzeVorrang([]string{"delfi_original_rt", "iris"})
+		basis := testTag.Basis(p.Zone)
+		melde := func(quelle string, pos int32, m int, anPlus, abPlus int) {
+			seite := func(soll int32, plus int) int64 { return basis + int64(soll) + int64(plus)*60 }
+			z.fuege(p, quelle, 0, []int32{pos}, []uint32{uint32(zeit(p, 0, m))}, []int64{seite(an[pos], anPlus)}, []int64{seite(ab[pos], abPlus)}, []uint8{0}, []uint8{0}, quelle == "iris")
+		}
+		if f.um < 50 { // Meldungen kommen in der Reihenfolge ihres Abrufs
+			melde("iris", 1, f.um, f.anB, f.abB)
+			melde(f.quelle, 0, 50, 24, 24)
+		} else {
+			melde(f.quelle, 0, 50, 24, 24)
+			melde("iris", 1, f.um, f.anB, f.abB)
+		}
+		var l Lage
+		z.Lage(p, 0, basis, uint32(zeit(p, 1, 0)), &l)
+		plus := func(ist int64, soll int32) int64 { return (ist - basis - int64(soll)) / 60 }
+		ist := fmt.Sprintf("%+d %+d/%+d %+d %+d", plus(l.Ab[0], ab[0]), plus(l.An[1], an[1]), plus(l.Ab[1], ab[1]), plus(l.An[2], an[2]), plus(l.An[3], an[3]))
+		if ist != f.soll {
+			t.Errorf("%s: %s, erwartet %s", f.name, ist, f.soll)
+		}
+	}
+}

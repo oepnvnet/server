@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Züge, zu denen nur die Bahnhöfe der DB etwas melden, behalten ihre Verspätung nicht mehr bis zum Ziel, wenn sie sie an einem
+  langen Halt aufholen: Der NJ 403 stand mit +24 in Mannheim, obwohl er 28 Minuten in Frankfurt hält und die Bahn +6 meldete.
+  (`auskunft.reise_zeiten_stand` 15)
+
 ## 0.18.19 (25.12.2026)
 
 - Die Seite Zusammenhänge antwortet: Dem lesenden Benutzer der Datenbank fehlte das Recht an ihrer Tabelle.
