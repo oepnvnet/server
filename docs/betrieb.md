@@ -270,7 +270,7 @@ feste Texte in Paketvariablen bekommt und kein Name doppelt vorkommt. Die Namen:
   `anlagen_ausfall_grund`, `anlagen_beginn`, `anlagen_bestand`, `anlagen_meldungen_am`, `anlagen_stammdaten`,
   `anlagen_verlauf`, `bahnhoefe_im_netz`, `bahnhof_lage`, `bahnsteige_am`, `editor_datenstand`, `editor_frage`,
   `editor_werte`, `editor_zusatz`, `entstehung`, `erkunden_karte`, `erkunden_kennzahlen`, `erkunden_pivot`,
-  `erkunden_rangliste`, `erkunden_verlauf`, `evas_fuer`, `gleiswechsel`, `gleiswechsel_luecke`, `gleiswechsel_namen`,
+  `erkunden_rangliste`, `erkunden_verlauf`, `evas_fuer`, `gleiswechsel`, `gleiswechsel_luecke`, `gleiswechsel_namen`, `gleiswechsel_stand`,
   `karte_leih_erste`, `karte_leih_neue`, `karte_leih_stationen`, `karte_leih_stunden`, `karte_leih_systeme`, `lade_fertig`, `lade_verlaufpunkte`, `leih_bestand`, `linien_liste`, `linienverlauf`, `netz_werte`, `nutzung_je_tag`,
   `nutzung_rangliste`, `nutzung_suchen`, `nutzung_verteilt`, `orte_gemeinden`, `orte_standort`, `plan_netz`,
   `plan_version`, `puffer_am`, `suche_orte`, `ursachen`, `verbindungen_plan`, `verbindungen_werte`, `wetter_zu`,
@@ -3218,7 +3218,8 @@ nach 14 s, in `system.query_log` am 17. und 19.11.2026 mehrfach. „Zusammenhän
   nacheinander 1,0 statt 7 bis 8 s und laufen nebeneinander. Verspätungen über 9 Stunden speichert die Auskunft als
   32.767 Sekunden; dieser Wert zählt nicht mehr als größte Verspätung.
 - **Gleiswechsel** liest `gleis_tag`: je Tag, Station und Stunde die Halte mit Gleisangabe und die mit anderem Gleis. Fehlt ein
-  Tag noch, rechnet die Antwort mit den Angaben je Halt. Die letzten Stunden (`stunden`) rechnet sie immer so.
+  Tag noch, rechnet die Antwort mit den Angaben je Halt. Die letzten Stunden (`stunden`) rechnet sie immer so. Eine gemerkte Antwort gilt, bis sich ein Tag ihres
+  Zeitraums neu füllt.
 - **Nachfüllen** (`datenbank.FuelleNach`): Die Auskunft, die Fakten schreibt, hält `ankunft_drittel` und `gleis_tag` alle
   10 Minuten auf dem Stand. Ein Tag entsteht neu, wenn `ankunft_drittel` andere Summen hat als `ankunft_tag` (auch nach einem
   Rückweg auf eine Version, die die Tabelle nicht kennt) oder wenn sich der Inhalt von `iris_plan` oder `iris_aenderung` geändert

@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Gleiswechsel zeigen einen berichtigten Tag sofort, statt eine gemerkte Antwort bis zu 24 Stunden weiter zu geben.
+
 ## 0.18.15 (25.12.2026)
 
 - Meldungen per Mail für den zweiten Stapel: Der neue Dienst `waechter` meldet Beginn und Ende jeder Störung je einmal, mit dem, was
