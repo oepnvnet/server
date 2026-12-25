@@ -956,6 +956,14 @@ Die Seite `/api` der Oberfläche erklärt sie Besuchern.
 - **Beispiele** in der Beschreibung sind echte Antworten aus `internal/api/vertrag/beispiele`. Hat eine Antwort ein neues Feld,
   schlägt `TestBeispieleGelten` fehl, bis sie neu aufgenommen sind:
   `OEPNV_AUFNEHMEN=https://oepnv.net go test ./internal/api/vertrag -run Aufnehmen`.
+- **MCP-Server** unter `/mcp` (Streamable HTTP, nur `POST`) und mit `oepnv mcp` über stdio: dieselben Fragen als Werkzeuge für
+  KI-Programme (`internal/api/mcp`), nach der Spezifikation 2026-07-28 ohne Sitzung, dazu die Fassungen davor mit `initialize`.
+  Er teilt sich Grenzen und Plätze mit `/api/v1`. Antworten lassen Leeres und Koordinaten weg und zeigen zehn Einträge.
+- **`/llms.txt`** führt KI-Programme zu API und MCP-Server.
+- **`oepnv`** (`cmd/oepnv`) fragt die API auf der Kommandozeile. Veröffentlichen: Actions, „oepnv bauen“, „Run workflow“, ein Tag
+  angeben (leer: das neueste). Der Lauf hängt sechs Dateien und ihre Prüfsummen an ein GitHub-Release, zunächst als Entwurf.
+  Danach laden Verweise wie `https://github.com/oepnvnet/server/releases/latest/download/oepnv-linux-amd64` immer die neueste.
+  `OEPNV_ADRESSE` nennt eine andere Instanz.
 - **Abschalten:** `api.aktiv = false`, ohne Neubau auch `FS__API__AKTIV=false`.
 - **Beobachten:** `fahrtenschreiber_api_abgewiesen_gesamt` und `fahrtenschreiber_http_anfrage_sekunden{route=~"GET /api/.*"}`.
 
@@ -1467,6 +1475,15 @@ bei 23 % der Meldungen), und diese gingen beim Nachladen verloren. Nachgespielt 
 der jeweils anderen Tabelle dazukommt, und der Tag gleicht in 99 Schritten dem am Stück Halt für Halt. `TestEigenschaften…`
 prüft das und die Regeln oben an zufälligen Fahrten; mehr Fälle mit
 `go test ./internal/rekonstruktion -run Eigenschaften -eigenschaften 2000000`.
+
+Das Nachladen liest nur, was jünger ist als das schon Geladene. Eine Zeile, die später mit älterer Zeit eingetragen oder
+berichtigt wird, sieht es nie: ein neues Soll aus IRIS, einen nachgeholten Abruf, eine alte trip_id, die erst nach dem
+Zuordnen Echtzeit bekommt. Seit Version @@VERSION@@ lädt deshalb jeder offene Tag alle `auskunft.echtzeit_ganz_takt` (30
+Minuten) noch einmal am Stück und tritt an die Stelle des alten; ein solcher Fehler hält höchstens so lange. Endgültig
+schreibt der Faktenschreiber eine Fahrt erst, wenn der Tag nach ihrem Ende und `auskunft.verspaetung_puffer` am Stück
+geladen ist, sonst bleibt sie vorläufig. So gleichen die Fakten des Betriebs denen eines Neuaufbaus. Log „Echtzeit eines
+Tages am Stück neu geladen“. Ein voller Tag braucht auf dem Server 21 bis 40 s und so lange rund 200 MB mehr
+Arbeitsspeicher; es lädt immer nur ein Tag, das Nachladen jede Minute wartet so lange.
 
 (Prognosen: jede zweite Fahrt.) Dazu bekommen rund 2.000 Fahrten am Tag Echtzeit, die vorher keine hatten. Kosten: 15 MB
 Arbeitsspeicher je Tag und 14 MB für das Verzeichnis der Fahrten je offenem Tag; die Abfrage beim Nachladen braucht 0,08 s
@@ -2969,12 +2986,23 @@ Was Wetter, Spiele und Ferien mit der Pünktlichkeit machen (Paket `zusammenhang
 einmal am Tag, sobald ein Tag abgeschlossen ist und seine Umweltdaten da sind; `GET /muster/zusammenhaenge` liest nur das
 Ergebnis.
 
-1. **Tageswerte** (`zusammenhang_tag`): je Frage, Verkehrsmittel, Ort (Kreis oder Stadion mit Entfernung), Tageszeit, Art des
-   Tages und Tag die Halte mit und ohne das Ereignis. Eine Abfrage je Frage und Tag mit zwei Threads und höchstens 1,5 GB;
-   rund 0,7 MB am Tag. `zusammenhang_lauf` merkt sich, welche Tage gerechnet sind. Schreibt `fakten-neu` einen Tag neu oder
-   ändert sich `fassung` einer Frage oder die Toleranz, rechnet der Tag neu.
+1. **Tageswerte** (`zusammenhang_tag`): je Frage, Verkehrsmittel, Ort (Kreis, bei Spielen Entfernung, Stadion und
+   Haltestelle), Tageszeit, Art des Tages und Tag die Halte mit und ohne das Ereignis. Eine Abfrage je Frage und Tag mit zwei
+   Threads und höchstens 1,5 GB, zusammen rund 0,9 MB am Tag. `zusammenhang_lauf` merkt sich je Tag, woraus er gerechnet ist: Fassung der Frage, Stand der
+   Fakten und Fingerabdruck der Umweltdaten. Ändert sich eines davon (`fakten-neu`, ein Nachtrag, ein berichtigter Messwert,
+   ein verlegtes Spiel), rechnet der Tag neu. Ein neuer Abruf mit denselben Werten ändert nichts.
 2. **Aussagen** (`zusammenhang_aussage`): eine je Frage und Verkehrsmittel, als JSON mit Zahl der Tage, Vergleich,
-   Unsicherheit und Quellen. Mit 79 Tagen dauert das rund 35 s.
+   Unsicherheit und Quellen. Mit 79 Tagen (11,6 Mio. Zeilen) dauert das auf dem Server rund 35 s.
+
+Ein Tag wartet, bis seine Umweltdaten **vollständig** sind:
+
+- Wetter: 300 Stationen für die Temperatur, 900 für Regen, 180 für Böen, die mindestens 155 von 192 Werten zwischen
+  Mitternacht und 7 Uhr am nächsten Morgen gemeldet haben; beim Schnee 1.200 Stationen mit dem Wert des Tages. Die Zuordnung der
+  Gemeinden (`umwelt_bezug`) umfasst ebenso viele Stationen
+- Spiele: alle vier Wettbewerbe der Saison mit mindestens 200 Spielen je Liga im neuesten Abruf, und jedes Spiel des Tages ist
+  beendet. Bleibt eines sieben Tage offen, zählt sein Stadion an dem Tag nicht. Ein Spiel gilt so, wie der neueste Abruf es nennt
+
+Mehrere Abrufe desselben Messwerts: Es gilt der neueste.
 
 Die ganze Geschichte entsteht nach dem Einschalten und nach einem Neuaufbau von selbst: je Tag sieben Abfragen von zwei bis
 drei Sekunden (geschätzt aus gleichartigen Abfragen auf 15 Mio. Halten), für 80 Tage rund 25 Minuten.
@@ -2985,7 +3013,7 @@ drei Sekunden (geschätzt aus gleichartigen Abfragen auf 15 Mio. Halten), für 8
 | `sturm` | Böen ab 17,2 m/s (Windstärke 8) | Böen unter 10,8 m/s bei gleichem Regen |
 | `frost` | unter 0 Grad | 3 bis 12 Grad bei gleichem Regen |
 | `schnee` | mindestens 1 cm Schnee am Morgen | kein Schnee |
-| `spiel` | bis 3 km um ein Stadion, zwei Stunden vor bis vier Stunden nach dem Anstoß; `stunde`: −4 bis 5, `entfernung`: 0 bis 8 km | dieselben Haltestellen zur selben Stunde an gleichen Wochentagen ohne Heimspiel |
+| `spiel` | bis 3 km um ein Stadion, zwei Stunden vor bis vier Stunden nach dem Anstoß; `stunde`: −4 bis 5, `entfernung`: 0 bis 8 km | dieselbe Haltestelle zur selben Stunde am selben Wochentag derselben vier Wochen; keiner der 8 km nahen Vereine spielt zu Hause. Schulferien und Feiertage nur unter sich |
 | `ferien`, `feiertag` | Werktage in den Schulferien, Feiertage auf einem Werktag; ohne 24.12. bis 1.1. | Werktage mit Schule; `tageszeit`: je drei Stunden |
 
 **Gleiches mit Gleichem.** Verglichen wird nur innerhalb einer Schicht: derselbe Ort, dieselbe Tageszeit (drei Stunden, bei

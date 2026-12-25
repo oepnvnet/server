@@ -131,6 +131,7 @@ echtzeit_abruf_raster = "3s"                # Abrufzeit der Echtzeit im Speicher
 echtzeit_max_aenderungen = 100000000        # Änderungen aller Tage zusammen (rund 16 Byte je Änderung); ältere Tage weichen
 tag_laden_zeitlimit = "5m"                  # Laden der Echtzeit eines Tages bricht danach ab (10s bis 2h); bricht der Browser früher ab, lädt der Tag trotzdem fertig
 nachladen = "1m"                            # neue Echtzeit und neue Fahrplanversion prüfen (10s bis 24h)
+echtzeit_ganz_takt = "30m"                  # so oft lädt ein offener Tag am Stück neu, damit nichts fehlt, was später mit älterer Zeit kam (1m bis 24h)
 suchfenster = "2h"                          # erstes Suchfenster, wird bei Bedarf verdoppelt (30m bis 48h)
 max_reisedauer = "24h"                      # längste betrachtete Reise (Suchfenster bis 72h)
 verspaetung_puffer = "3h"                   # Fahrten so weit vor oder nach dem Fenster (Soll) gelten noch als möglich (0 bis 24h)

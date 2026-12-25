@@ -10,7 +10,36 @@ in Konfiguration, Datenformat oder API.
 - Ein neuer Fahrplan, der erst morgen gilt, löst den bisherigen erst morgen ab, und Tage, die er nicht mehr kennt, schließt
   der alte. Zwei Halte mit ergänzter Stadt heißen nie gleich.
 - Fakten entstehen nur noch mit Orten: Fehlen die Grenzen der Gemeinden ganz, wartet die Auskunft auf sie, statt Tage mit
-  „unbekannt“ abzuschließen. (`auskunft.reise_zeiten_stand` 12)
+  „unbekannt“ abzuschließen. (`auskunft.reise_zeiten_stand` 13)
+
+## 0.18.2 (25.12.2026)
+
+- Meldungen, die verspätet oder berichtigt in die Datenbank kommen, fehlen nicht mehr: Jeder offene Tag lädt alle halbe Stunde
+  am Stück neu (`auskunft.echtzeit_ganz_takt`), und Fakten schließen eine Fahrt nur mit einem solchen Tag. Damit gleichen die
+  Zahlen des Betriebs denen eines Neuaufbaus.
+- Fällt ein Zug unterwegs aus, behält er die Halte, an denen er schon war, auch wenn danach noch eine spätere Abfahrt gemeldet
+  war. Ein zurückgenommener Ausfall widerspricht einem späteren nicht mehr, und wer am Bahnsteig wartet, hört nichts von einem
+  Ausfall, wenn im selben Abruf Ersatz fährt. Der Vorlauf zählt nur Ankündigungen in die Richtung, in die es kam.
+  (`auskunft.reise_zeiten_stand` 12)
+
+## 0.18.1 (24.12.2026)
+
+- Zusammenhänge: Heimspiele werden je Haltestelle mit derselben Haltestelle am selben Wochentag verglichen, an Tagen ohne Spiel
+  in der Nähe. Ein Tag rechnet erst mit vollständigem Wetter und Spielplan und rechnet neu, wenn Werte berichtigt oder Spiele
+  verlegt werden.
+- Schnee: Gemeinden bekommen die nächste Station, die noch meldet. Bisher zeigten zwei Drittel auf Stationen, die keinen
+  Schnee messen.
+
+## 0.18.0 (24.12.2026)
+
+- MCP-Server für KI-Programme unter `/mcp` und mit `oepnv mcp`: sieben Werkzeuge für dieselben Fragen wie die API, nur lesend
+  und mit denselben Grenzen. `/llms.txt` zeigt KI-Programmen den Weg dorthin.
+
+## 0.17.0 (24.12.2026)
+
+- `oepnv`: ein Programm für die Kommandozeile, das alle Fragen der API stellt, etwa `oepnv abfahrten "Köln Hbf"`. Es zeigt
+  Tabellen und mit `--json` die ganze Antwort. Eine Datei ohne Abhängigkeiten für Windows, macOS und Linux; der Ablauf
+  „oepnv bauen“ hängt sie von Hand gestartet an ein GitHub-Release.
 
 ## 0.16.0 (24.12.2026)
 

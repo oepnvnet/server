@@ -138,6 +138,10 @@ func (t *testZahlen) AufzuegeStill(context.Context) ([]abfrage.Aufzug, map[strin
 func testAPI(e einstellungen.API) (*testFahrplan, *testZahlen, http.Handler) {
 	f, t := &testFahrplan{imSpeicher: true}, &testZahlen{}
 	mux := frische.NeuerMux(frische.Lebensdauern{Laufend: 5 * time.Second, Abgeschlossen: 24 * time.Hour})
+	// wie auf der Seite: die Dateien der Oberfläche und die Seite /api liegen daneben
+	for _, m := range []string{"GET /{datei}", "GET /api", "GET /{$}"} {
+		mux.HandleFunc(m, frische.Seite, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "Seite") })
+	}
 	Neu(e, "https://oepnv.example", f, t, slog.New(slog.NewTextHandler(io.Discard, nil))).Routen(mux)
 	return f, t, mux
 }
@@ -410,6 +414,50 @@ func TestKoepfe(t *testing.T) {
 	}
 	if w := frage(h, "/api/v1/reise?von=A&nach=B"); w.Header().Get("Retry-After") != "2" {
 		t.Errorf("laufende Reise ohne Retry-After: %v", w.Header())
+	}
+}
+
+// /mcp stellt dieselben Fragen im Namen desselben Besuchers: Es zahlt aus demselben Topf wie /api/v1.
+func TestMCPTeiltDieGrenzen(t *testing.T) {
+	_, _, h := testAPI(testGrenzen()) // 6 je Minute
+	ruf := func() string {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"suche","arguments":{"text":"x"}}}`)))
+		return w.Body.String()
+	}
+	for range 5 {
+		frage(h, "/api/v1/suche?text=x")
+	}
+	if a := ruf(); !strings.Contains(a, "Köln Halt 0") || !strings.Contains(a, `"isError":false`) {
+		t.Errorf("sechste Frage: %s", a)
+	}
+	if a := ruf(); !strings.Contains(a, `"isError":true`) || !strings.Contains(a, "mehr als 6 Fragen") {
+		t.Errorf("siebte Frage: %s", a)
+	}
+}
+
+// Im Browser geöffnet erklärt /mcp, wie man es benutzt; die Seite /api daneben bleibt eine Seite.
+func TestMCPNebenDerSeite(t *testing.T) {
+	_, _, h := testAPI(testGrenzen())
+	if w := frage(h, "/mcp"); w.Code != 405 || !strings.Contains(w.Body.String(), "nur mit POST") {
+		t.Errorf("GET /mcp: %d %s", w.Code, w.Body)
+	}
+	if w := frage(h, "/api"); w.Code != 200 || w.Body.String() != "Seite" {
+		t.Errorf("GET /api: %d %s", w.Code, w.Body)
+	}
+}
+
+// llms.txt nennt jede Frage mit einem Aufruf, der gilt, auf der Adresse dieser Instanz.
+func TestLlms(t *testing.T) {
+	_, _, h := testAPI(testGrenzen())
+	w := frage(h, "/llms.txt")
+	if w.Code != 200 || !strings.HasPrefix(w.Body.String(), "# oepnv.net\n\n> ") || !strings.Contains(w.Body.String(), "(https://oepnv.example/mcp)") || !strings.Contains(w.Body.String(), "Erlaubt sind 6 Fragen") {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	for _, e := range vertrag.Endpunkte {
+		if !strings.Contains(w.Body.String(), "("+"https://oepnv.example"+e.BeispielPfad()+")") {
+			t.Errorf("ohne %s", e.Name)
+		}
 	}
 }
 

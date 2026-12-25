@@ -8,3 +8,5 @@ deploy/fahrtenschreiber.toml
 .claude/
 .impeccable/
 .env
+/oepnv
+/oepnv.exe

@@ -55,6 +55,7 @@ Tests mit weiteren Voraussetzungen (Netz, große Dateien) nennen ihre Umgebungsv
 | Ordner | Inhalt |
 |---|---|
 | `cmd/fahrtenschreiber` | Programm mit allen Befehlen |
+| `cmd/oepnv` | Kommandozeile für die öffentliche API; Befehle und Hilfe entstehen aus `internal/api/vertrag` |
 | `internal/einstellungen` | Einstellungen: Typen, Vorgaben, Prüfung mit verständlichen Meldungen |
 | `internal/sammler`, `internal/abruf`, `internal/quellen` | Abruf der Datenquellen |
 | `internal/verarbeitung` | Parser und Schreiben nach ClickHouse |

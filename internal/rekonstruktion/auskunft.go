@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -368,14 +369,82 @@ func (a *Auskunft) ladeNach(ctx context.Context) error {
 	}
 	a.mu.RUnlock()
 	for _, z := range fertig { // seit dem letzten Lauf vor gestern gerutscht: wird nicht mehr nachgeladen
-		a.schliesseAb(p, z)
+		ganz, err := a.ladeGanz(ctx, p, z)
+		if err != nil {
+			return err
+		}
+		a.schliesseAb(p, ganz)
 	}
-	for _, z := range neu {
+	slices.SortFunc(neu, func(x, y *Zeitleiste) int { return x.geladen.Compare(y.geladen) })
+	for i, z := range neu {
+		if i == 0 && a.veraltet(z) { // höchstens ein Tag je Durchlauf, der älteste
+			if _, err := a.ladeGanz(ctx, p, z); err == nil {
+				continue
+			} else if ctx.Err() != nil {
+				return err
+			} else {
+				a.log.Warn("Tag nicht am Stück neu geladen; er lädt weiter nach, der nächste Durchlauf versucht es erneut", "tag", z.Datum.String(), "fehler", err)
+			}
+		}
 		if err := a.q.LadeEchtzeit(ctx, p, z, a.echtzeit); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// veraltet meldet, ob ein offener Tag wieder am Stück laden soll (auskunft.echtzeit_ganz_takt).
+func (a *Auskunft) veraltet(z *Zeitleiste) bool {
+	return !z.Abgeschlossen() && a.jetzt().Sub(z.geladen) >= a.e.EchtzeitGanzTakt.D()
+}
+
+// ladeGanz lädt den Tag von z noch einmal am Stück und setzt ihn an seine Stelle (Aufruf mit gehaltenem a.ladeMu). Das
+// Nachladen jede Minute liest nur, was jünger ist als das schon Geladene. Es sieht nie wieder, was später mit älterer Zeit
+// eingetragen oder berichtigt wird: einen neuen Fahrplan aus IRIS, eine Meldung aus einem nachgeholten Abruf, eine alte
+// Kennung, die erst nach dem Zuordnen Echtzeit bekommt. Mit dem ganzen Tag alle halbe Stunde hält ein solcher Fehler höchstens
+// so lange; Fakten schließen nur Fahrten, die am Stück geladen sind (Faktenschreiber). Wer z schon hat, rechnet damit zu Ende.
+func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) (*Zeitleiste, error) {
+	ctx, stop := context.WithTimeout(ctx, a.e.TagLadenZeitlimit.D())
+	defer stop()
+	start, beginn := time.Now(), a.jetzt()
+	neu := NeueZeitleisteMit(z.Datum, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
+	if err := a.q.LadeEchtzeit(ctx, p, neu, a.echtzeit); err != nil {
+		return nil, fmt.Errorf("Der %s ließ sich nicht am Stück laden: %w", z.Datum, err)
+	}
+	neu.geladen = beginn
+	neu.setzeDoppelte(p, p.doppelteAm(z.Datum))
+	neu.Straffe()
+	a.mu.Lock()
+	if a.p == p && a.tage[z.Datum] == z {
+		a.tage[z.Datum] = neu
+	}
+	a.mu.Unlock()
+	if a.e.SpeicherZurueckgeben {
+		debug.FreeOSMemory()
+	}
+	zeilen, _ := neu.Umfang()
+	vorher, _ := z.Umfang()
+	a.log.Info("Echtzeit eines Tages am Stück neu geladen", "tag", z.Datum.String(), "aenderungen", zeilen, "vorher", vorher, "millisekunden", time.Since(start).Milliseconds())
+	return neu, nil
+}
+
+// tagAmStueck liefert die Zeitleiste eines Tages, die höchstens auskunft.echtzeit_ganz_takt vorher am Stück geladen ist.
+func (a *Auskunft) tagAmStueck(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, error) {
+	z, err := a.tag(ctx, p, d)
+	if err != nil || !a.veraltet(z) {
+		return z, err
+	}
+	a.ladeMu.Lock()
+	defer a.ladeMu.Unlock()
+	a.mu.RLock()
+	if neu := a.tage[d]; neu != nil && a.p == p { // inzwischen schon geladen
+		z = neu
+	}
+	a.mu.RUnlock()
+	if !a.veraltet(z) {
+		return z, nil
+	}
+	return a.ladeGanz(ctx, p, z)
 }
 
 // ladeFahrplan lädt die Version v aus ClickHouse und bereitet sie vor: Typen der Linien ohne Gleis, Sollzeiten aus
@@ -532,6 +601,7 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	defer stop()
 	start := time.Now()
 	z = NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
+	z.geladen = a.jetzt()
 	if err := a.q.LadeEchtzeit(ctx, p, z, a.echtzeit); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("Die Echtzeit für den %s war nach %s (auskunft.tag_laden_zeitlimit) nicht fertig geladen. Später erneut versuchen; tritt das öfter auf, ClickHouse prüfen oder auskunft.tag_laden_zeitlimit erhöhen: %w", d, grenze, err)

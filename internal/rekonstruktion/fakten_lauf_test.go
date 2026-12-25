@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -227,7 +228,7 @@ func TestFaktenRunde(t *testing.T) {
 func TestFaktenAbschlussJeTag(t *testing.T) {
 	a := testAuskunft(t)
 	p := a.p
-	a.e.VerspaetungPuffer = einstellungen.Dauer(time.Hour)
+	a.e.VerspaetungPuffer, a.e.EchtzeitGanzTakt = einstellungen.Dauer(time.Hour), 0
 	p.Kalender = append(p.Kalender, Kalender{ID: "morgen", Tage: 0x7f, Von: testTag + 1, Bis: testTag + 1})
 	p.FuegeFahrt(Fahrt{ID: "FB", Linie: 0, Ziel: "Dorf", Kalender: 1}, []int32{0, 4}, []uint32{1, 2}, []int32{uhr(20, 0), uhr(68, 55)}, []int32{uhr(20, 0), uhr(68, 55)})
 	hashes := make([]uint64, len(p.Fahrten))
@@ -350,6 +351,7 @@ func TestFaktenVerdichtungNachAbbruch(t *testing.T) {
 	e.AbTag = testTag.String()
 	e.Verdichten = true
 	a := testAuskunft(t)
+	a.e.EchtzeitGanzTakt = 0
 	p := a.p
 	ziel := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, scheitern: 1}
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
@@ -591,6 +593,73 @@ func TestFaktenAbschlussNachVerdichten(t *testing.T) {
 	}
 	if ziel.stand[testTag][1] != 1 || zeilenAm(ziel.faktenSpeicher, testTag) != n || ziel.n[testTag] != uint64(n) {
 		t.Fatalf("Stand %v, Zeilen %d (vorher %d), gemeldet %d", ziel.stand, zeilenAm(ziel.faktenSpeicher, testTag), n, ziel.n[testTag])
+	}
+}
+
+// spaeteQuelle liefert beim Laden am Stück eine Meldung, die das Nachladen nie sieht (nachgetragen mit älterer Zeit).
+type spaeteQuelle struct {
+	testQuelle
+	da bool
+}
+
+func (q *spaeteQuelle) LadeEchtzeit(_ context.Context, p *Fahrplan, z *Zeitleiste, _ Echtzeitplan) error {
+	q.ladung++
+	if z.Datum == testTag && z.Stand("rt") == 0 {
+		z.MerkeStand("rt", uint32(zeit(p, 8, 0)))
+		if q.da {
+			irisMeldung{"rt", 7, 50, 1, 9, false}.in(z, p, 0)
+		}
+	}
+	return nil
+}
+
+// Was das Nachladen verpasst, steht nach auskunft.echtzeit_ganz_takt in Tafel und Karte, und endgültige Fakten rechnen nur mit
+// dem Tag am Stück: Eine Fahrt bleibt vorläufig, bis er nach ihrem Ende und dem Puffer neu geladen ist.
+func TestTagLaedtAmStueckNeu(t *testing.T) {
+	p := testPlan(t)
+	q := &spaeteQuelle{testQuelle: testQuelle{p: p}}
+	es := testEinstellungen()
+	es.EchtzeitGanzTakt = einstellungen.Dauer(20 * time.Minute) // anderer Wert als die Vorgabe
+	a, err := NeueAuskunft(es, q, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	e := einstellungen.Vorgaben().Editor
+	e.AbTag, e.BisTag = testTag.String(), testTag.String()
+	ziel := &offenerSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, offen: map[Datum][][]any{}, bau: map[Datum][][]any{}}
+	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	for _, f := range []struct {
+		h, m  int
+		lage  string // F1
+		fest  string // endgültige Fahrten, Puffer 3 h
+		laden bool   // am Stück
+	}{
+		{11, 25, "+0 +0 +0 ausgefallen=false", "map[F5:2]", true},
+		{11, 35, "+0 +0 +0 ausgefallen=false", "map[F5:2]", false}, // F1 endet 8:30, der Tag ist aber von 11:25
+		{11, 45, "+0 +9 +9 ausgefallen=false", "map[F1:3 F2:2 F4:2 F5:2 F7:2]", true},
+	} {
+		a.jetzt = func() time.Time { return time.Unix(zeit(p, f.h, f.m), 0) }
+		if err := a.Aktualisiere(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := fs.Runde(ctx); err != nil {
+			t.Fatal(err)
+		}
+		z, err := a.tag(ctx, p, testTag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, g := lageText(z, p, 0), halteJe(ziel.zeilen, testTag); s != f.lage || g != f.fest || (z.geladen == a.jetzt()) != f.laden {
+			t.Fatalf("%d:%d: F1 %s, endgültig %s, geladen %s; erwartet %s, %s, am Stück %v", f.h, f.m, s, g, z.geladen.In(p.Zone).Format("15:04"), f.lage, f.fest, f.laden)
+		}
+		q.da = true // nachgetragen, nachdem der Tag das erste Mal geladen ist
+	}
+	sp := datenbank.Spalten["ankunft"]
+	for _, x := range ziel.zeilen {
+		if x[slices.Index(sp, "fahrt")] == "F1" && x[slices.Index(sp, "pos")] == uint16(1) && x[slices.Index(sp, "verspaetung_s")] != int32(540) {
+			t.Fatalf("F1 in B: %v", x)
+		}
 	}
 }
 

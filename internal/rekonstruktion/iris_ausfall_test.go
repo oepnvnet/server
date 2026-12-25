@@ -264,3 +264,87 @@ func TestIRISSeitenGetrennt(t *testing.T) {
 		t.Errorf("Warnung für eine Ankunft, die gilt: %d", t0)
 	}
 }
+
+// Dritte Prüfung vom 25.12.2026, Befunde 29, 32, 34 und 35, an F1 (8:00, 8:10, 8:30).
+func TestAnkunftBleibtBelegt(t *testing.T) {
+	const delfi = "delfi_original_rt"
+	p := testPlan(t)
+	basis := testTag.Basis(p.Zone)
+	um := func(h, m int) uint32 { return uint32(zeit(p, h, m)) }
+	neu := func() *Zeitleiste {
+		z := NeueZeitleiste(testTag)
+		z.SetzeVorrang([]string{delfi, "iris"})
+		return z
+	}
+	var l Lage
+	aus := func(z *Zeitleiste, h, m int) {
+		z.fuegeFahrtStatus(p, delfi, map[int32][]statusWechsel{0: {{um(h, m), fahrtFaelltAus}}}, nil, nil)
+	}
+
+	// 29: IRIS nennt um 8:11 die Ankunft in B, um 8:12 eine Abfahrt um 8:20; um 8:13 fällt die Fahrt aus. In B war sie.
+	z := neu()
+	b := zeit(p, 8, 10)
+	z.fuege(p, "iris", 0, []int32{1, 1}, []uint32{um(8, 11), um(8, 12)}, []int64{b, 0}, []int64{0, b + 600}, []uint8{0, 0}, []uint8{0, 0}, true)
+	aus(z, 8, 13)
+	z.Lage(p, 0, basis, Ist, &l)
+	if l.Ausgefallen || !l.Bedient[0] || !l.Bedient[1] || l.AnAus[1] || !l.AbAus[1] || l.Bedient[2] {
+		t.Errorf("29: %+v", l)
+	}
+
+	// 32: DELFI hat zu B keine Daten mehr; die ältere Prognose aus IRIS gilt damit nicht weiter
+	z = neu()
+	irisMeldung{"iris", 7, 0, 1, 20, false}.in(z, p, 0)
+	z.fuege(p, delfi, 0, []int32{1}, []uint32{um(7, 30)}, []int64{0}, []int64{0}, []uint8{2}, []uint8{0}, false)
+	if s := lageText(z, p, 0); s != "+0 +0 +0 ausgefallen=false" {
+		t.Errorf("32: %s", s)
+	}
+	irisMeldung{"iris", 8, 40, 1, 12, false}.in(z, p, 0) // danach nennt IRIS sie wieder
+	if s := lageText(z, p, 0); s != "+0 +12 +12 ausgefallen=false" {
+		t.Errorf("32, danach: %s", s)
+	}
+
+	// 34: Ein zurückgenommener Ausfall aus IRIS widerspricht dem späteren der ganzen Fahrt nicht
+	z = neu()
+	irisMeldung{"iris", 7, 0, 1, 0, true}.in(z, p, 0)
+	irisMeldung{"iris", 7, 10, 1, 0, false}.in(z, p, 0)
+	aus(z, 7, 30)
+	if s := lageText(z, p, 0); s != "- - - ausgefallen=true" {
+		t.Errorf("34: %s", s)
+	}
+
+	// 35: Die Prognose, B zwei Minuten zu früh, kündigt die fünf Minuten Verspätung nicht an
+	z = neu()
+	irisMeldung{"iris", 7, 0, 1, -2, false}.in(z, p, 0)
+	irisMeldung{delfi, 7, 40, 1, 5, false}.in(z, p, 0)
+	z.Lage(p, 0, basis, Ist, &l)
+	if t0, ok := l.ErsteAbweichung(1, 60); !ok || t0 != um(7, 40) {
+		t.Errorf("35: angekündigt %s", time.Unix(int64(t0), 0).In(p.Zone).Format("15:04"))
+	}
+}
+
+// Fällt eine Fahrt aus und fährt im selben Abruf eine andere an ihrer Stelle, erfährt niemand am Bahnsteig von einem Ausfall
+// (Befund 33). Kommt der Ersatz erst später, war sie bis dahin ausgefallen.
+func TestBekanntAbMitErsatz(t *testing.T) {
+	p := testPlan(t)
+	basis := testTag.Basis(p.Zone)
+	a, e := p.Positionen(0)
+	for _, f := range []struct {
+		ersatz int // Minute nach 7 Uhr
+		aus    bool
+	}{{30, false}, {40, true}} {
+		z := NeueZeitleiste(testTag)
+		um := func(m int) uint32 { return uint32(zeit(p, 7, m)) }
+		var halte []zusatzMeldung
+		for i := a; i < e; i++ {
+			halte = append(halte, zusatzMeldung{"neu", zusatzHalt{uint32(i - a), stationsTeil(p.Halte[p.HaltIdx[i]].ID)}, zusatzSoll{um(f.ersatz), (basis + int64(p.Ab[i])) / 60}})
+		}
+		z.fuegeFahrtStatus(p, "rt", map[int32][]statusWechsel{0: {{um(30), fahrtFaelltAus}}}, map[string][]statusWechsel{"neu": {{um(f.ersatz), fahrtZusaetzlich}}}, halte)
+		t0, ok := z.BekanntAb(p, 0, basis, 1, um(29), Ist, new(Lage))
+		if ok != f.aus || ok && t0 != um(30) {
+			t.Errorf("Ersatz um 7:%d: Ausfall bekannt %v ab %d", f.ersatz, ok, t0)
+		}
+		if s := lageText(z, p, 0); s != "+0 +0 +0 ausgefallen=false" {
+			t.Errorf("Ersatz um 7:%d: %s", f.ersatz, s)
+		}
+	}
+}

@@ -226,6 +226,12 @@ func (l *Lauf) sonne(ctx context.Context, mitten []gemeindemitte, ab, bis, gesch
 	return n, l.db.Schreibe(ctx, "umwelt_gebiet", z)
 }
 
+// bezugGroesse nennt je Quelle die Messgröße, für die ihre Orte da sind. Nur Orte, die sie in den letzten 30 Tagen der
+// Aufzeichnung gemeldet haben, kommen in Frage: Die Listen des DWD nennen auch geschlossene Stationen, beim Schnee mehr als
+// die Hälfte, und nicht jede misst alles.
+var bezugGroesse = map[string]string{"dwd_zehn_tu": "temperatur_c", "dwd_zehn_rr": "niederschlag_mm", "dwd_zehn_ff": "wind_ms", "dwd_zehn_fx": "boe_ms",
+	"dwd_schnee": "schneehoehe_cm", "pegelonline": "wasserstand_cm"}
+
 // bezug schreibt je Punktquelle aus umwelt.bezug_umkreis und Gemeinde den nächsten Messort (umwelt_bezug).
 func (l *Lauf) bezug(ctx context.Context, mitten []gemeindemitte, geschrieben time.Time) (int, error) {
 	var m []Punkt
@@ -239,7 +245,12 @@ func (l *Lauf) bezug(ctx context.Context, mitten []gemeindemitte, geschrieben ti
 	sort.Strings(quellen)
 	n := 0
 	for _, q := range quellen {
-		rows, err := l.db.Zeilen(ctx, abfrageOrte, "SELECT ort, lat, lon FROM umwelt_ort FINAL WHERE quelle = ? AND isFinite(lat) AND lat != 0", q)
+		sql, werte := "SELECT ort, lat, lon FROM umwelt_ort FINAL WHERE quelle = ? AND isFinite(lat) AND lat != 0", []any{q}
+		if g, ok := bezugGroesse[q]; ok {
+			sql += " AND ort IN (SELECT ort FROM umwelt_punkt WHERE quelle = ? AND groesse = ? AND zeit > (SELECT max(zeit) FROM umwelt_punkt WHERE quelle = ? AND groesse = ?) - INTERVAL 30 DAY)"
+			werte = append(werte, q, g, q, g)
+		}
+		rows, err := l.db.Zeilen(ctx, abfrageOrte, sql, werte...)
 		if err != nil {
 			return n, err
 		}

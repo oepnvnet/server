@@ -758,12 +758,12 @@ CREATE TABLE IF NOT EXISTS umwelt_bezug (
     gebaut DateTime('UTC')
 ) ENGINE = ReplacingMergeTree(gebaut) ORDER BY (quelle, ags);
 
--- Zusammenhänge (Paket zusammenhang): Halte je Frage (Regen, Spiel, Ferien …), Verkehrsmittel, Ort (Kreis oder Stadion und
--- Entfernung), Tageszeit, Art des Tages und Tag. teil 0: ohne das Ereignis, ab 1: mit (Stärke, Stunde zum Anstoß).
+-- Zusammenhänge (Paket zusammenhang): Halte je Frage (Regen, Spiel, Ferien …), Verkehrsmittel, Ort (Kreis, oder Entfernung,
+-- Stadion und Haltestelle), Tageszeit, Art des Tages und Tag. teil 0: ohne das Ereignis, ab 1: mit (Stärke, Stunde zum Anstoß).
 CREATE TABLE IF NOT EXISTS zusammenhang_tag (
     frage LowCardinality(String),
     art LowCardinality(String),
-    ort LowCardinality(String),
+    ort String CODEC(ZSTD(3)),
     band UInt8,
     tagart UInt8,
     tag Date,
@@ -775,14 +775,18 @@ CREATE TABLE IF NOT EXISTS zusammenhang_tag (
     stationen UInt16
 ) ENGINE = MergeTree PARTITION BY frage ORDER BY (frage, art, ort, band, tagart, tag, teil);
 
--- Welche Tage je Frage gerechnet sind, mit welcher Fassung der Abfrage und aus welchem Stand der Fakten
+-- Welche Tage je Frage gerechnet sind: mit welcher Fassung der Abfrage, aus welchem Stand der Fakten und der Umweltdaten
+-- (umwelt: Fingerabdruck ihrer Werte, geprueft: neuester Abruf, der darin steckt)
 CREATE TABLE IF NOT EXISTS zusammenhang_lauf (
     frage LowCardinality(String),
     tag Date,
     fassung UInt32,
     fakten DateTime('UTC'),
-    gerechnet DateTime('UTC')
+    gerechnet DateTime('UTC'),
+    umwelt UInt64,
+    geprueft DateTime('UTC')
 ) ENGINE = ReplacingMergeTree(gerechnet) ORDER BY (frage, tag);
+ALTER TABLE zusammenhang_lauf ADD COLUMN IF NOT EXISTS umwelt UInt64, ADD COLUMN IF NOT EXISTS geprueft DateTime('UTC');
 
 -- Die fertigen Aussagen als JSON (GET /muster/zusammenhaenge); verworfen nennt je Frage den Grund und wird nicht ausgeliefert
 CREATE TABLE IF NOT EXISTS zusammenhang_aussage (

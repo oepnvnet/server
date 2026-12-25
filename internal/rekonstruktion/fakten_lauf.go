@@ -307,12 +307,20 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 			fs.merkePruefen(tag)
 			return err
 		}
+		if !k.z.Abgeschlossen() {
+			// Endgültig wird eine Fahrt nur, wenn der Tag nach ihrem Ende und dem Puffer am Stück geladen ist: Nachgeladen fehlte
+			// ihr vielleicht eine Meldung, die später mit älterer Zeit kam. Die übrigen bleiben bis dahin vorläufig.
+			neuBis = min(neuBis, k.z.geladen.Unix()-int64(a.e.VerspaetungPuffer.D().Seconds()))
+		}
 		// zuerst die vorläufigen Zeilen: sie enthalten die Fahrten nicht mehr, die gleich endgültig werden, sonst
 		// zählten diese doppelt
-		if err := fs.schreibeOffene(ctx, k, neuBis, verdichten); err != nil {
+		if err := fs.schreibeOffene(ctx, k, max(neuBis, stand.Bis), verdichten); err != nil {
 			return err
 		}
 		geschrieben = true
+		if neuBis <= stand.Bis && stand.Bis < ende {
+			continue
+		}
 		n, err := fs.schreibeTag(ctx, k, stand.Bis, neuBis)
 		if err != nil {
 			fs.merkePruefen(tag)
@@ -450,11 +458,11 @@ func (fs *Faktenschreiber) merkePruefen(tag Datum) {
 }
 
 // kontext stellt zusammen, was die Zeilen eines Tages brauchen.
-// z ist die Echtzeit des Tages, nil: die der Auskunft.
+// z ist die Echtzeit des Tages, nil: die der Auskunft, am Stück geladen.
 func (fs *Faktenschreiber) kontext(ctx context.Context, p *Fahrplan, z *Zeitleiste, tag Datum, jetzt time.Time) (*faktenKontext, error) {
 	if z == nil {
 		var err error
-		if z, err = fs.a.tag(ctx, p, tag); err != nil {
+		if z, err = fs.a.tagAmStueck(ctx, p, tag); err != nil {
 			return nil, err
 		}
 	}
