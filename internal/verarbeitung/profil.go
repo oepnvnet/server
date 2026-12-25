@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
-	"io"
 	"path"
 	"regexp"
 	"strconv"
@@ -57,7 +56,7 @@ func xlsxBlatt(roh []byte, name string) ([]map[string]string, error) {
 			return err
 		}
 		defer r.Close()
-		return xml.NewDecoder(io.LimitReader(r, 512<<20)).Decode(v)
+		return xml.NewDecoder(entpackt(r, 128<<20)).Decode(v)
 	}
 	var mappe struct {
 		Blaetter []struct {

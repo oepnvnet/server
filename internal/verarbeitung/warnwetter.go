@@ -27,7 +27,7 @@ func (p *WarnWetter) Verarbeite(k Kontext, aus Ausgabe) error {
 	}
 	roh := d.Inhalt
 	if bytes.HasPrefix(roh, []byte("BZh")) {
-		b, err := io.ReadAll(io.LimitReader(bzip2.NewReader(bytes.NewReader(roh)), 256<<20))
+		b, err := io.ReadAll(entpackt(bzip2.NewReader(bytes.NewReader(roh)), 64<<20))
 		if err != nil {
 			return fmt.Errorf("WarnWetter-Datei lässt sich nicht entpacken: %w", err)
 		}
@@ -59,13 +59,14 @@ func (p *WarnWetter) Verarbeite(k Kontext, aus Ausgabe) error {
 		return fmt.Errorf("WarnWetter-Meldungen sind kein GeoJSON wie erwartet: %w", err)
 	}
 	abgerufen := sekunde(d.Zeit)
+	zeiten := p.fenster(abgerufen, time.Hour)
 	for _, f := range fc.Features {
 		e := f.Eig
 		if e.Geloescht || e.ID == 0 || f.Geo.Typ != "Point" || len(f.Geo.Koord) < 2 {
 			continue
 		}
 		zeit := time.UnixMilli(e.Zeit).UTC().Truncate(time.Second)
-		if p.frueh(zeit) {
+		if !zeiten.passt(zeit) {
 			continue
 		}
 		lat, lon := float32(f.Geo.Koord[1]), float32(f.Geo.Koord[0])

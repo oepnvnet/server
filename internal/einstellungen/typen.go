@@ -761,7 +761,7 @@ type Rohspeicher struct {
 
 type Abruf struct {
 	Zeitlimit         Dauer  `toml:"zeitlimit"`
-	MaxAntwortGroesse int64  `toml:"max_antwort_groesse"`
+	MaxAntwortGroesse int64  `toml:"max_antwort_groesse"` // für Quellen ohne eigene Grenze
 	Nutzeragent       string `toml:"nutzeragent"`
 }
 
@@ -814,15 +814,18 @@ type Quelle struct {
 	Format    string `toml:"format"` // Parser im Verarbeiter, siehe Formate; leer: nur Betriebsereignisse
 	// Gross: Datensätze dieser Quelle verarbeitet der Verarbeiter immer einzeln nacheinander mit anderen
 	// großen Datensätzen. Für Quellen, deren Antworten erst zusammengesetzt groß werden (Teilstücke).
-	Gross               bool   `toml:"gross"`
-	Zugang              string `toml:"zugang"`
-	Intervall           Dauer  `toml:"intervall"`
-	BudgetProTag        int    `toml:"budget_pro_tag"`
-	MaxProMinute        int    `toml:"max_pro_minute"`
-	Wiederholungen      int    `toml:"wiederholungen"`
-	WiederholungsPause  Dauer  `toml:"wiederholungs_pause"`
-	SchutzschalterNach  int    `toml:"schutzschalter_nach"`
-	SchutzschalterPause Dauer  `toml:"schutzschalter_pause"`
+	Gross     bool   `toml:"gross"`
+	Zugang    string `toml:"zugang"`
+	Intervall Dauer  `toml:"intervall"`
+	// MaxAntwortGroesse: größte erlaubte Antwort dieser Quelle in Byte; 0: abruf.max_antwort_groesse. Eine größere ist ein
+	// Fehler nur dieser Quelle. Der Sammler hält eine Antwort ganz im Speicher.
+	MaxAntwortGroesse   int64 `toml:"max_antwort_groesse"`
+	BudgetProTag        int   `toml:"budget_pro_tag"`
+	MaxProMinute        int   `toml:"max_pro_minute"`
+	Wiederholungen      int   `toml:"wiederholungen"`
+	WiederholungsPause  Dauer `toml:"wiederholungs_pause"`
+	SchutzschalterNach  int   `toml:"schutzschalter_nach"`
+	SchutzschalterPause Dauer `toml:"schutzschalter_pause"`
 	// KontingentJeHost: Antwortet ein Host mit einer Abrufgrenze (429), pausieren nur die Abrufe an
 	// diesen Host, die übrigen Hosts der Quelle laufen weiter. Die ganze Quelle pausiert (mit Lücke
 	// und Meldung) erst, wenn alle ihre Abrufe an pausierte Hosts gehen. false: jede Abrufgrenze

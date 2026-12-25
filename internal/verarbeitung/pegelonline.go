@@ -40,19 +40,20 @@ func (p *Pegelonline) Verarbeite(k Kontext, aus Ausgabe) error {
 		if err := json.Unmarshal(d.Inhalt, &werte); err != nil {
 			return fmt.Errorf("Messwerte von Pegelonline sind kein JSON wie erwartet: %w", err)
 		}
+		zeiten := p.fenster(abgerufen, time.Hour)
 		for _, w := range werte {
 			t, err := time.Parse(time.RFC3339, w.Zeit)
 			if err != nil {
 				return fmt.Errorf("Zeitpunkt %q von Pegelonline ist kein RFC 3339: %w", w.Zeit, err)
 			}
-			if w.Wert == nil || p.frueh(t) || t.Unix()%900 != 0 {
+			if w.Wert == nil || t.Unix()%900 != 0 || !zeiten.passt(t) {
 				continue
 			}
 			if err := aus.Fuege("umwelt_punkt", k.Quelle, groesse, uuid, t.UTC(), uint32(900), float32(*w.Wert), abgerufen); err != nil {
 				return err
 			}
 		}
-		return nil
+		return zeiten.fehler("Messwerte von Pegelonline")
 	}
 	var stationen []struct {
 		UUID      string   `json:"uuid"`

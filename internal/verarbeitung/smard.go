@@ -38,17 +38,18 @@ func (p *SMARD) Verarbeite(k Kontext, aus Ausgabe) error {
 		return fmt.Errorf("Wochendatei von SMARD ist kein JSON wie erwartet: %w", err)
 	}
 	abgerufen := sekunde(d.Zeit)
+	zeiten := p.fenster(abgerufen, time.Hour)
 	for _, x := range v.Reihe {
 		if len(x) < 2 || x[0] == nil || x[1] == nil {
 			continue
 		}
 		t := time.UnixMilli(int64(*x[0])).UTC()
-		if p.frueh(t) {
+		if !zeiten.passt(t) {
 			continue
 		}
 		if err := aus.Fuege("umwelt_gebiet", k.Quelle, g, "land", "00", t, uint32(3600), float32(*x[1]), abgerufen); err != nil {
 			return err
 		}
 	}
-	return nil
+	return zeiten.fehler("SMARD")
 }

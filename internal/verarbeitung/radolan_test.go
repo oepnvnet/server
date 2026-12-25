@@ -19,7 +19,7 @@ func TestRadolan(t *testing.T) {
 		t.Fatalf("Kopf: %s %s %s %g", b.Produkt, b.Ende, b.Dauer, b.Faktor)
 	}
 	p := NeuRadolan()
-	a := verarbeite(t, p, antwort("dwd_radolan", "x", testZeit, testdatei(t, "radolan_rw_2612170800.gz")))
+	a := verarbeite(t, p, antwort("dwd_radolan", "x", umweltZeit, testdatei(t, "radolan_rw_2612170800.gz")))
 	alle := a.z["umwelt_punkt"]
 	var nass []any
 	summe := map[string]float32{}
@@ -52,7 +52,7 @@ func (h *halteZiel) RadolanZellen(context.Context, int) (map[int]struct{}, error
 func TestRadolanBrauchtKeinenFahrplan(t *testing.T) {
 	e := testEinstellungen(t)
 	s := schreiberFuer(t, e, "dwd_radolan", "keiner")
-	if _, err := s.Schreibe(antwort("dwd_radolan", "x", testZeit, testdatei(t, "radolan_rw_2612170800.gz")).Datensatz); err != nil {
+	if _, err := s.Schreibe(antwort("dwd_radolan", "x", umweltZeit, testdatei(t, "radolan_rw_2612170800.gz")).Datensatz); err != nil {
 		t.Fatal(err)
 	}
 	b, err := LeseRadolan(testdatei(t, "radolan_rw_2612170800.gz"))

@@ -23,6 +23,14 @@ const (
 	rkiGitHub          = "https://raw.githubusercontent.com/robert-koch-institut/"
 )
 
+// Größte erlaubte Antworten (quellen.<name>.max_antwort_groesse), mehrfach so groß wie gemessen am 25.12.2026. Bei den Fahrplänen
+// begrenzt der Speicher des Sammlers (1,5 GiB): bwgesamt hatte 769 MB, der DELFI-Fahrplan 668 MB.
+const (
+	grenzeFahrplan = 1 << 30
+	grenzeEchtzeit = 256 << 20 // ein Feed für ganz Deutschland hat rund 54 MB
+	grenzeRKI      = 256 << 20 // AMELAG 60 MB, GISD 33 MB
+)
+
 // Bedingungen der Umweltquellen (geprüft am 17.12.2026, docs/betrieb.md „Umweltdaten“).
 const (
 	dwdBedingungen   = "https://opendata.dwd.de/climate_environment/CDC/Terms_of_use.pdf"
@@ -185,6 +193,7 @@ func umweltQuellen() map[string]Quelle {
 	}
 	rki.Uhrzeiten = []string{"06:20"}
 	rki.Lizenz, rki.Namensnennung, rki.Bedingungen = "CC BY 4.0", "Robert Koch-Institut", rkiBedingungen
+	rki.MaxAntwortGroesse = grenzeRKI
 	m["rki"] = rki
 
 	// Ortsprofil, wöchentlich mit ETag (ändert sich viertel- oder ganzjährlich): Gemeindeverzeichnis des Statistischen
@@ -209,6 +218,7 @@ func umweltQuellen() map[string]Quelle {
 	gisd.URLs = []string{rkiGitHub + "German_Index_of_Socioeconomic_Deprivation_GISD/main/GISD_Bund.tsv"}
 	gisd.Uhrzeiten, gisd.Wochentage = []string{"05:20"}, []string{"di"}
 	gisd.Lizenz, gisd.Namensnennung, gisd.Bedingungen = "CC BY 4.0", "Robert Koch-Institut, German Index of Socioeconomic Deprivation (GISD)", rkiBedingungen
+	gisd.MaxAntwortGroesse = grenzeRKI
 	m["rki_gisd"] = gisd
 	return m
 }
@@ -331,6 +341,7 @@ func Vorgaben() Einstellungen {
 		v := q(aktiv, "zip", intervall, zugang, urls...)
 		v.Kompression = "keine"
 		v.InhaltAbgleich = true // VRR 07.10.2026: 448 MB ZIP, 105 MB als Abgleich zum Vortag
+		v.MaxAntwortGroesse = grenzeFahrplan
 		return v
 	}
 
@@ -338,6 +349,7 @@ func Vorgaben() Einstellungen {
 	echtzeit := func(intervall time.Duration, url string) Quelle {
 		v := q(true, "protobuf", intervall, "", url)
 		v.AntwortAbgleich = true // 09.10.2026: DELFI 45,0 → 8,8 MB, VBB 119 → 18 kB je Antwort
+		v.MaxAntwortGroesse = grenzeEchtzeit
 		return v
 	}
 
@@ -370,8 +382,9 @@ func Vorgaben() Einstellungen {
 			AntwortFensterMiB:   1024,
 		},
 		Abruf: Abruf{
-			Zeitlimit:         Dauer(2 * time.Minute),
-			MaxAntwortGroesse: 2 << 30,
+			Zeitlimit: Dauer(2 * time.Minute),
+			// für alle Quellen mit kleinen Antworten; die größte war am 25.12.2026 8,9 MB (GBFS)
+			MaxAntwortGroesse: 64 << 20,
 			Nutzeragent:       "fahrtenschreiber/0.1 (+https://github.com/oepnvnet/server)",
 		},
 		API: API{
@@ -1125,6 +1138,12 @@ func Vorgaben() Einstellungen {
 		},
 	}
 	for name, q := range umweltQuellen() {
+		e.Quellen[name] = q
+	}
+	for name, g := range map[string]int64{"gtfsde_rt": grenzeEchtzeit, "db_gtfs_rt": grenzeEchtzeit, "vbn_gtfs": 512 << 20, "nahsh_gtfs": 512 << 20,
+		"openstation_netex": 512 << 20} { // NeTEx 311 MB, VBN 95 MB, NAH.SH 35 MB
+		q := e.Quellen[name]
+		q.MaxAntwortGroesse = g
 		e.Quellen[name] = q
 	}
 	formate := map[string]string{

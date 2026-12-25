@@ -37,9 +37,11 @@ type antwort func() (abruf.Ergebnis, error)
 type testHoler struct {
 	antworten []antwort
 	aufrufe   int
+	grenze    int64 // der letzten Anfrage
 }
 
-func (h *testHoler) Hole(context.Context, abruf.Anfrage) (abruf.Ergebnis, error) {
+func (h *testHoler) Hole(_ context.Context, a abruf.Anfrage) (abruf.Ergebnis, error) {
+	h.grenze = a.MaxGroesse
 	i := min(h.aufrufe, len(h.antworten)-1)
 	h.aufrufe++
 	return h.antworten[i]()
@@ -355,4 +357,19 @@ func (u *uhrMitPausen) Jetzt() time.Time { return time.Date(2026, 10, 6, 12, 0, 
 func (u *uhrMitPausen) Schlafe(_ context.Context, d time.Duration) error {
 	u.pausen = append(u.pausen, d)
 	return context.Canceled
+}
+
+// Eine zu große Antwort ist ein Fehler dieser Quelle: Sie bekommt ihre eigene Grenze, wiederholt nicht und pausiert nach
+// schutzschalter_nach Takten mit einer Meldung, statt das Ganze jeden Takt neu zu laden.
+func TestZuGrosseAntwortPausiertDieQuelle(t *testing.T) {
+	x := baue(1, func(e *einstellungen.Quelle) { e.SchutzschalterNach = 2; e.MaxAntwortGroesse = 1234 },
+		func() (abruf.Ergebnis, error) {
+			return abruf.Ergebnis{}, &abruf.Fehler{Art: abruf.FehlerZuGross, Status: 200, Meldung: "zu groß"}
+		})
+	for range 4 {
+		x.p.Takt(ctx, x.l, x.z)
+	}
+	if x.h.aufrufe != 2 || x.h.grenze != 1234 || x.b.fehler != 2 || !x.z.LueckeOffen() {
+		t.Fatalf("%d Abrufe mit Grenze %d, %d Fehler, Lücke offen: %v", x.h.aufrufe, x.h.grenze, x.b.fehler, x.z.LueckeOffen())
+	}
 }

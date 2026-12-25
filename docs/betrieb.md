@@ -2271,6 +2271,23 @@ Kernel sie zuletzt), `verarbeiter` und `sammler` `cpu_shares` 512. Alle Dienste 
 | verarbeiter | 2 | 4,5 GiB | 3500 MiB | lebend höchstens rund 3,1 GiB (GTFS-Fahrplan von DELFI neben der Erkennung aller Quellen), siehe unten; beim Neuaufbau `ZWEIT_VERARBEITER_CPUS=4` |
 | auskunft | 2 | 5 GiB | 4000 MiB | lebend 2,2 GiB mit vier Tagen im Speicher, 3,2 GiB, solange eine Reise rechnet; Fahrplan in 30 s geladen |
 
+**Größte Antwort je Quelle.** Der Sammler hält eine Antwort ganz im Speicher, der Verarbeiter beim Lesen auch. Darum hat jede
+Quelle eine Grenze (`quellen.<name>.max_antwort_groesse`, sonst `abruf.max_antwort_groesse`):
+
+| Quellen | Grenze | Größte Antwort |
+|---|---|---|
+| Fahrpläne `delfi_gtfs`, `delfi_original_gtfs`, `regional_gtfs`, `db_gtfs` | 1 GiB | 769 MB (bwgesamt), 668 MB (DELFI) |
+| `openstation_netex`, `vbn_gtfs`, `nahsh_gtfs` | 512 MiB | 311, 95 und 35 MB |
+| Echtzeit (`gtfs-rt`), `rki`, `rki_gisd` | 256 MiB | rund 54 MB, 60 MB und 33 MB |
+| alle übrigen | 64 MiB | 8,9 MB (GBFS), 8,3 MB (StaDa), sonst unter 4 MB |
+
+Eine größere Antwort ist ein Fehler nur dieser Quelle: Sie steht mit Grund im Rohspeicher und auf der Statusseite, zählt in
+`fahrtenschreiber_abruf_ergebnisse_gesamt{ergebnis="zu_gross"}`, und nach `schutzschalter_nach` Takten pausiert die Quelle mit
+einer Meldung. Nennt der Anbieter die Länge vorher, lädt der Sammler sie gar nicht. Die Fahrpläne haben wegen der 1,5 GiB des
+Sammlers am wenigsten Luft: Wächst bwgesamt über 1 GiB, brauchen Grenze und `ZWEIT_SAMMLER_SPEICHER` mehr. Beim Entpacken
+gelten eigene Grenzen (DWD je Station und WarnWetter 64 MiB, Gemeindeverzeichnis 128 MiB, Warnungen 32 MiB je Datei, RADOLAN
+8 MiB), darüber geht die Antwort in die Quarantäne.
+
 Die Werte stehen als Vorgaben in `compose.yml` und lassen sich in `/opt/oepnv-zweit/.env` ändern
 (`ZWEIT_<DIENST>_CPUS`, `_SPEICHER`, `_GOMEMLIMIT`); `dc` in `lib.sh` (und damit `ausrollen.sh` und `zurueck.sh`) gibt
 die Datei mit `--env-file` an compose. Bis 0.14.5 fehlte das, und jedes `dc up` erstellte Dienste mit den Vorgaben
@@ -2711,7 +2728,9 @@ die Zeilen tragen beide den Namen der Quelle, Überschneidungen fallen in den Re
 `verarbeiter.weitere_rohspeicher` nennt weitere Wurzeln, nur lesend: eine Quelle, deren Ordner unter
 `rohspeicher.pfad` fehlt, liest er aus der ersten Wurzel, die ihn hat. Der zweite Stapel bindet so seinen eigenen
 Rohspeicher unter `/daten/eigen` ein (`deploy/zweit/compose.yml`); Quellen, die auch der laufende Stapel hat, liest er
-weiter von dort. Parser verwerfen Werte vor `umwelt.ab` (Vorgabe 06.10.2026, Beginn der Fakten).
+weiter von dort. Parser verwerfen Werte vor `umwelt.ab` (Vorgabe 06.10.2026, Beginn der Fakten) und Werte aus der Zukunft:
+Messwerte ab einer Stunde nach dem Abruf, Spiele ab zwei Jahren. Liegt alles in der Zukunft, oder passt der Ausgabetag von
+Pollenflug und UV-Index nicht zum Abruf (ein Tag danach bis 31 Tage davor), geht die Antwort in die Quarantäne.
 
 **Auf oepnv.net.** `deploy/zweit/fahrtenschreiber.toml` schaltet alle Quellen und den Umweltlauf ein. Die Geschichte seit dem
 06.10.2026 kommt einmal dazu, nach dem ersten Ausrollen:
