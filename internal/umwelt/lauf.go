@@ -230,7 +230,7 @@ func (l *Lauf) sonne(ctx context.Context, mitten []gemeindemitte, ab, bis, gesch
 // Aufzeichnung gemeldet haben, kommen in Frage: Die Listen des DWD nennen auch geschlossene Stationen, beim Schnee mehr als
 // die Hälfte, und nicht jede misst alles.
 var bezugGroesse = map[string]string{"dwd_zehn_tu": "temperatur_c", "dwd_zehn_rr": "niederschlag_mm", "dwd_zehn_ff": "wind_ms", "dwd_zehn_fx": "boe_ms",
-	"dwd_schnee": "schneehoehe_cm", "pegelonline": "wasserstand_cm"}
+	"dwd_schnee": "schneehoehe_cm", "pegelonline": "wasserstand_cm", "uba_luft": "no2_ug_m3"}
 
 // bezug schreibt je Punktquelle aus umwelt.bezug_umkreis und Gemeinde den nächsten Messort (umwelt_bezug).
 func (l *Lauf) bezug(ctx context.Context, mitten []gemeindemitte, geschrieben time.Time) (int, error) {
@@ -258,8 +258,11 @@ func (l *Lauf) bezug(ctx context.Context, mitten []gemeindemitte, geschrieben ti
 			sql += " AND ort IN (SELECT ort FROM umwelt_punkt WHERE quelle = ? AND groesse = ? AND zeit > (SELECT max(zeit) FROM umwelt_punkt WHERE quelle = ? AND groesse = ?) - INTERVAL 30 DAY)"
 			werte = append(werte, q, g, q, g)
 		}
-		if q == "dwd_uv" {
+		switch q {
+		case "dwd_uv":
 			sql += " AND ifNull(hoehe_m, 0) < 1000" // Zugspitze und Großer Arber gelten nicht für die Orte im Tal
+		case "uba_luft":
+			sql += " AND daten['art'] = 'Hintergrund'" // Stationen an Hauptstraßen und Fabriken messen nur ihre Umgebung
 		}
 		rows, err := l.db.Zeilen(ctx, abfrageOrte, sql, werte...)
 		if err != nil {
