@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.10 (25.12.2026)
+
 - Umweltdaten, Tabellen von Hand: 23 große Universitäten mit Vorlesungszeit und Studierenden, Besucherzahlen der Messen,
   Verdi-Streiks bei SWEG, regiobus, ÜSTRA und AVG im Oktober und November, das Pokalspiel von Jeddeloh in Oldenburg. Die ISPO
   steht nicht mehr für München da, sie fand in Amsterdam statt. Gestrichene Zeilen verschwinden auch aus der Datenbank. (#72)
