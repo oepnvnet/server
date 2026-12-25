@@ -257,6 +257,9 @@ func TestErkundenEcht(t *testing.T) {
 			runde(lageTag, r.runde)
 		}
 	}
+	if err := ch.GleicheAktuelleAb(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if lat, _, err := d.bahnhofLage(ctx, "Teststadt Hbf", "2026-10-04", "2026-10-04"); err != nil || lat != 51 {
 		t.Fatalf("Lage von Teststadt Hbf: %v %v, erwartet 51", lat, err)
 	}

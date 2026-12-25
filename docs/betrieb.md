@@ -2073,7 +2073,8 @@ Faktenschreiber sie seit Version 0.14.16 vorläufig bereit, damit „heute“ nu
 - Die Dateien abgeschlossener Tage sind in `ankunft` und `ankunft_aktuell` dieselben und liegen nur einmal auf der Platte.
   `system.parts` und `stand` von `neuaufbau.sh` zählen sie zweimal. Hat ClickHouse in `ankunft` Teile zusammengeführt, setzt die
   Auskunft den Tag spätestens zehn Minuten später neu ein (Abfrage `aktuelle_abgleichen`), auch beim Start.
-- Die Umstellung läuft beim ersten Start der Auskunft, die Fakten schreibt, und kopiert nichts. Zurück geht es ohne Handgriff: Eine
+- Die Umstellung läuft beim ersten Start der Auskunft, die Fakten schreibt, und kopiert nichts (80 Tage im Test: 1,2 s, kein
+  Platz auf der Platte). Zurück geht es ohne Handgriff: Eine
   ältere Version legt die Sichten wieder an, ihre nächste Runde füllt die vorläufigen Zeilen.
 - Nach jeder Runde verwirft die Auskunft gemerkte Antworten zu offenen Tagen.
 - Kosten in der vollsten Stunde (Dienstag 15.12.2026, 17:30 Uhr, 3,5 Mio. vorläufige Zeilen, 44 MiB, lokales ClickHouse 25.8 mit
