@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.9 (25.12.2026)
+
 - Umweltdaten: Ortsprofil je Kreis aus dem Atlas INKAR mit Pkw-Dichte, Haushaltseinkommen, Pendlern, Weg zur nächsten
   Haltestelle und Fahrzeit zum nächsten Fernbahnhof. (#71)
 
