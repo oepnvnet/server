@@ -55,6 +55,34 @@ func TestHandEreignisse(t *testing.T) {
 	}
 }
 
+func TestKreiszahlen(t *testing.T) {
+	z, err := Kreiszahlen("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	je, werte := map[string]map[string]bool{}, map[string]float64{}
+	for _, k := range z {
+		if je[k.Merkmal] == nil {
+			je[k.Merkmal] = map[string]bool{}
+		}
+		je[k.Merkmal][k.Kreis] = true
+		werte[k.Merkmal+"|"+k.Kreis] = k.Wert
+	}
+	// jedes Merkmal für alle 400 Kreise
+	if len(je) != 6 {
+		t.Fatalf("%d Merkmale", len(je))
+	}
+	for m, kreise := range je {
+		if len(kreise) != 400 {
+			t.Errorf("%s: %d Kreise", m, len(kreise))
+		}
+	}
+	// Berlin hat die geringste Pkw-Dichte, Wolfsburg die höchste
+	if werte["pkw_je_1000|11000"] != 339 || werte["pkw_je_1000|03103"] != 940 {
+		t.Fatalf("Pkw-Dichte: Berlin %v, Wolfsburg %v", werte["pkw_je_1000|11000"], werte["pkw_je_1000|03103"])
+	}
+}
+
 func TestNaechster(t *testing.T) {
 	orte := []Punkt{{"kassel", 51.297, 9.444}, {"goettingen", 51.500, 9.951}}
 	n := Naechster([]Punkt{{"06611000", 51.3127, 9.4797}, {"03159016", 51.5413, 9.9158}, {"09162000", 48.137, 11.575}}, orte, 30000)

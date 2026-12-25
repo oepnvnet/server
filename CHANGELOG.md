@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Umweltdaten: Ortsprofil je Kreis aus dem Atlas INKAR mit Pkw-Dichte, Haushaltseinkommen, Pendlern, Weg zur nächsten
+  Haltestelle und Fahrzeit zum nächsten Fernbahnhof. (#71)
+
 ## 0.18.8 (25.12.2026)
 
 - Umweltdaten: Ortsdosisleistung (Gammastrahlung) je Messstelle und Stunde vom Bundesamt für Strahlenschutz, neue Quelle

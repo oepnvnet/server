@@ -2695,6 +2695,7 @@ einmal je Takt (etwa die Stationsliste eines DWD-Verzeichnisses).
 | `openligadb` | Spiele der 1. bis 3. Liga und des DFB-Pokals 2026/27 und 2027/28 vom Anstoß bis zwei Stunden danach im Heimstadion (Tabelle `stadien`) | 06.10.2026 | täglich 04:10, acht Dateien (2027/28 leer, bis der Spielplan steht); zur Saison 2028/29 die Adressen ergänzen | ODbL 1.0, „OpenLigaDB (ODbL)“; Stadien Wikidata (CC0) |
 | `rki` | Viruslast im Abwasser je Kläranlage und Tag (AMELAG); Influenzafälle und Arztbesuche wegen Atemwegserkrankungen je Land und Woche | 06.10.2026 | täglich 06:20 mit ETag, neu meist einmal die Woche | CC BY 4.0, „Robert Koch-Institut“; keine Seite zeigt es (`umwelt_quelle.oeffentlich = 0`), bis der Betreiber das Ergebnis gesehen hat |
 | `kalender` (gerechnet) | Zeitumstellung, Fahrplanwechsel, Zahltag (letzter Bankarbeitstag: Gehälter und Renten), Black Friday, Adventszeit und -samstage, Karneval; je Land Feiertage, Schulferien, Brückentage; je Kreis Sonnenaufgang, -untergang, Ende der Dämmerung und Tageslicht in Minuten | 06.10.2026 bis heute + `kalender_vorlauf_tage` (400) | Umweltlauf einmal am Tag; Feiertage und Ferien zwei Abrufe je Jahr bei der OpenHolidays API | gerechnet; „OpenHolidays API“ |
+| `inkar` | je Kreis Pkw je 1.000 Einwohner, Haushaltseinkommen je Einwohner und Monat, Anteil der Ein- und Auspendler, Weg zur nächsten Haltestelle, Fahrzeit mit dem Pkw zum nächsten Fernbahnhof (Profil) | Stand 2022 bis 2024, Ausgabe 07/2025 | Umweltlauf, aus der eingebauten Tabelle `inkar.csv` | dl-de/by-2.0, „BBSR Bonn 2025“; Auswahl, gerundet |
 | `hand_streiks`, `hand_messen`, `hand_konzerte`, `hand_semester` | Tabellen von Hand, siehe unten | 06.10.2026 | Umweltlauf | eigene Zusammenstellung, Quelle je Zeile |
 
 Jede Seite, die Werte zeigt, nennt die Namensnennung aus `umwelt_quelle` (`namensnennung`, `lizenz`, `bedingungen`).
@@ -2763,7 +2764,8 @@ Stellen), `substring(ags, 1, 5)` (Kreis), `substring(ags, 1, 2)` (Land; `'00'` i
 
 Merkmale in `umwelt_profil`: `flaeche_km2`, `einwohner`, `einwohner_je_km2`, `verstaedterung` (1 dicht, 2 mittel, 3
 gering besiedelt), `mitte_lat`, `mitte_lon` (Destatis, je Gemeinde); `gisd_wert`, `gisd_quintil` (RKI, je Gemeinde und
-Kreis). Größen in `umwelt_gebiet`: `netzlast_mwh`, `wind_land_mwh`, `wind_see_mwh`, `photovoltaik_mwh` (SMARD),
+Kreis); `pkw_je_1000`, `haushaltseinkommen_euro`, `einpendler_prozent`, `auspendler_prozent`, `haltestelle_entfernung_m` (zur
+nächsten Haltestelle mit mindestens 20 Abfahrten am Tag), `pkw_min_fernbahnhof` (INKAR, je Kreis). Größen in `umwelt_gebiet`: `netzlast_mwh`, `wind_land_mwh`, `wind_see_mwh`, `photovoltaik_mwh` (SMARD),
 `influenza_faelle`, `influenza_inzidenz`, `are_konsultationen_je_100000` (RKI, je Land und Woche), `sonnenaufgang_min`,
 `sonnenuntergang_min`, `daemmerung_ende_min`, `tageslicht_min` (Kalender, je Kreis). Größen in `umwelt_punkt`: `sichtweite_m` (DWD Stunde, `zeit` = MESS_DATUM minus eine Stunde), `temperatur_c`, `temperatur_boden_c`, `feuchte_prozent`, `niederschlag_mm`, `wind_ms`,
 `boe_ms` (DWD 10 Minuten, `zeit` = MESS_DATUM minus 10 Minuten); `niederschlag_mm`, `schneehoehe_cm`, `neuschnee_cm`
@@ -2810,6 +2812,15 @@ oder `JJJJ-MM-TT HH:MM` (Ortszeit).
 | `konzerte` | wie `messen` | keine Stadionkonzerte in diesem Zeitraum; NFL-Spiel in München (15.11.) und elf Konzerte der Festhalle Frankfurt. Unvollständig: Hallen in Berlin, Hamburg, Köln, Düsseldorf, München |
 | `semester` | `hochschule`, `ort`, `lat`, `lon`, `studierende`, `art` (`vorlesungszeit`, `vorlesungsfrei`), `beginn`, `ende`, `quelle` | LMU, TUM, FU Berlin, Universität Hamburg, Universität zu Köln. Unvollständig: weitere große Hochschulen |
 | `stadien` | `verein`, `wikidata_verein`, `stadion`, `wikidata_stadion`, `lat`, `lon`, `quelle` | 72 Gastgeber der Saison 2026/27, 62 mit Stadion aus Wikidata; ohne Ort zehn Amateurvereine im Pokal (sie spielen oft woanders) |
+
+### INKAR
+
+`internal/umwelt/tabellen/inkar.csv` hält sechs Kennzahlen je Kreis aus dem Atlas INKAR des BBSR. Sie kommt nicht über den
+Sammler: Die Gesamtdatei hat 434 MB, entpackt 6,8 GB, und erscheint einmal im Jahr. Für eine neue Ausgabe die Kennzahlen in
+der Anwendung auf [inkar.de](https://www.inkar.de/) für die Ebene Kreise mit dem neuesten Jahr abrufen (Kennungen 13201, 6011,
+13301, 13302, 13114, 13103) und die Tabelle ersetzen, danach Ausgabe und Jahr der Namensnennung in `internal/umwelt/lauf.go`.
+Lizenz laut der [Seite des BBSR](https://www.bbsr.bund.de/BBSR/DE/daten-karten/raumentwicklung/2025/inkar.html), geprüft am
+25.12.2026: Datenlizenz Deutschland, Namensnennung, Version 2.0.
 
 ### Abfragen je Form
 
