@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.3 (25.12.2026)
+
 ## 0.18.2 (25.12.2026)
 
 - Meldungen, die verspätet oder berichtigt in die Datenbank kommen, fehlen nicht mehr: Jeder offene Tag lädt alle halbe Stunde
