@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.5 (25.12.2026)
+
 - Umweltdaten: Pollenflug (acht Arten in 27 Gebieten) und UV-Index des DWD, neue Quellen `dwd_pollen` und `dwd_uv`. Beide haben
   kein Archiv und beginnen mit dem Einschalten. (#71)
 
