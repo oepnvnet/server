@@ -1040,7 +1040,7 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 | nach Tag | wie „laufend“, über abgeschlossene Tage wie „abgeschlossen“ | `/karte/tafel` (Fenster vor gestern), `/reise/einzeln` (Vortag bis Ende von `max_reisedauer` vor gestern), `/karte/lage`, `/karte/halt`, `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), `/karte/anschluesse` (`bis` vor gestern), `/karte/fahrzeuge/…` und `/karte/fahrzeug` (mit `zeit` vor gestern; der laufende Stand gilt genau bis zum nächsten: `max-age` bis dahin, `stale-while-revalidate` höchstens 5 s), `/karte/prognosen`, `/muster/zahlen`, `/muster/zusammenhang` (`tag` abgeschlossen bzw. fest), `/vorschau.png`, `/teilen/{z}/vorschau.png` (Zeitraum vor heute) |
 | laufend | `public, max-age=5, stale-while-revalidate=30` (`auskunft.cache_laufend`, `cache_laufend_veraltet`) | `/start/zahlen`, `/start/live`, `/karte/konfig`, `/karte/warnungen` |
 | Minute | `public, max-age=60, stale-while-revalidate=60` | `/erkunden/…`, `/muster/…` (POST), `/editor/…`, `/muster/nutzung`, `/muster/anlagen/uebersicht`, `/muster/anlagen/meldungen` |
-| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/api/v1/openapi.json`, `/reise/zeiten` (Ergebnis bis gestern), `/muster/zusammenhaenge`, `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
+| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/api/v1/openapi.json`, `/reise/zeiten` (Ergebnis bis gestern; mit Tagen, die sich noch ändern, höchstens 15 Minuten ab deren Rechnung), `/muster/zusammenhaenge`, `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
 | Datei | `public, max-age=31536000, immutable` | `/assets/…` (Hash im Namen) |
 | Seite | `no-cache` (jedes Mal fragen, unverändert 304) | `/`, `/ort/…`, `/verbindung`, `/zahlen`, Dateien der obersten Ebene, Weiterleitungen alter Adressen |
 | privat | `private, no-store` | `POST /statistik/ereignis` |
@@ -1245,7 +1245,8 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
 - In die Datenbank kommen nur Ergebnisse, die sich nicht mehr ändern: Der Tag und die Nachbartage, deren Echtzeit die Reise braucht,
   sind abgeschlossen, vollständig geladen und stehen im Fahrplan. Das ist meist nach drei Tagen so. Bis dahin gilt ein Ergebnis
   `auskunft.reise_zeiten_nachlauf` (15 min) im Arbeitsspeicher, danach rechnet die nächste Frage den Tag neu (auf dem Server 4 bis 8 s je
-  Strecke und Tag). Bis Stand 15 stand gestern für immer so da, wie er am nächsten Morgen aussah.
+  Strecke und Tag). Die 15 Minuten zählen ab der Rechnung des Tages, auch wenn eine spätere Rechnung ihn übernimmt, und länger gilt
+  auch die Antwort der API oder ein Zwischenspeicher davor nicht. Bis Stand 15 stand gestern für immer so da, wie er am nächsten Morgen aussah.
 - Nachts zur Stunde `auskunft.reise_zeiten_nacht_stunde` (Vorgabe 5 Uhr Ortszeit) räumt die Auskunft ab
   (anderer Stand, älter als `auskunft.reise_zeiten_aufbewahrung`, Vorgabe 90 Tage) und ergänzt jede in dieser
   Zeit gefragte Strecke um die Tage, die sich seither nicht mehr ändern; Log „Reisezeiten nachts ergänzt“. Nach einem höheren Stand
@@ -1536,7 +1537,13 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
   kommt in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit dem, was
   er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch hängt, bricht dafür ab.
 - Lädt ein Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, holt er zweimal nach, was seit seiner letzten Fahrt
-  ankam, und schließt dann. Scheitert das, bleibt er offen und schließt nach dem nächsten Nachladen.
+  ankam, und schließt dann. Scheitert das, bleibt er offen und schließt nach dem nächsten Nachladen; die Frist oben zählt dann ab
+  diesem Laden.
+- Nicht nachgeholt wird eine Zeile, deren Abrufzeit vor der letzten Ankunft des Tages liegt und die erst mehr als
+  `auskunft.verspaetung_puffer` (3 Stunden) nach ihr in die Datenbank kommt, etwa weil der Verarbeiter so weit zurücklag. Sie fehlt
+  ebenso, wenn der Tag gerade schon geschlossen ist. Wann eine Zeile ankam, steht nicht in der Datenbank.
+- Aus einer Tagesdatei, der wegen geänderter Sollzeiten Echtzeit fehlt, entstehen keine Fakten: Der Tag lädt dafür aus ClickHouse und
+  schreibt sie neu.
 - Endgültig werden Fahrten nur zwischen zwei ganzen Abrufen. Scheitert ein Nachladen, während sie entstehen, schreibt die nächste
   Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages, der vorbei ist, warten,
   bis er geschlossen ist.

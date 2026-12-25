@@ -51,6 +51,10 @@ type apiReise struct {
 	fertig     func(dauer time.Duration) // läuft, wenn die Rechnung endet, bevor jemand ihr Ergebnis bekommt
 }
 
+// reiseAbholen: So lange nach dem Ende bekommt jede Anfrage das Ergebnis einer Rechnung, auch wenn es nicht mehr gilt
+// (Reisezeiten.bis). Programme fragen alle paar Sekunden, ob sie fertig ist, und sollen sie nicht noch einmal anstoßen.
+const reiseAbholen = time.Minute
+
 // ErrReiseFrist: Eine Rechnung der API lief länger als api.reise_frist. Ihre fertigen Tage bleiben, die nächste setzt dort fort.
 var ErrReiseFrist = errors.New("Die Reise zu rechnen dauert länger, als die API am Stück rechnet. Die fertigen Tage bleiben, die nächste Frage setzt dort fort.")
 
@@ -160,7 +164,7 @@ func (x *reiseAuftrag) warte(ctx context.Context) (*Reisezeiten, error) {
 }
 
 // reiseAuftragFuer findet den laufenden oder kürzlich fertigen Auftrag der Anfrage oder startet einen neuen.
-// neu verlangt einen frischen Auftrag, falls der vorhandene mit einem Fehler endete. Die Anfrage ist damit angemeldet; geh meldet sie ab.
+// neu verlangt einen frischen Auftrag, falls der vorhandene mit einem Fehler endete oder sein Ergebnis nicht mehr gilt. Die Anfrage ist damit angemeldet; geh meldet sie ab.
 func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string, neu bool, besucher string) (x *reiseAuftrag, geh func(), err error) {
 	return a.reiseAuftragMit(von, nach, vonH, bisH, art, neu, besucher, nil)
 }
@@ -195,7 +199,9 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 	if x, ok := s.m[k]; ok {
 		x.mu.Lock()
 		gescheitert := x.fertig && x.err != nil
-		if !(neu && gescheitert) && !x.abgebrochen {
+		// was gestern noch nicht endgültig war, gilt nur kurz; wer auf diese Rechnung wartete, holt ihr Ergebnis aber noch ab
+		ueberholt := x.ant != nil && !x.ant.bis.IsZero() && !jetzt.Before(x.ant.bis) && jetzt.Sub(x.ende) >= reiseAbholen
+		if !(neu && (gescheitert || ueberholt)) && !x.abgebrochen {
 			defer x.mu.Unlock()
 			return x, x.hoere(verlassen), nil
 		}

@@ -217,6 +217,47 @@ func TestReiseOffenerTagBleibtNicht(t *testing.T) {
 	}
 }
 
+// Das Ergebnis eines offenen Tages gilt auskunft.reise_zeiten_nachlauf ab seiner Rechnung, auch wenn eine spätere Rechnung es
+// übernimmt: So lange gilt deren Antwort, und danach bekommt sie niemand mehr, der neu fragt. Wer auf sie wartete, holt sie noch ab.
+func TestReiseGiltAbIhrerRechnung(t *testing.T) {
+	a := testAuskunft(t)
+	jetzt := time.Unix(zeit(a.p, 12, 0)+86400, 0)
+	a.jetzt = func() time.Time { return jetzt }
+	a.e.ReiseZeitenMaxTage = 1
+	frage := func(art string, neu bool) (*reiseAuftrag, time.Time) {
+		x, geh, err := a.reiseAuftragFuer("halt:A", "halt:D", 7, 9, art, neu, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer geh()
+		ant, err := x.warte(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x, ant.bis
+	}
+	soll := jetzt.Add(a.e.ReiseZeitenNachlauf.D())
+	if _, bis := frage("alle", true); !bis.Equal(soll) {
+		t.Fatalf("gerechnet: gilt bis %v statt %v", bis, soll)
+	}
+	jetzt = jetzt.Add(10 * time.Minute)
+	x, bis := frage("werktag", true) // derselbe Tag, aus dem Arbeitsspeicher
+	if !bis.Equal(soll) {
+		t.Errorf("übernommen: gilt bis %v statt %v", bis, soll)
+	}
+	jetzt = soll.Add(-time.Second)
+	if y, _ := frage("werktag", true); y != x {
+		t.Error("solange sie gilt, bekommt jeder dieselbe Antwort")
+	}
+	jetzt = soll
+	if y, _ := frage("werktag", false); y != x {
+		t.Error("wer auf sie wartete, holt sie ab")
+	}
+	if y, bis := frage("werktag", true); y == x || !bis.Equal(soll.Add(a.e.ReiseZeitenNachlauf.D())) {
+		t.Errorf("danach eine neue: %v, gilt bis %v", y != x, bis)
+	}
+}
+
 // reiseTabelle ist speicherQuelle ohne Fahrplan und Echtzeit.
 type reiseTabelle speicherQuelle
 

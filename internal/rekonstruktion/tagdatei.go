@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -470,8 +471,29 @@ func (a *Auskunft) ladeTagDatei(p *Fahrplan, d Datum) (*Zeitleiste, bool) {
 	}
 	a.log.Info("Echtzeit eines Tages aus der Tagesdatei geladen", "tag", d.String(), "aenderungen", len(z.flach.werte),
 		"fahrten_ohne_echtzeit_wegen_geaenderter_sollzeiten", abweichend, "millisekunden", time.Since(start).Milliseconds())
+	z.ausDatei = true
 	z.endgueltig.Store(abweichend == 0)
 	return z, true
+}
+
+// tagFuerFakten ist tag für Zeilen, die für immer bleiben. Fehlt einem Tag aus seiner Datei Echtzeit, weicht die Datei: Er lädt
+// aus ClickHouse und schreibt sie neu. Sonst stünden diese Fahrten für immer ohne Echtzeit in den Fakten.
+func (a *Auskunft) tagFuerFakten(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, error) {
+	z, err := a.tag(ctx, p, d)
+	if err != nil || !z.ausDatei || z.endgueltig.Load() {
+		return z, err
+	}
+	if err := os.Remove(a.tagDateiPfad(d)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("Der Tagesdatei des %s fehlt Echtzeit, und sie lässt sich nicht löschen: %w", d, err)
+	}
+	a.log.Info("Tagesdatei fehlt Echtzeit; der Tag kommt für die Fakten aus ClickHouse", "tag", d.String())
+	a.mu.Lock()
+	if a.tage[d] == z {
+		delete(a.tage, d)
+		delete(a.genutzt, d)
+	}
+	a.mu.Unlock()
+	return a.tag(ctx, p, d)
 }
 
 // speichereTag schreibt einen abgeschlossenen Tag im Hintergrund nach auskunft.tag_dateien (je ein Schreiben

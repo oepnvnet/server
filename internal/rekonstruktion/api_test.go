@@ -155,19 +155,19 @@ func TestAPIReise(t *testing.T) {
 	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+86400, 0) }
 	darf := 0
 	g := APIReisegrenzen{Hoechstens: 1, Warten: 10 * time.Second, Darf: func() error { darf++; return nil }, Wartet: func() {}, Frist: time.Minute, Fertig: func(time.Duration) {}}
-	r, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 9, "alle", g)
+	r, _, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 9, "alle", g)
 	if err != nil || !r.Fertig || r.Von != "Anfang" || r.Nach != "Christusplatz" || len(r.Tage) == 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if _, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 9, "alle", g); err != nil || darf != 1 {
+	if _, _, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 9, "alle", g); err != nil || darf != 1 {
 		t.Errorf("die zweite gleiche Frage rechnet neu: %d %v", darf, err)
 	}
 	var u UnbekannterHalt
-	if _, err := a.APIReise(context.Background(), "Anfang", "Hauptstraße 5, Berlin", 7, 9, "alle", g); !errors.As(err, &u) || u.Rolle != "Ziel" {
+	if _, _, err := a.APIReise(context.Background(), "Anfang", "Hauptstraße 5, Berlin", 7, 9, "alle", g); !errors.As(err, &u) || u.Rolle != "Ziel" {
 		t.Errorf("Adresse: %v", err)
 	}
 	g.Darf = func() error { return errors.New("genug") }
-	if _, err := a.APIReise(context.Background(), "Anfang", "Dorf", 7, 9, "alle", g); err == nil || err.Error() != "genug" {
+	if _, _, err := a.APIReise(context.Background(), "Anfang", "Dorf", 7, 9, "alle", g); err == nil || err.Error() != "genug" {
 		t.Errorf("ohne Erlaubnis gerechnet: %v", err)
 	}
 }
@@ -191,7 +191,7 @@ func TestAPIReiseFrist(t *testing.T) {
 	g := APIReisegrenzen{Hoechstens: 1, Warten: 10 * time.Second, Frist: 60 * time.Millisecond, Darf: func() error { darf++; return nil },
 		Wartet: func() {}, Fertig: func(d time.Duration) { fertig <- d }}
 	for i := range 2 {
-		if _, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 8, "alle", g); !errors.Is(err, ErrReiseFrist) {
+		if _, _, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 8, "alle", g); !errors.Is(err, ErrReiseFrist) {
 			t.Fatalf("nach der Frist: %v", err)
 		}
 		if d := <-fertig; d < g.Frist || darf != i+1 {
@@ -200,7 +200,7 @@ func TestAPIReiseFrist(t *testing.T) {
 	}
 	close(q.frei)
 	g.Frist = time.Minute
-	if r, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 8, "alle", g); err != nil || !r.Fertig {
+	if r, _, err := a.APIReise(context.Background(), "Anfang", "Christusplatz", 7, 8, "alle", g); err != nil || !r.Fertig {
 		t.Errorf("danach: %+v %v", r, err)
 	}
 }

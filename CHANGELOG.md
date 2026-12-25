@@ -28,6 +28,7 @@ in Konfiguration, Datenformat oder API.
   Dasselbe gilt für die Güte der Prognosen im Arbeitsspeicher.
 - Lädt die Auskunft einen Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, holt sie vor dem Abschließen nach, was
   währenddessen ankam. Bisher fehlte es für immer, auch in den Fakten.
+- Fakten entstehen nicht mehr aus einer Tagesdatei, der wegen geänderter Sollzeiten die Echtzeit einzelner Fahrten fehlt.
 - Ein Absturz beim Rechnen der Karte, der Fahrzeuge oder einer von mehreren Abfragen einer Seite ist nur noch ein Fehler dieser Anfrage
   und beendet nicht mehr den Dienst (#205).
 

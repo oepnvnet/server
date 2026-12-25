@@ -72,6 +72,18 @@ type Reisezeiten struct {
 	Abfahrten  []ReiseAbfahrt `json:"abfahrten"`
 	Fahrplan   string         `json:"fahrplan"`
 	Hinweise   []string       `json:"hinweise"`
+
+	// bis: So lange gilt die Antwort, auskunft.reise_zeiten_nachlauf ab der ältesten Rechnung eines Tages, der sich noch ändern kann.
+	// Nullzeit: Alle Tage sind endgültig.
+	bis time.Time
+}
+
+// frueher liefert die frühere von zwei Zeiten; die Nullzeit zählt nicht.
+func frueher(x, y time.Time) time.Time {
+	if x.IsZero() || !y.IsZero() && y.Before(x) {
+		return y
+	}
+	return x
 }
 
 // ReiseSchritt ist eine Meldung für die Ladeanzeige: was gerade geschieht und wie weit die Rechnung ist (0 bis 1).
@@ -150,11 +162,11 @@ func (x rechenplaetze) alle(ctx context.Context) (frei func(), err error) {
 	return frei, nil
 }
 
-func (s *reiseSpeicher) hole(k string, jetzt time.Time) ([]ReiseFahrt, bool) {
+func (s *reiseSpeicher) hole(k string, jetzt time.Time) (reiseErgebnis, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	x, ok := s.m[k]
-	return x.f, ok && (x.bis.IsZero() || jetzt.Before(x.bis))
+	return x, ok && (x.bis.IsZero() || jetzt.Before(x.bis))
 }
 
 func (s *reiseSpeicher) lege(k string, f []ReiseFahrt, bis time.Time, max int) {
@@ -302,10 +314,10 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	var offen []int // Tage, die noch zu rechnen sind
 	for i, d := range tage {
 		ant.Tage = append(ant.Tage, d.String())
-		f, ok := a.reise.hole(schluesselVon(d), a.jetzt())
+		x, ok := a.reise.hole(schluesselVon(d), a.jetzt())
 		speicherReiseZeiten.Zugriff(ok)
 		if ok {
-			ergebnis[i] = f
+			ergebnis[i], ant.bis = x.f, frueher(ant.bis, x.bis)
 			sage(d.String(), "aus dem Zwischenspeicher", i, ReiseSchritt{TagAnteil: 1, Fertig: len(minuten)})
 			continue
 		}
@@ -320,7 +332,7 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	if len(offen) > 0 && nachrangAus(ctx) == nil {
 		defer a.vorfahrt.seite()() // Rechnungen der API machen Platz
 	}
-	fest := make([]bool, len(tage))
+	bis := make([]time.Time, len(tage)) // je gerechnetem Tag wie reiseErgebnis.bis
 	rechneTag := func(ctx context.Context, i int) (f []ReiseFahrt, err error) {
 		defer a.fange("Reisezeiten eines Tages", &err)
 		reiseTageWartend.Add(1)
@@ -330,13 +342,16 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 			return nil, err
 		}
 		defer frei()
-		d := tage[i]
-		f, fest[i], err = a.reisezeitenTag(ctx, p, n, r, d, zugang, abgang, direkt, minuten, nurFest, func(s ReiseSchritt) { sage(d.String(), s.Text, i, s) })
+		d, beginn := tage[i], a.jetzt()
+		f, fest, err := a.reisezeitenTag(ctx, p, n, r, d, zugang, abgang, direkt, minuten, nurFest, func(s ReiseSchritt) { sage(d.String(), s.Text, i, s) })
+		if bis[i] = (time.Time{}); !fest {
+			bis[i] = beginn.Add(a.e.ReiseZeitenNachlauf.D())
+		}
 		return f, err
 	}
 	rechne := func(i int) (err error) {
 		defer a.fange("Reisezeiten eines Tages", &err)
-		d, beginn := tage[i], a.jetzt()
+		d := tage[i]
 		f, err := a.vorfahrt.mitNachrang(tagCtx, func(ctx context.Context) ([]ReiseFahrt, error) { return rechneTag(ctx, i) })
 		if errors.Is(err, errNichtFest) {
 			return nil
@@ -344,12 +359,8 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 		if err != nil {
 			return err
 		}
-		bis := time.Time{}
-		if !fest[i] {
-			bis = beginn.Add(a.e.ReiseZeitenNachlauf.D())
-		}
-		a.reise.lege(schluesselVon(d), f, bis, a.e.ReiseZeitenSpeicher)
-		if mitSpeicher && fest[i] {
+		a.reise.lege(schluesselVon(d), f, bis[i], a.e.ReiseZeitenSpeicher)
+		if mitSpeicher && bis[i].IsZero() {
 			if err := rs.SchreibeReisezeiten(context.WithoutCancel(tagCtx), k, d, f); err != nil {
 				a.log.Warn("Reisezeiten eines Tages nicht gespeichert; sie bleiben bis zum Neustart im Arbeitsspeicher", "tag", d.String(), "fehler", err)
 			}
@@ -389,7 +400,8 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 			return nil, e
 		}
 	}
-	for _, f := range ergebnis {
+	for i, f := range ergebnis {
+		ant.bis = frueher(ant.bis, bis[i])
 		for j := range f {
 			ant.Abfahrten[j].Fahrten = append(ant.Abfahrten[j].Fahrten, f[j])
 			ant.Stichprobe = ant.Stichprobe || f[j].Weitere != nil && *f[j].Weitere > 0
