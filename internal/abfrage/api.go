@@ -14,14 +14,6 @@ import (
 
 // Was die öffentliche API (internal/api) aus der Datenbank braucht.
 
-type kerneSchluessel struct{}
-
-// MitKernen begrenzt die Kerne, die ClickHouse für die Abfragen unter ctx nutzt, damit Fragen der API den Besuchern der
-// Seite Kerne lassen.
-func MitKernen(ctx context.Context, n int) context.Context {
-	return context.WithValue(ctx, kerneSchluessel{}, n)
-}
-
 // Gemeinde ist eine Stadt oder Gemeinde mit Halten.
 type Gemeinde struct {
 	Name, Kreis, Land string

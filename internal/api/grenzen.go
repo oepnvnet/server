@@ -107,6 +107,15 @@ func (z *zaehler) nimm(b besucher, klasse int, jetzt time.Time) (warte time.Dura
 	return 0, true
 }
 
+// gibZurueck legt eine Marke zurück, wenn die Frage aus Platzmangel ohne Antwort blieb.
+func (z *zaehler) gibZurueck(b besucher, klasse int) {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	if k := z.konten[b]; k != nil {
+		k.topf[klasse].marken = min(z.voll[klasse], k.topf[klasse].marken+1)
+	}
+}
+
 // raeume schafft Platz: erst Konten, die eine Minute still sind, und wenn das nicht reicht, ein Zehntel nach Zufall. Wer so
 // herausfällt, beginnt mit vollen Töpfen; dann schützen die Plätze (plaetze), die für alle zusammen gelten.
 func (z *zaehler) raeume(jetzt time.Time) {
@@ -144,4 +153,43 @@ func (p plaetze) belege(ctx context.Context, frist time.Duration) (frei func(), 
 	case <-ctx.Done():
 	}
 	return nil, false
+}
+
+// jeBesucher hat für jeden Besucher einen Platz: Seine teuren Fragen laufen nacheinander.
+type jeBesucher struct {
+	mu sync.Mutex
+	m  map[besucher]*eigener
+}
+
+type eigener struct {
+	platz plaetze
+	n     int // Fragen, die ihn halten oder auf ihn warten
+}
+
+// belege wartet höchstens frist, bis die vorige teure Frage des Besuchers fertig ist.
+func (x *jeBesucher) belege(ctx context.Context, b besucher, frist time.Duration) (frei func(), ok bool) {
+	x.mu.Lock()
+	if x.m == nil {
+		x.m = map[besucher]*eigener{}
+	}
+	e := x.m[b]
+	if e == nil {
+		e = &eigener{platz: make(plaetze, 1)}
+		x.m[b] = e
+	}
+	e.n++
+	x.mu.Unlock()
+	weg := func() {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if e.n--; e.n == 0 {
+			delete(x.m, b)
+		}
+	}
+	platzFrei, ok := e.platz.belege(ctx, frist)
+	if !ok {
+		weg()
+		return nil, false
+	}
+	return func() { platzFrei(); weg() }, true
 }

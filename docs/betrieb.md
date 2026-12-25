@@ -959,16 +959,21 @@ Die Seite `/api` der Oberfläche erklärt sie Besuchern.
 | `/api/v1/aufzuege?halt=` | Aufzüge und Rolltreppen | teuer |
 | `/api/v1/daten` | Zeitraum, Quellen, Lizenzen, Namensnennung | teuer |
 
+- **Zwischenspeicher:** Antworten über abgeschlossene Tage gelten draußen lange, aber nur unter einer Adresse mit festem Tag. Meint
+  die Frage heute, gestern oder jetzt, auch ohne Angabe, gilt die Antwort höchstens bis Mitternacht.
 - **Stabil:** Felder kommen dazu, keines fällt weg oder ändert seinen Sinn. Alles andere wäre `/api/v2`. Die übrigen Adressen
   (`/karte/…`, `/erkunden/…`) gehören der Oberfläche und ändern sich ohne Ankündigung.
 - **Fehler** haben immer dieselbe Form: `fehler` (was nicht stimmt), `hilfe` (was hilft, oft mit Vorschlägen), `art`, `parameter`.
 - **Grenzen je Besucher** (`[api]`): `je_minute` 60 Fragen, davon `teuer_je_minute` 20 teure, `reisen_je_stunde` 20 neue Reisen.
-  Danach 429 mit `Retry-After`. Antworten aus dem Zwischenspeicher der API zählen nicht als teuer. Der Besucher ist die erste
+  Danach 429 mit `Retry-After`. Antworten aus dem Zwischenspeicher der API zählen nicht als teuer. Die teuren Fragen eines
+  Besuchers laufen nacheinander, und seine nächste kommt erst dran, wenn der Platz der vorigen ausgeruht hat. Der Besucher ist die erste
   Adresse in `api.ip_kopf` (`X-Forwarded-For`), bei IPv6 sein Netz /64. Gespeichert wird sie nirgends: Im Arbeitsspeicher
   steht ein Kurzzeichen aus Adresse und einem Zufallswert, der mit dem Neustart wechselt.
 - **Grenzen für alle zusammen** schützen die Seite, auch wenn viele Adressen zugleich fragen: `gleichzeitig` 2 leichte
-  Fragen und `teuer_gleichzeitig` 1 teure, höchstens `kerne` 2 Kerne in ClickHouse. Von den vier Plätzen der Datenbank (`editor.gleichzeitig`)
-  belegt die API so höchstens einen. Ein Platz ruht nach einer Antwort so lange, wie sie gerechnet hat. Wer `warten` (3 s) lang keinen Platz bekommt, erhält 429.
+  Fragen und `teuer_gleichzeitig` 1 teure, höchstens `kerne` 1 Kern in ClickHouse. Von den vier Plätzen der Datenbank (`editor.gleichzeitig`)
+  belegt die API so höchstens einen. Ein Platz ruht nach einer Antwort so lange, wie sie gerechnet hat, höchstens
+  30 Sekunden (nur das Laden eines alten Tages dauert länger). Wer `warten` (3 s) lang keinen Platz bekommt, erhält 429. Fehlte ein Platz für eine leichte
+  Frage, zählt sie nicht gegen `je_minute`; fehlte einer für eine teure, zählt sie nicht gegen `teuer_je_minute`.
 - **Reisen** der API rechnen einzeln (`reisen_gleichzeitig`) und nur, solange auf der Seite keine Reise rechnet. Beginnt dort
   eine, bricht der laufende Tag der API sofort ab und beginnt danach neu. Nach jedem Tag ruhen sie so lange, wie er gerechnet hat. Sie zählen nicht gegen `auskunft.reise_zeiten_auftraege`
   und kommen nicht in das nächtliche Ergänzen. Adressen mit Straße löst die API nicht auf, denn die Adresssuche (Photon) gehört
@@ -982,7 +987,9 @@ Die Seite `/api` der Oberfläche erklärt sie Besuchern.
   `OEPNV_AUFNEHMEN=https://oepnv.net go test ./internal/api/vertrag -run Aufnehmen`.
 - **MCP-Server** unter `/mcp` (Streamable HTTP, nur `POST`) und mit `oepnv mcp` über stdio: dieselben Fragen als Werkzeuge für
   KI-Programme (`internal/api/mcp`), nach der Spezifikation 2026-07-28 ohne Sitzung, dazu die Fassungen davor mit `initialize`.
-  Er teilt sich Grenzen und Plätze mit `/api/v1`. Antworten lassen Leeres und Koordinaten weg und zeigen zehn Einträge.
+  Er teilt sich Grenzen und Plätze mit `/api/v1`. Jede Nachricht zählt als eine Frage, auch die Liste der Werkzeuge, und zwar
+  bevor der Server sie liest; wer keine mehr frei hat, bekommt 429. Eine Nachricht hat höchstens 32 KB und muss in 10 Sekunden da
+  sein, sonst endet die Verbindung. Antworten lassen Leeres und Koordinaten weg und zeigen zehn Einträge.
 - **`/llms.txt`** führt KI-Programme zu API und MCP-Server.
 - **`oepnv`** (`cmd/oepnv`) fragt die API auf der Kommandozeile. Veröffentlichen: Actions, „oepnv bauen“, „Run workflow“, ein Tag
   angeben (leer: das neueste). Der Lauf hängt sechs Dateien und ihre Prüfsummen an ein GitHub-Release, zunächst als Entwurf.
@@ -991,7 +998,7 @@ Die Seite `/api` der Oberfläche erklärt sie Besuchern.
 - **Abschalten:** `api.aktiv = false`, ohne Neubau auch `FS__API__AKTIV=false`.
 - **Beobachten:** `fahrtenschreiber_api_abgewiesen_gesamt` und `fahrtenschreiber_http_anfrage_sekunden{route=~"GET /api/.*"}`.
 
-Lasttest vom 24.12.2026, lokal mit den Daten der laufenden Seite (17. bis 23.12.) und den Grenzen der VM (5 GiB, 2 Kerne):
+Lasttest vom 24.12.2026 (damals mit zwei Kernen je Frage und höchstens 2 Sekunden Ruhe, heute ist die API sparsamer), lokal mit den Daten der laufenden Seite (17. bis 23.12.) und den Grenzen der VM (5 GiB, 2 Kerne):
 Besucher der Seite allein und neben Programmen, die mit 64 Fragen zugleich aus 200 Adressen fragen, ohne auf `Retry-After` zu
 hören. Mittlere Antwortzeit der Seite, dahinter der Wert, unter dem 95 % liegen:
 

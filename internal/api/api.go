@@ -21,6 +21,7 @@ import (
 
 	"github.com/oepnvnet/server/internal/abfrage"
 	"github.com/oepnvnet/server/internal/api/vertrag"
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/frische"
 	"github.com/oepnvnet/server/internal/rekonstruktion"
@@ -63,6 +64,7 @@ type API struct {
 	zaehler  *zaehler
 	alle     plaetze
 	teure    plaetze
+	eigene   jeBesucher // je Besucher eine teure Frage zugleich
 	speicher *zwischenspeicher.Speicher[string, gemerkt]
 	antwort  map[string]antworter
 
@@ -161,16 +163,26 @@ func (a *API) zahle(b besucher, klasse int) error {
 }
 
 // teuer zahlt eine teure Frage und tauscht ihren Platz gegen einen teuren: Wer darauf wartet, hält leichte Fragen nicht auf.
+// Je Besucher läuft eine zugleich. Seine nächste reiht sich erst ein, wenn der Platz der vorigen ausgeruht hat; bis dahin ist
+// dran, wer sonst wartet. Wer keinen Platz bekommt, bekommt seine Marke zurück.
 func (a *API) teuer(ctx context.Context, b besucher) (frei func(), err error) {
 	if err := a.zahle(b, klasseTeuer); err != nil {
 		return nil, err
 	}
 	gibPlatzFrei(ctx)
-	frei, ok := a.teure.belege(ctx, a.e.Warten.D())
+	ende := time.Now().Add(a.e.Warten.D())
+	eigenerFrei, ok := a.eigene.belege(ctx, b, a.e.Warten.D())
 	if !ok {
+		a.zaehler.gibZurueck(b, klasseTeuer)
+		return nil, a.zuViele("besucher", 5*time.Second, "Deine vorige Auswertung läuft noch, oder ihr Platz ruht.", hilfeWarten)
+	}
+	platzFrei, ok := a.teure.belege(ctx, time.Until(ende))
+	if !ok {
+		eigenerFrei()
+		a.zaehler.gibZurueck(b, klasseTeuer)
 		return nil, a.belegt()
 	}
-	return ruhend(frei), nil
+	return ruhend(func() { platzFrei(); eigenerFrei() }), nil
 }
 
 func (a *API) belegt() error {
@@ -185,6 +197,11 @@ func (a *API) Frage(ctx context.Context, b besucher, e *vertrag.Endpunkt, q url.
 	if err := a.zahle(b, klasseAlle); err != nil {
 		return a.ausFehler(ctx, e, err)
 	}
+	return a.beantworte(ctx, b, e, q, func() { a.zaehler.gibZurueck(b, klasseAlle) })
+}
+
+// beantworte ist Frage, wenn die Marke für eine Frage schon bezahlt ist. ohnePlatz läuft, wenn alle Plätze belegt blieben.
+func (a *API) beantworte(ctx context.Context, b besucher, e *vertrag.Endpunkt, q url.Values, ohnePlatz func()) Ergebnis {
 	angaben, f := e.Lies(q)
 	if f != nil {
 		return fehlerErgebnis(f)
@@ -197,13 +214,17 @@ func (a *API) Frage(ctx context.Context, b besucher, e *vertrag.Endpunkt, q url.
 	}
 	frei, ok := a.alle.belege(ctx, a.e.Warten.D())
 	if !ok {
+		ohnePlatz()
 		return a.ausFehler(ctx, e, a.belegt())
 	}
 	platzFrei := ruhend(frei)
 	defer platzFrei()
-	wert, g, err := a.antwort[e.Name](context.WithValue(abfrage.MitKernen(ctx, a.e.Kerne), platzSchluessel{}, platzFrei), b, angaben)
+	wert, g, err := a.antwort[e.Name](context.WithValue(datenbank.MitKernen(ctx, a.e.Kerne), platzSchluessel{}, platzFrei), b, angaben)
 	if err != nil {
 		return a.ausFehler(ctx, e, err)
+	}
+	if angaben.Relativ() { // unter derselben Adresse steht nach Mitternacht ein anderer Tag
+		g.fest, g.dauer = false, min(g.dauer, bisMitternacht(a.f.Jetzt()))
 	}
 	if h, ok := wert.(interface{ Nenne(string) }); ok {
 		h.Nenne(a.kurzeNennung())
@@ -230,11 +251,17 @@ func gibPlatzFrei(ctx context.Context) {
 	}
 }
 
+func bisMitternacht(jetzt time.Time) time.Duration {
+	j, m, t := jetzt.Date()
+	return time.Date(j, m, t+1, 0, 0, 0, 0, jetzt.Location()).Sub(jetzt)
+}
+
 // Ein Platz, der eine Antwort gerechnet hat, ruht ebenso lange: Auch wenn Programme ohne Pause fragen, bleibt der Seite je
-// Platz die halbe Zeit. Kurze Antworten zählen nicht.
+// Platz die halbe Zeit. Kurze Antworten zählen nicht. Mehr als ruheHoechstens ruht er nie: Einen
+// alten Tag zu laden dauert Minuten, und so lange soll niemand auf den nächsten Platz warten.
 const (
 	ruheAb         = 20 * time.Millisecond
-	ruheHoechstens = 2 * time.Second
+	ruheHoechstens = 30 * time.Second
 )
 
 // ruhend gibt einen Platz erst frei, wenn er geruht hat. Wer gefragt hat, wartet darauf nicht.

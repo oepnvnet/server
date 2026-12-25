@@ -9,6 +9,13 @@ in Konfiguration, Datenformat oder API.
   Daten der Deutschen Bahn (IRIS) kommen ohne Lizenzangabe und sind davon ausgenommen. Jede Antwort hat dafür das Feld `nennung`.
 - `/api/v1/daten` nennt als Quelle der Aufzüge und Rolltreppen FaSta der Deutschen Bahn (CC BY 4.0) statt OpenStation.
 - API und MCP-Server sind auf oepnv.net eingeschaltet.
+- MCP-Server: Jede Nachricht zählt gegen die Grenze des Besuchers, bevor der Server sie liest. Sie darf 32 KB lang sein und muss in
+  10 Sekunden ankommen.
+- API: Die teuren Fragen eines Besuchers laufen nacheinander, damit andere drankommen. Ein Platz ruht so lange, wie er gerechnet hat,
+  höchstens 30 statt 2 Sekunden, und wer keinen bekommt, verliert dafür keine Frage. `api.kerne` ist jetzt 1 und gilt auch für die Gleise.
+- API: Fragen nach gestern gelten in Zwischenspeichern nur noch bis Mitternacht. Vorher konnte dort einen Tag lang der falsche Tag stehen.
+- `oepnv` und die Antworten des MCP-Servers geben keine Steuerzeichen aus Namen weiter, und `oepnv` folgt keiner Weiterleitung von
+  https auf http.
 
 ## 0.18.27 (25.12.2026)
 
