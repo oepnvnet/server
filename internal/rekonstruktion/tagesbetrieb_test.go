@@ -36,14 +36,15 @@ type betriebsMeldung struct {
 // betriebsQuelle hält Fahrpläne und Meldungen im Speicher und scheitert auf Wunsch. Wie ClickHouse liefert sie beim Nachladen
 // nur, was höchstens so alt ist wie das schon Geladene.
 type betriebsQuelle struct {
-	mu        sync.Mutex
-	jetzt     func() time.Time
-	plaene    map[string]*Fahrplan
-	versionen []string // die neueste zuletzt
-	meldungen []betriebsMeldung
-	stoere    func(was string, d Datum) error // was: „laden“ (am Stück oder zum ersten Mal), „nachladen“, „fahrplan“
-	haengt    func(d Datum) bool              // das Nachladen des Tages endet erst mit seinem Kontext
-	waehrend  func()                          // läuft, nachdem ein Tag am Stück gelesen ist und bevor er fertig ist
+	mu         sync.Mutex
+	jetzt      func() time.Time
+	plaene     map[string]*Fahrplan
+	versionen  []string // die neueste zuletzt
+	meldungen  []betriebsMeldung
+	stoere     func(was string, d Datum) error // was: „laden“ (am Stück oder zum ersten Mal), „nachladen“, „fahrplan“
+	haengt     func(d Datum) bool              // das Nachladen des Tages endet erst mit seinem Kontext
+	nachgeholt func()                          // läuft nach jedem Nachladen, bevor es fertig ist
+	waehrend   func()                          // läuft, nachdem ein Tag am Stück gelesen ist und bevor er fertig ist
 }
 
 func (q *betriebsQuelle) fehler(was string, d Datum) error {
@@ -105,6 +106,8 @@ func (q *betriebsQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitl
 	}
 	if was == "laden" && q.waehrend != nil {
 		q.waehrend()
+	} else if was == "nachladen" && q.nachgeholt != nil {
+		q.nachgeholt()
 	}
 	return err
 }
@@ -136,18 +139,18 @@ func (b *betriebsZiel) SchreibeFakten(ctx context.Context, z [][]any) error {
 	return b.offenerSpeicher.SchreibeFakten(ctx, z)
 }
 
+func (b *betriebsZiel) SchreibeFeste(ctx context.Context, d Datum, z [][]any) error {
+	if err := b.fehler("schreiben", d); err != nil {
+		return err
+	}
+	return b.offenerSpeicher.SchreibeFeste(ctx, d, z)
+}
+
 func (b *betriebsZiel) TauscheOffene(ctx context.Context, d Datum, v bool) error {
 	if err := b.fehler("offene", d); err != nil {
 		return err
 	}
 	return b.offenerSpeicher.TauscheOffene(ctx, d, v)
-}
-
-func (b *betriebsZiel) ErsetzeFakten(ctx context.Context, d Datum, v bool) error {
-	if err := b.fehler("offene", d); err != nil {
-		return err
-	}
-	return b.offenerSpeicher.ErsetzeFakten(ctx, d, v)
 }
 
 type betrieb struct {
@@ -187,9 +190,17 @@ func neuerBetrieb(t *testing.T, q *betriebsQuelle, d Datum, h int, ab Datum, aen
 	b.a = a
 	e := einstellungen.Vorgaben().Editor
 	e.AbTag, e.Verdichten, e.NachholenJeRunde = ab.String(), false, 3
-	b.ziel = &betriebsZiel{offenerSpeicher: &offenerSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, offen: map[Datum][][]any{}, bau: map[Datum][][]any{}}}
+	b.ziel = &betriebsZiel{offenerSpeicher: neuerOffenerSpeicher()}
 	b.fs = NeuerFaktenschreiber(a, b.ziel, e, nil, nil)
 	return b
+}
+
+// neustart ersetzt Auskunft und Faktenschreiber; Quelle, Uhr und Fakten bleiben.
+func (b *betrieb) neustart() {
+	x := neuerBetrieb(b.t, b.q, testTag, 0, testTag, nil)
+	x.a.jetzt = func() time.Time { return time.Unix(0, b.uhr.Load()) }
+	b.q.jetzt = x.a.jetzt
+	b.a, b.fs = x.a, NeuerFaktenschreiber(x.a, b.ziel, x.fs.e, nil, nil)
 }
 
 // schritt ist ein Durchlauf aller Schleifen von Lauf und des Faktenschreibers nach dem Vorrücken der Uhr um d.
@@ -227,9 +238,9 @@ func verloren(a *Auskunft, vorher map[Datum]*Zeitleiste) string {
 	return ""
 }
 
-// zeilen zählt die endgültigen und vorläufigen Zeilen eines Tages.
+// zeilen zählt die Zeilen eines Tages, die Leser sehen.
 func (b *betrieb) zeilen(d Datum) int {
-	return zeilenAm(b.ziel.faktenSpeicher, d) + len(b.ziel.offen[d])
+	return len(b.ziel.aktuell[d])
 }
 
 func (b *betrieb) lage(p *Fahrplan, d Datum, f int32) string {
@@ -319,52 +330,67 @@ func TestTagScheitertFuerSich(t *testing.T) {
 }
 
 // Was eine Minute bringt, während der Tag am Stück lädt, bleibt nach dem Tausch da (fünfte Prüfung vom 25.12.2026, Befund 56), beim
-// letzten Laden auch in den Fakten. Das gilt auch für eine Meldung, die älter ist als die jüngste schon gelesene.
+// letzten Laden auch in den Fakten. Das gilt auch für eine Meldung, die älter ist als die jüngste schon gelesene, und für eine, die
+// erst kommt, wenn auch das Nachholen schon gelesen hat (Befund 70).
 func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 	for _, letztes := range []bool{false, true} {
-		p, q := einfacheQuelle(t)
-		h, f, soll := 8, int32(0), " F1 1"
-		if letztes {
-			h, f, soll = 49, 8, " FB 2" // der Fernbus kommt um 46 Uhr an, der Tag schließt um 49 Uhr
-		}
-		b := neuerBetrieb(t, q, testTag, h-1, testTag, nil)
-		b.schritt(0)
-		q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(h, 5), uhr(h, 5), 1)}
-		q.stoere = func(was string, _ Datum) error { // Der bisherige Tag hängt etwas hinter dem, der gleich am Stück liest
-			if was == "nachladen" {
-				return errStoerung
-			}
-			return nil
-		}
-		b.vor(66 * time.Minute)
-		gelesen := false
-		q.waehrend = func() {
-			if gelesen {
-				return
-			}
-			gelesen = true
-			q.stoere = nil
-			b.vor(30 * time.Second)
-			pos := int32(1)
+		for _, spaet := range []bool{false, true} {
+			p, q := einfacheQuelle(t)
+			h, f, pos, soll := 8, int32(0), int32(1), " F1 1"
 			if letztes {
-				pos = 2
+				h, f, pos, soll = 49, 8, 2, " FB 2" // der Fernbus kommt um 46 Uhr an, der Tag schließt nach 49 Uhr
 			}
-			q.meldungen = append(q.meldungen, melde(p, testTag, f, pos, uhr(h, 6), uhr(h, 4), 9))
-			if err := b.a.ladeNach(context.Background()); err != nil {
-				t.Error(err)
+			b := neuerBetrieb(t, q, testTag, h-1, testTag, nil)
+			b.schritt(0)
+			q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(h, 5), uhr(h, 5), 1)}
+			q.stoere = func(was string, _ Datum) error { // Der bisherige Tag hängt etwas hinter dem, der gleich am Stück liest
+				if was == "nachladen" {
+					return errStoerung
+				}
+				return nil
 			}
-		}
-		if _, err := b.a.ladeFaellige(context.Background()); err != nil || !gelesen {
-			t.Fatal(err, gelesen)
-		}
-		if s := b.lage(p, testTag, f); s != "+9" || b.a.tage[testTag].Abgeschlossen() != letztes {
-			t.Fatalf("letztes Laden %v: %s nach dem Tausch, abgeschlossen %v", letztes, s, b.a.tage[testTag].Abgeschlossen())
-		}
-		if err := b.fs.Runde(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+soll]; letztes && !strings.Contains(s, " 540 ") {
-			t.Fatalf("Fakten: %q", s)
+			b.vor(66 * time.Minute)
+			kommt := func() {
+				b.vor(30 * time.Second)
+				q.meldungen = append(q.meldungen, melde(p, testTag, f, pos, uhr(h, 6), uhr(h, 4), 9))
+				if spaet {
+					q.meldungen[1].t = q.meldungen[1].um
+				}
+				if err := b.a.ladeNach(context.Background()); err != nil {
+					t.Error(err)
+				}
+			}
+			gelesen := 0
+			q.waehrend = func() {
+				if gelesen++; gelesen == 1 {
+					q.stoere = nil
+					if !spaet {
+						kommt()
+					}
+				}
+			}
+			q.nachgeholt = func() {
+				if gelesen == 1 && spaet {
+					gelesen++
+					kommt()
+				}
+			}
+			if _, err := b.a.ladeFaellige(context.Background()); err != nil || gelesen == 0 {
+				t.Fatal(err, gelesen)
+			}
+			if s := b.lage(p, testTag, f); !spaet && s != "+9" || b.a.tage[testTag].Abgeschlossen() {
+				t.Fatalf("letztes Laden %v: %s nach dem Tausch, abgeschlossen %v", letztes, s, b.a.tage[testTag].Abgeschlossen())
+			}
+			b.fs.Runde(context.Background())
+			for range 3 {
+				b.schritt(time.Minute)
+			}
+			if s := b.lage(p, testTag, f); s != "+9" || b.a.tage[testTag].Abgeschlossen() != letztes {
+				t.Fatalf("letztes Laden %v, spät %v: %s nach drei Minuten, abgeschlossen %v", letztes, spaet, s, b.a.tage[testTag].Abgeschlossen())
+			}
+			if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+soll]; letztes && !strings.Contains(s, " 540 ") {
+				t.Fatalf("spät %v, Fakten: %q", spaet, s)
+			}
 		}
 	}
 }
@@ -379,6 +405,7 @@ func TestFahrplanwechselBehaeltFakten(t *testing.T) {
 	}
 	q.plaene["neu"] = neu
 	b := neuerBetrieb(t, q, testTag, 13, testTag, nil)
+	b.schritt(0)
 	b.schritt(0)
 	if n := zeilenAm(b.ziel.faktenSpeicher, testTag); n != 15 {
 		t.Fatalf("%d endgültige Zeilen", n)
@@ -412,14 +439,141 @@ func TestFahrplanwechselBehaeltFakten(t *testing.T) {
 	b.schritt(10 * time.Minute)
 	pruefe("Ersetzen scheitert")
 	b.ziel.stoere = nil
-	for i, soll := range []string{"map[]", "map[neuF1:3 neuF2:2 neuF3:2 neuF4:2 neuF5:2 neuF6:2 neuF7:2]"} { // erst alles vorläufig, dann endgültig
+	for range 2 { // nach dem Laden erst vorläufig, nach dem nächsten Nachladen endgültig
 		b.schritt(40 * time.Minute)
-		if g, n := halteJe(b.ziel.zeilen, testTag), b.zeilen(testTag); g != soll || n != 15 {
-			t.Fatalf("Runde %d danach: endgültig %s, zusammen %d", i+1, g, n)
+		if n := b.zeilen(testTag); n != 15 {
+			t.Fatalf("Leser sehen %d Zeilen", n)
 		}
 	}
-	if s := halteJe(b.ziel.zeilen, testTag); p.Version == "neu" || strings.Contains(s, " F1") {
-		t.Fatal(s)
+	if g := halteJe(b.ziel.zeilen, testTag); g != "map[neuF1:3 neuF2:2 neuF3:2 neuF4:2 neuF5:2 neuF6:2 neuF7:2]" || p.Version == "neu" {
+		t.Fatal(g)
+	}
+}
+
+// Ein Fahrplanwechsel am offenen Tag, abgebrochen nach jeder einzelnen Änderung an den Fakten, danach ein Neustart (sechste Prüfung vom
+// 25.12.2026, Befunde 67 bis 69): mit demselben Fahrplan, mit einem dritten, dessen Fahrten anders heißen, oder mit einem dritten, der
+// den Tag nicht mehr kennt. Leser sehen immer einen vollständigen Tag, keine Zeile doppelt, und am Ende schließt er mit allen Halten.
+func TestFahrplanwechselAbbruchUeberall(t *testing.T) {
+	stellen := 0
+	for _, danach := range []string{"b", "c", "ohne"} {
+		for k := 0; ; k++ {
+			q := &betriebsQuelle{plaene: map[string]*Fahrplan{}, versionen: []string{"a"}}
+			for _, v := range []string{"a", "b", "c", "ohne"} {
+				p := betriebsPlan(t, v)
+				for i := range p.Fahrten {
+					p.Fahrten[i].ID = v + p.Fahrten[i].ID
+				}
+				q.plaene[v] = p
+			}
+			q.plaene["ohne"].Kalender[0].Von = testTag + 1
+			for _, v := range []string{"a", "b", "c"} {
+				q.plaene[v].Kalender[0].Bis = testTag // nur dieser Tag
+			}
+			q.plaene["b"].Kalender[0].Bis, q.plaene["c"].Kalender[0].Bis = testTag+9, testTag+9
+			b := neuerBetrieb(t, q, testTag, 11, testTag, nil)
+			b.fs.e.BisTag, b.fs.e.SchreibStapel = testTag.String(), 3
+			b.schritt(0)
+			b.vor(15 * time.Minute)
+			b.schritt(0)
+			if b.zeilen(testTag) != 15 || zeilenAm(b.ziel.faktenSpeicher, testTag) == 0 {
+				t.Fatalf("Ausgangslage: Leser sehen %d Zeilen", b.zeilen(testTag))
+			}
+			q.versionen = append(q.versionen, "b")
+			n, weg := 0, false
+			b.ziel.abbruch = func(string) error {
+				if n++; n > k {
+					weg = true
+					return errStoerung
+				}
+				return nil
+			}
+			for range 5 {
+				b.schritt(15 * time.Minute)
+			}
+			b.ziel.abbruch = nil
+			if !weg {
+				stellen = max(stellen, k)
+				break
+			}
+			if danach != "b" {
+				b.vor(time.Duration(testTag.Basis(b.a.zone)+int64(uhr(34, 0))-b.jetzt.Unix()) * time.Second)
+				q.versionen = append(q.versionen, danach)
+			}
+			b.neustart()
+			b.fs.e.BisTag, b.fs.e.SchreibStapel = testTag.String(), 3
+			for range 100 {
+				b.schritt(time.Hour)
+				if x := b.zeilen(testTag); x < 15 || x > 21 {
+					t.Fatalf("Abbruch bei %d, danach %s: Leser sehen %d Zeilen", k, danach, x)
+				}
+			}
+			g := halteJe(b.ziel.aktuell[testTag], testTag)
+			if b.zeilen(testTag) != 21 || g != halteJe(b.ziel.zeilen, testTag) || b.ziel.stand[testTag][1] != 1 || len(b.ziel.doppelt)+len(b.ziel.weniger) > 0 {
+				t.Fatalf("Abbruch bei %d, danach %s: Leser sehen %s, endgültig %s, Stand %v, doppelt %v, weniger %v", k, danach, g, halteJe(b.ziel.zeilen, testTag), b.ziel.stand[testTag], b.ziel.doppelt, b.ziel.weniger)
+			}
+		}
+	}
+	if stellen < 12 {
+		t.Fatalf("nur %d Stellen geprüft", stellen)
+	}
+}
+
+// Zwei, die alle Plätze der Reisen brauchen, warten nicht aufeinander, wenn die Plätze einzeln frei werden (Befund 66).
+func TestAllePlaetzeOhneVerklemmung(t *testing.T) {
+	x := rechenplaetze{tage: make(chan struct{}, 1), einzeln: make(chan struct{}, 2), ganz: make(chan struct{}, 1)}
+	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	for range 200 {
+		var reisen []func()
+		for range 2 {
+			frei, err := belege(ctx, x.einzeln)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reisen = append(reisen, frei)
+		}
+		fertig := make(chan error, 2)
+		for range 2 {
+			go func() {
+				frei, err := x.alle(ctx)
+				if err == nil {
+					frei()
+				}
+				fertig <- err
+			}()
+		}
+		for _, frei := range reisen {
+			time.Sleep(20 * time.Microsecond)
+			frei()
+		}
+		for range 2 {
+			if err := <-fertig; err != nil {
+				t.Fatal("beide warten aufeinander:", err)
+			}
+		}
+	}
+}
+
+// Bricht das Nachladen mitten im Tag ab und scheitert auch der Tausch, liest das nächste Nachladen noch einmal ab dem alten Stand
+// (Befund 71): Der Stand steigt schon mit der ersten Fahrt, die übrigen fehlten sonst bis zum nächsten Laden am Stück.
+func TestNachladenHalbAbgebrochen(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 7, testTag, nil)
+	b.schritt(0)
+	// Beim Scheitern kommt nur jede zweite Meldung an, hier die jüngere
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 1, 1, uhr(7, 4), uhr(7, 4), 9), melde(p, testTag, 0, 1, uhr(7, 5), uhr(7, 5), 3)}
+	q.stoere = func(was string, _ Datum) error { return errStoerung }
+	b.schritt(10 * time.Minute)
+	if s := b.lage(p, testTag, 0); s != "+3" {
+		t.Fatalf("F1 kam halb an: %s", s)
+	}
+	q.stoere = nil
+	b.vor(time.Minute)
+	if err := b.a.ladeNach(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s := b.lage(p, testTag, 1); s != "+9" {
+		t.Fatalf("F2 nach dem nächsten Nachladen: %s", s)
 	}
 }
 
@@ -748,7 +902,7 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 		b.schritt(schritt)
 		p := b.a.p
 		for d := testTag; d < testTag+tage; d++ {
-			if n := b.zeilen(d); n < vorher[d] && !(gestoert("schreiben", d) && gestoert("offene", d)) {
+			if n := b.zeilen(d); n < vorher[d] {
 				t.Fatalf("%s: Der %s verliert Fakten ohne Ersatz: %d, vorher %d\n%v", b.jetzt.In(p.Zone).Format("02.01. 15:04"), d, n, vorher[d], liste)
 			}
 			if gestoert("", d) {
@@ -796,11 +950,11 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 			t.Fatalf("%s: Betrieb %q, frisch %q\n%v", k, x[k], soll, liste)
 		}
 	}
-	if len(x) != len(y) || len(b.ziel.doppelt) > 0 {
-		t.Fatalf("%d Zeilen statt %d, zugleich vorläufig %v", len(x), len(y), b.ziel.doppelt)
+	if len(x) != len(y) || len(b.ziel.doppelt)+len(b.ziel.weniger) > 0 {
+		t.Fatalf("%d Zeilen statt %d, doppelt %v, weniger %v", len(x), len(y), b.ziel.doppelt, b.ziel.weniger)
 	}
 	for d := testTag; d < testTag+tage; d++ {
-		if b.ziel.stand[d][1] != 1 || len(b.ziel.offen[d]) > 0 {
+		if b.ziel.stand[d][1] != 1 || len(b.ziel.offen[d]) > 0 || b.zeilen(d) != 2*6+3*3 {
 			t.Fatalf("%s: Stand %v, %d vorläufige Zeilen", d, b.ziel.stand[d], len(b.ziel.offen[d]))
 		}
 	}

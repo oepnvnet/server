@@ -68,6 +68,9 @@ func TestOrtssucheReihenfolgeEcht(t *testing.T) {
 	if err := ch.VerdichteAnkunft(ctx, tag); err != nil { // die Suche liest ankunft_bahnhof
 		t.Fatal(err)
 	}
+	if err := ch.GleicheAktuelleAb(ctx); err != nil { // Auswertungen lesen die aktuellen Tabellen
+		t.Fatal(err)
+	}
 	e := einstellungen.Vorgaben().Editor
 	v, err := LadeVerzeichnis(e, vorgabeGattungen)
 	if err != nil {

@@ -250,6 +250,9 @@ type Zeitleiste struct {
 	// laufendes Nachladen ab.
 	abgeloest atomic.Bool
 	nachStop  atomic.Pointer[context.CancelCauseFunc]
+	// bestaetigt: Seit dem Laden am Stück lud der Tag mindestens einmal nach. Erst dann ist auch da, was kam, während er gelesen und
+	// getauscht wurde; so lange wird keine Fahrt endgültig, und der Tag schließt nicht.
+	bestaetigt atomic.Bool
 
 	mu         sync.RWMutex
 	jeFahrt    map[int32][]aenderung
@@ -539,27 +542,36 @@ func (z *Zeitleiste) Stand(quelle string) uint32 {
 	return z.stand[quelle]
 }
 
-// ladeAb liefert je Quelle die Abrufzeit, ab der das nächste Nachladen liest: den Stand, nach dem Laden am Stück den früheren des
-// Tages, den dieser ablöst (holeNach).
+// ladeAb liefert je Quelle die Abrufzeit, ab der das nächste Nachladen liest: den Stand, oder einen früheren (setzeZurueck).
 func (z *Zeitleiste) ladeAb(quelle string) uint32 {
 	z.mu.RLock()
 	defer z.mu.RUnlock()
-	if z.zurueck != nil {
-		return min(z.stand[quelle], z.zurueck[quelle])
-	}
-	return z.stand[quelle]
+	return z.abGesperrt(quelle, z.stand[quelle])
 }
 
-// staende liefert den Stand aller Quellen, auch den der Meldungen zu ganzen Fahrten.
+// abGesperrt: Aufruf mit gehaltenem z.mu.
+func (z *Zeitleiste) abGesperrt(schluessel string, stand uint32) uint32 {
+	if z.zurueck != nil {
+		return min(stand, z.zurueck[schluessel])
+	}
+	return stand
+}
+
+// staende liefert für alle Quellen, auch für die Meldungen zu ganzen Fahrten, ab wann das nächste Nachladen liest: Bis dahin fehlt
+// nichts, was sie bis zum letzten gelungenen Laden brachten.
 func (z *Zeitleiste) staende() map[string]uint32 {
 	z.mu.RLock()
 	defer z.mu.RUnlock()
 	m := maps.Clone(z.stand)
 	maps.Copy(m, z.fahrtStand) // Schlüssel „<quelle>/fahrt“
+	for k, t := range m {
+		m[k] = z.abGesperrt(k, t)
+	}
 	return m
 }
 
-// setzeZurueck lässt das nächste Nachladen bei ab beginnen, nil: wieder beim eigenen Stand.
+// setzeZurueck lässt das nächste Nachladen bei ab beginnen, nil: wieder beim eigenen Stand. Der Stand steigt schon mit der ersten
+// geladenen Fahrt; bricht das Laden danach ab, fehlen die übrigen.
 func (z *Zeitleiste) setzeZurueck(ab map[string]uint32) {
 	z.mu.Lock()
 	z.zurueck = ab

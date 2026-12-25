@@ -70,10 +70,7 @@ func (q CHQuelle) ladeFahrtStatus(ctx context.Context, p *Fahrplan, z *Zeitleist
 	}
 	schluessel := quelle + "/fahrt"
 	z.mu.Lock()
-	ab, halteAb := z.fahrtStand[schluessel], z.fahrtStand[schluessel+"/halte"]
-	if z.zurueck != nil {
-		ab, halteAb = min(ab, z.zurueck[schluessel]), min(halteAb, z.zurueck[schluessel+"/halte"])
-	}
+	ab, halteAb := z.abGesperrt(schluessel, z.fahrtStand[schluessel]), z.abGesperrt(schluessel+"/halte", z.fahrtStand[schluessel+"/halte"])
 	z.mu.Unlock()
 	rows, err := q.CH.Zeilen(ctx, abfrageFahrtStatus, `SELECT trip_id, cityHash64(trip_id), toUInt32(toUnixTimestamp(abgerufen)), fahrt_status
 		FROM echtzeit_fahrt_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? ORDER BY trip_id, abgerufen`, quelle, z.Datum.Zeit(), time.Unix(int64(ab), 0).UTC())
@@ -116,7 +113,7 @@ func (q CHQuelle) ladeFahrtStatus(ctx context.Context, p *Fahrplan, z *Zeitleist
 	if z.fahrtStand == nil {
 		z.fahrtStand = map[string]uint32{}
 	}
-	z.fahrtStand[schluessel], z.fahrtStand[schluessel+"/halte"] = hoechste, max(halteAb, halteBis)
+	z.fahrtStand[schluessel], z.fahrtStand[schluessel+"/halte"] = max(z.fahrtStand[schluessel], hoechste), max(z.fahrtStand[schluessel+"/halte"], halteBis)
 	z.mu.Unlock()
 	return nil
 }

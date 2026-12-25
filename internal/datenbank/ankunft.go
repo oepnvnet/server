@@ -40,46 +40,34 @@ func (c *ClickHouse) TeileAnkunftNachTagen(ctx context.Context, log *slog.Logger
 		}
 	}
 	log.Info("Faktentabelle ankunft umgestellt", "sekunden", int(time.Since(beginn).Seconds()))
-	return c.legeOffeneAn(ctx)
+	return c.legeAktuelleAn(ctx)
 }
 
-// LoescheAnkunftTag entfernt die Zeilen eines Tages aus ankunft und den verdichteten Tabellen (DROP PARTITION, sofort von der Platte) und
-// setzt seinen Stand in ankunft_lauf zurück, damit der Faktenschreiber den Tag neu schreibt.
+// LoescheAnkunftTag entfernt einen Tag ganz: aus ankunft, den verdichteten Tabellen und ihren aktuellen Fassungen (DROP PARTITION,
+// sofort von der Platte), und setzt seinen Stand in ankunft_lauf zurück. Der Faktenschreiber löscht so nie; er ersetzt.
 func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error {
 	if err := c.pruefeAnkunftTage(ctx); err != nil {
 		return err
 	}
 	c.bauMu.Lock()
 	defer c.bauMu.Unlock()
-	if err := c.loescheEndgueltige(ctx, tag); err != nil {
-		return err
+	for _, t := range faktenTabellen() {
+		a, err := c.aufbauVon(ctx, t)
+		if err != nil {
+			return err
+		}
+		ziele := []string{t}
+		if a.eigeneDaten {
+			ziele = append(ziele, Aktuell(t))
+		}
+		for _, x := range ziele {
+			if err := c.conn.Exec(ctx, abfrageAnkunftTagLoeschen, "ALTER TABLE "+x+" DROP PARTITION '"+tagText(tag)+"'"); err != nil {
+				return fmt.Errorf("Der %s lässt sich nicht aus %s löschen: %w", tagText(tag), x, err)
+			}
+		}
 	}
-	if err := c.leereOffene(ctx, tag); err != nil {
-		return err
-	}
+	c.vergissBasis(tag)
 	return c.SetzeAnkunftStand(ctx, tag, "", time.Unix(0, 0), false, 0)
-}
-
-// ErsetzeAnkunftTag setzt die vorbereiteten vorläufigen Zeilen (BeginneOffene, SchreibeOffene) an die Stelle aller Zeilen des Tages:
-// Erst entstehen die verdichteten daraus, dann tauschen die vorläufigen, dann gehen die endgültigen, und der Stand beginnt von
-// vorn. Scheitert es vor dem Tausch, bleibt der Tag, wie er war; scheitert es danach, zählt er doppelt, bis es noch einmal läuft.
-func (c *ClickHouse) ErsetzeAnkunftTag(ctx context.Context, tag time.Time, verdichten bool) error {
-	if err := c.pruefeAnkunftTage(ctx); err != nil {
-		return err
-	}
-	c.bauMu.Lock()
-	defer c.bauMu.Unlock()
-	bauen, tauschen, raeumen := offeneSchritte(tag, verdichten, ganzerTagScheiben)
-	if err := c.fuehreAus(ctx, tag, bauen, tauschen); err != nil {
-		return err
-	}
-	if err := c.loescheEndgueltige(ctx, tag); err != nil {
-		return err
-	}
-	if err := c.SetzeAnkunftStand(ctx, tag, "", time.Unix(0, 0), false, 0); err != nil {
-		return err
-	}
-	return c.fuehreAus(ctx, tag, raeumen)
 }
 
 func (c *ClickHouse) pruefeAnkunftTage(ctx context.Context) error {
@@ -90,22 +78,6 @@ func (c *ClickHouse) pruefeAnkunftTage(ctx context.Context) error {
 	if schluessel != "tag" {
 		return fmt.Errorf("ankunft ist noch nach %q partitioniert. Die Auskunft neu starten, sie stellt die Tabelle auf Tage um.", schluessel)
 	}
-	return nil
-}
-
-// loescheEndgueltige entfernt einen Tag aus ankunft und den verdichteten Tabellen (Aufruf mit gehaltenem c.bauMu).
-func (c *ClickHouse) loescheEndgueltige(ctx context.Context, tag time.Time) error {
-	d := tag.UTC().Format(time.DateOnly)
-	if err := c.conn.Exec(ctx, abfrageAnkunftTagLoeschen, "ALTER TABLE ankunft DROP PARTITION '"+d+"'"); err != nil {
-		return fmt.Errorf("Der %s lässt sich nicht aus ankunft löschen: %w", d, err)
-	}
-	// die verdichteten Tabellen rechnen die neu geschriebenen Zeilen Runde für Runde ein; sie beginnen leer
-	for _, v := range Verdichtungen {
-		if err := c.conn.Exec(ctx, abfrageAnkunftTagLoeschen, "ALTER TABLE "+v.Tabelle+" DROP PARTITION '"+d+"'"); err != nil {
-			return fmt.Errorf("Der %s lässt sich nicht aus %s löschen: %w", d, v.Tabelle, err)
-		}
-	}
-	c.vergissBasis(tag)
 	return nil
 }
 

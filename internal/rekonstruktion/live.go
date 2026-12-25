@@ -28,7 +28,7 @@ var (
 
 // Live misst die Größe der Tabellen und zählt die heutigen Änderungen je Echtzeitquelle.
 func (q CHQuelle) Live(ctx context.Context) ([]TabellenZahl, map[string]uint64, error) {
-	rows, err := q.CH.Zeilen(ctx, abfrageLiveTabellen, "SELECT table, sum(rows), sum(bytes_on_disk) FROM system.parts WHERE database = currentDatabase() AND active GROUP BY table ORDER BY sum(rows) DESC")
+	rows, err := q.CH.Zeilen(ctx, abfrageLiveTabellen, "SELECT table, sum(rows), sum(bytes_on_disk) FROM system.parts WHERE database = currentDatabase() AND active AND NOT endsWith(table, '_aktuell') GROUP BY table ORDER BY sum(rows) DESC")
 	if err != nil {
 		return nil, nil, fmt.Errorf("Tabellengrößen: %w", err)
 	}

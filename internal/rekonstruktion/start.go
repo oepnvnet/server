@@ -253,7 +253,7 @@ var (
 // Statistik zählt Tabellen, Tage der Faktentabelle, heutige Echtzeit je Quelle und aktive Autobahn-Ereignisse.
 func (q CHQuelle) Statistik(ctx context.Context, tage int, toleranz time.Duration, dienste []string, g gattung.Regeln) (*Startzahlen, error) {
 	z := &Startzahlen{Autobahn: map[string]uint64{}}
-	rows, err := q.CH.Zeilen(ctx, abfrageStatistikTabellen, "SELECT table, sum(rows), sum(bytes_on_disk) FROM system.parts WHERE database = currentDatabase() AND active GROUP BY table ORDER BY sum(rows) DESC")
+	rows, err := q.CH.Zeilen(ctx, abfrageStatistikTabellen, "SELECT table, sum(rows), sum(bytes_on_disk) FROM system.parts WHERE database = currentDatabase() AND active AND NOT endsWith(table, '_aktuell') GROUP BY table ORDER BY sum(rows) DESC")
 	if err != nil {
 		return nil, fmt.Errorf("Tabellengrößen: %w", err)
 	}

@@ -5,6 +5,16 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Leser sehen einen Tag der Fakten immer ganz: Jede Runde baut ihn daneben fertig und tauscht ihn in einem Schritt ein. Beim
+  Fahrplanwechsel, beim Neuschreiben und nach einem Absturz zählt keine Fahrt doppelt, und keine fehlt. `ankunft_aktuell` und
+  ihre verdichteten Tabellen sind dafür echte Tabellen; die Umstellung läuft beim Start, die Tabellen `…_offen` entfallen.
+- Ein zweiter Fahrplanwechsel lässt keinen Tag mehr vorläufig stehen, und ein abgebrochener Abschluss mischt keine Fahrpläne.
+- Was gemeldet wird, während ein Tag zum letzten Mal lädt, steht in den Fakten. Bricht das Nachladen mitten im Tag ab, liest
+  das nächste noch einmal ab derselben Stelle.
+- Zwei Fahrpläne, die zugleich laden wollen, warten nicht mehr aufeinander.
+
+## 0.18.18 (25.12.2026)
+
 - Lädt ein Tag am Stück neu, geht nichts mehr verloren, was in dieser Zeit gemeldet wird. Beim letzten Laden fehlte eine solche
   Verspätung sonst für immer in den Fakten.
 - Nach einem Fahrplanwechsel bleiben die Zahlen eines offenen Tages stehen, bis die neuen fertig sind, auch wenn die Echtzeit

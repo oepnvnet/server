@@ -1992,7 +1992,7 @@ sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer
   geltende einen offenen Tag nicht mehr, schließt ihn 72 Stunden nach seinem Beginn der Fahrplan, mit dem er begann. DELFI
   reicht 15 Tage zurück, dort kommt beides nicht vor.
 - Kommt ein neuer Fahrplan (DELFI sonntags gegen 1:20 Uhr), entstehen die noch offenen Tage davor ganz neu, Log „Neuer
-  Fahrplan: Der noch offene Tag wird ganz neu geschrieben“. Das dauert rund zehn Minuten je Tag; so lange fehlen dessen
+  Fahrplan: Der noch offene Tag wird ganz neu geschrieben“. Das dauert einige Minuten je Tag; so lange stehen die alten
   Zahlen. Bis Dezember 2026 bestand jeder Samstag aus zwei Fahrplänen, einzelne Fahrten standen doppelt (12.12.: 8, 19.12.:
   7) und andere fehlten.
 
@@ -2014,7 +2014,8 @@ sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer
   73 Tagen) und baut nur abweichende neu. Das ist auch der Umzug einer bestehenden Datenbank: Tabellen und Spalten
   bleiben gleich, eine Datenbank mit vollständig gebauten Tagen passt schon. Bricht eine Runde ab, prüft die nächste
   den Tag zuerst.
-- `fakten-neu` löscht einen Tag auch aus den verdichteten Tabellen; die folgenden Runden rechnen ihn neu ein.
+- Entsteht ein Tag ganz neu (erste Runde, neuer Fahrplan, `fakten-neu`), schreibt die Runde alle seine endgültigen Zeilen in
+  Bautabellen (`<tabelle>_fest_bau_JJJJMMTT`), verdichtet sie dort und tauscht dann die Partitionen.
 - Messung mit den 269 Runden des 15.12.2026 (16,5 Mio. Zeilen in `ankunft`, Kopie vom Live-Stand, lokales
   ClickHouse 25.8 mit 4 Kernen): Neuaufbau je Runde 3.422 s ClickHouse-Zeit, 378 Mio. geschriebene Zeilen
   (64,8 GiB), je Runde im Median 12,8 s; je Runde einrechnen 153 s, 33,9 Mio. Zeilen (6,1 GiB), Median 0,22 s, dazu
@@ -2058,22 +2059,26 @@ Verbünde nennen Halte oft ohne die Stadt; am 15.12.2026 trugen 1.135 Namen Halt
 Eine Fahrt steht erst in `ankunft`, wenn ihr Ende plus `auskunft.verspaetung_puffer` (3 h) vorbei ist. Bis dahin hält der
 Faktenschreiber sie seit Version 0.14.16 vorläufig bereit, damit „heute“ nur Minuten hinter der Tafel liegt:
 
-- `ankunft_offen`, `ankunft_linie_offen`, `ankunft_bahnhof_offen` und `ankunft_tag_offen` haben denselben Aufbau wie die
-  Tabellen ohne `_offen`. Darin stehen je offenem Tag alle Fahrten, die begonnen haben und noch nicht in `ankunft` stehen,
-  mit den Halten, deren Soll-Zeit erreicht ist. Ein verspäteter Halt zählt mit der gemeldeten Prognose.
-- Jede Runde (`editor.schreibtakt`) baut diese Zeilen neu und tauscht die Partition des Tages. Die Fahrten, die in
-  dieser Runde endgültig werden, fallen zuerst dort weg und kommen dann nach `ankunft`: keine zählt doppelt.
-- Auswertungen lesen `ankunft_aktuell`, `ankunft_linie_aktuell`, `ankunft_bahnhof_aktuell` und `ankunft_tag_aktuell`,
-  Merge-Tabellen über beide Teile ohne eigene Daten. Zug, Linie, Laufweg und die Strecken der Zahlen brauchen ganze
-  Fahrten und lesen weiter `ankunft`.
+- `ankunft_aktuell`, `ankunft_linie_aktuell`, `ankunft_bahnhof_aktuell`, `ankunft_drittel_aktuell` und `ankunft_tag_aktuell` halten
+  je Tag den ganzen Stand: die endgültigen Fahrten und vorläufig alle, die begonnen haben, mit den Halten, deren Soll-Zeit
+  erreicht ist. Ein verspäteter Halt zählt mit der gemeldeten Prognose. Auswertungen lesen diese Tabellen. Zug, Linie und
+  Laufweg brauchen ganze Fahrten und lesen `ankunft`.
+- Seit Version 0.18.18 sind das echte Tabellen; vorher waren es Sichten auf `ankunft` und `ankunft_offen`. Jede Runde
+  (`editor.schreibtakt`) baut den Tag daneben fertig (`<tabelle>_offen_bau_JJJJMMTT`: die vorläufigen Zeilen, dazu die Teile der
+  endgültigen als Verweis auf dieselben Dateien) und tauscht dann die Partition. Leser sehen den Tag von vorher oder den neuen,
+  nie einen halben und nie eine Fahrt doppelt, auch nicht nach einem Absturz.
+- Welcher Fahrplan zählt und bis wohin die endgültigen Fahrten stehen, sagt `ankunft_lauf`. Reihenfolge einer Runde: endgültige
+  Zeilen, verdichtete, Stand, Tausch für die Leser, zuletzt `abgeschlossen`. Entsteht ein Tag ganz neu, steht `bis` vor dem
+  ersten Tausch auf null: Dann sind seine endgültigen Zeilen Reste, die die nächste Runde ersetzt.
+- Die Dateien abgeschlossener Tage sind in `ankunft` und `ankunft_aktuell` dieselben und liegen nur einmal auf der Platte.
+  `system.parts` und `stand` von `neuaufbau.sh` zählen sie zweimal. Hat ClickHouse in `ankunft` Teile zusammengeführt, setzt die
+  Auskunft den Tag spätestens zehn Minuten später neu ein (Abfrage `aktuelle_abgleichen`), auch beim Start.
+- Die Umstellung läuft beim ersten Start der Auskunft, die Fakten schreibt, und kopiert nichts. Zurück geht es ohne Handgriff: Eine
+  ältere Version legt die Sichten wieder an, ihre nächste Runde füllt die vorläufigen Zeilen.
 - Nach jeder Runde verwirft die Auskunft gemerkte Antworten zu offenen Tagen.
-- Die Zahlen eines Tages werden nie weniger, ohne dass Ersatz da ist: Lassen sich die vorläufigen Zeilen nicht ersetzen, bleiben
-  die alten, und die Fahrten werden erst mit der nächsten gelungenen Runde endgültig. Scheitern die endgültigen, stehen ihre
-  Fahrten wieder vorläufig da. Nach einem Fahrplanwechsel entsteht der ganze offene Tag erst vorläufig neben dem alten und tritt
-  dann an seine Stelle; die nächste Runde macht die vergangenen Fahrten endgültig.
 - Kosten in der vollsten Stunde (Dienstag 15.12.2026, 17:30 Uhr, 3,5 Mio. vorläufige Zeilen, 44 MiB, lokales ClickHouse 25.8 mit
   4 Kernen): je Runde rund 16 s Rechenzeit in ClickHouse, höchstens 0,33 GiB je Abfrage, und rund 20 s in der Auskunft.
-- Die Tabellen entstehen beim Start von selbst; ein Neuaufbau ist nicht nötig. Prüfen: `SELECT max(soll_an) FROM
+- Prüfen: `SELECT max(soll_an) FROM
   ankunft_aktuell WHERE tag = today()`; Log „Vorläufige Fakten geschrieben“.
 
 ### Fahrten ohne Sollzeiten
@@ -2147,8 +2152,8 @@ Dimensionen der Frage; alle Dimensionen stehen dort als aufklappbare Ebenen. Des
 - Je Tag eine Partition (seit 08.10.2026; ältere Datenbanken stellt die Auskunft beim Start um,
   Log „Faktentabelle ankunft umgestellt“).
 - Neu schreiben: `docker compose exec -T auskunft /fahrtenschreiber fakten-neu -konfig /konfig/fahrtenschreiber.toml -von 2026-10-06 -bis 2026-10-07`.
-  Die Auskunft merkt die Tage vor; ihre nächste Runde löscht sie per `DROP PARTITION` (sofort von der Platte)
-  und setzt den Stand zurück, die folgenden Runden schreiben sie neu (je Runde höchstens
+  Die Auskunft merkt die Tage vor; ihre nächste Runde setzt den Stand zurück, die folgenden Runden schreiben sie neu. Bis dahin
+  bleiben die alten Zahlen stehen (je Runde höchstens
   `editor.nachholen_je_runde` nicht geladene Tage, je Auftrag höchstens `editor.neu_schreiben_max_tage` Tage).
   Zeilen bitte nie per `DELETE` entfernen: ClickHouse blendet sie nur aus und behält sie auf der Platte.
 - Zwischenspeicher der Auswertungen: Antworten zu festen Tagen hält die Auskunft `editor.zwischenspeicher_fest`
@@ -2156,7 +2161,7 @@ Dimensionen der Frage; alle Dimensionen stehen dort als aufklappbare Ebenen. Des
   `editor.zwischenspeicher_max_mb` (als JSON gemessen, im Arbeitsspeicher 0,7- bis 1,6-mal so viel). Fest ist ein
   Tag, sobald `ankunft_lauf` ihn als abgeschlossen führt oder der Faktenschreiber `editor.zwischenspeicher_nachlauf`
   über sein Ende hinaus geschrieben hat (Vorgabe 6 h; danach kommen nur vereinzelte Nachzügler, am 09.10.2026 rund
-  100 Zeilen eines Tages mit 16 Mio.). Löscht der Faktenschreiber einen Tag für `fakten-neu`, verwirft die Auskunft
+  100 Zeilen eines Tages mit 16 Mio.). Schreibt der Faktenschreiber einen Tag für `fakten-neu` neu, verwirft die Auskunft
   sofort alle festen Antworten; bis der Tag wieder fest ist, gelten neue Antworten zu ihm als offen.
 
 ### Geschwindigkeit der Abfragen (Stand 11.10.2026)

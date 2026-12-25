@@ -105,6 +105,11 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		if err := ch.TeileAnkunftNachTagen(ctx, log); err != nil {
 			return err
 		}
+		if ed.FaktenSchreiben { // nur eine Auskunft schreibt; daneben liest eine zweite weiter
+			if err := ch.RichteAktuelleEin(ctx); err != nil {
+				return err
+			}
+		}
 		leser, err := datenbank.VerbindeLeser(ctx, e.ClickHouse, ed.ClickHouseBenutzer, lesepasswort)
 		if err != nil {
 			return err

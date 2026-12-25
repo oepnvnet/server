@@ -453,7 +453,7 @@ func (d *Dienst) abErstemTag(ctx context.Context, von, bis string) (string, erro
 // Datenstand liefert den ersten Betriebstag mit Echtzeit und den letzten in der Faktentabelle.
 func (d *Dienst) Datenstand(ctx context.Context) (string, string, error) {
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageEditorDatenstand, "SELECT if(count() = 0, '', toString(min(tag))), if(count() = 0, '', toString(max(tag))) FROM"+
-		" (SELECT tag FROM ankunft_lauf WHERE zeilen > 0 UNION ALL SELECT tag FROM "+datenbank.Offen("ankunft")+" GROUP BY tag)")
+		" (SELECT tag FROM ankunft_lauf WHERE zeilen > 0 UNION ALL SELECT max(tag) FROM "+datenbank.Aktuell("ankunft")+" HAVING count() > 0)")
 	if err != nil {
 		return "", "", uebersetze(err)
 	}

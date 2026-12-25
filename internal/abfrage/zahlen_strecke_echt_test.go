@@ -66,6 +66,9 @@ func TestZahlenStreckeEcht(t *testing.T) {
 		rows.Close()
 		nachHash[h] = l
 	}
+	if err := ch.GleicheAktuelleAb(ctx); err != nil { // Auswertungen lesen die aktuellen Tabellen
+		t.Fatal(err)
+	}
 	e := einstellungen.Vorgaben().Editor
 	v, _ := LadeVerzeichnis(e, vorgabeGattungen)
 	d := NeuerDienst(v, ch, e)

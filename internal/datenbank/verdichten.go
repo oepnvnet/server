@@ -146,17 +146,12 @@ func (c *ClickHouse) verdichteTabelle(ctx context.Context, tag time.Time, v Verd
 // ausdrücklich im INSERT. Ein leeres Ergebnis leert den Tag. Je Tag eine eigene Bautabelle (<tabelle>_bau_JJJJMMTT):
 // zwei Schreiber verschiedener Tage, etwa Tests nebeneinander, kommen sich nicht in die Quere.
 func (c *ClickHouse) tauschePartition(ctx context.Context, a *Abfrage, tag time.Time, tabelle, auswahl string) error {
-	return c.tauscheIn(ctx, a, tag, tabelle, tabelle, auswahl)
-}
-
-// tauscheIn ist tauschePartition für ziel, eine Tabelle mit den Spalten von tabelle (sie selbst oder die vorläufige).
-func (c *ClickHouse) tauscheIn(ctx context.Context, a *Abfrage, tag time.Time, tabelle, ziel, auswahl string) error {
-	bau := ziel + "_bau_" + tag.Format("20060102")
+	bau := tabelle + "_bau_" + tagID(tag)
 	schritte := []string{
 		"DROP TABLE IF EXISTS " + bau + " SYNC",
-		"CREATE TABLE " + bau + " AS " + ziel,
+		"CREATE TABLE " + bau + " AS " + tabelle,
 		"INSERT INTO " + bau + " (" + strings.Join(Spalten[tabelle], ", ") + ") " + auswahl,
-		"ALTER TABLE " + ziel + " REPLACE PARTITION ID '" + tag.Format("20060102") + "' FROM " + bau,
+		setzeEin(tabelle, bau, tag),
 		"DROP TABLE " + bau + " SYNC",
 	}
 	for _, s := range schritte {

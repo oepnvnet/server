@@ -75,6 +75,9 @@ func TestErkundenEcht(t *testing.T) {
 		}
 		runde(tag, runden[1])
 	}
+	if err := ch.GleicheAktuelleAb(ctx); err != nil { // Auswertungen lesen die aktuellen Tabellen
+		t.Fatal(err)
+	}
 	e := einstellungen.Vorgaben().Editor
 	e.Mindestfahrten, e.VerlaufStundenTage, e.ListeAnzahl, e.Zwischenspeicher, e.Verdichten = 10, 1, 5, 0, false
 	v, err := LadeVerzeichnis(e, vorgabeGattungen)

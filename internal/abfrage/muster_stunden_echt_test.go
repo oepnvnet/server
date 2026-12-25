@@ -86,6 +86,9 @@ func TestMusterLetzteStundenEcht(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := ch.GleicheAktuelleAb(ctx); err != nil { // Auswertungen lesen die aktuellen Tabellen
+		t.Fatal(err)
+	}
 	d := NeuerDienst(v, ch, e)
 	d.jetzt = func() time.Time { return time.Date(2031, 3, 11, 10, 30, 0, 0, zone) }
 	ganz, fenster := Musterfrage{Von: "2031-03-11"}, Musterfrage{Stunden: 3}

@@ -61,19 +61,17 @@ func TestNachfuellenNachAeltererVersionEcht(t *testing.T) {
 		}
 		return zeilen
 	}
-	// ältere rechnet wie die Version vor ankunft_drittel: Zeilen nach ankunft und in die Tabellen, die sie kennt, danach die vorläufigen leeren
+	// ältere rechnet wie die Version vor ankunft_drittel: Zeilen nach ankunft und in die Tabellen, die sie kennt
 	aeltere := slices.DeleteFunc(slices.Clone(Verdichtungen), func(v Verdichtung) bool { return v.Tabelle == "ankunft_drittel" })
 	schreibeAlt := func(tag time.Time, zeilen [][]any) {
 		t.Helper()
 		if err := c.Schreibe(ctx, "ankunft", zeilen); err != nil {
 			t.Fatal(err)
 		}
-		exec("ALTER TABLE ankunft_offen DROP PARTITION '" + tagText(tag) + "'")
 		for _, v := range aeltere {
 			if err := c.verdichteTabelle(ctx, tag, v); err != nil {
 				t.Fatal(err)
 			}
-			exec("ALTER TABLE " + Offen(v.Tabelle) + " DROP PARTITION '" + tagText(tag) + "'")
 		}
 	}
 	tag, neu := time.Date(2031, 6, 1, 0, 0, 0, 0, time.UTC), time.Date(2031, 6, 2, 0, 0, 0, 0, time.UTC)
@@ -125,7 +123,7 @@ func TestNachfuellenNachAeltererVersionEcht(t *testing.T) {
 	teile := "SELECT table, name FROM system.parts WHERE database = currentDatabase() AND active AND table IN ('ankunft_tag', 'ankunft_linie', 'ankunft_bahnhof') ORDER BY ALL"
 	vorher := text(teile)
 	fuelle()
-	if soll := []string{"ankunft_drittel 2031-06-02", "ankunft_drittel 2031-06-01", "ankunft_drittel_offen 2031-06-01"}; !slices.Equal(schritte, soll) {
+	if soll := []string{"ankunft_drittel 2031-06-02", "ankunft_drittel 2031-06-01"}; !slices.Equal(schritte, soll) {
 		t.Errorf("nachgefüllt %v, erwartet %v", schritte, soll)
 	}
 	const werte = "sum(halte), sum(gefahren), sum(verspaetung_summe)"

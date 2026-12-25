@@ -35,8 +35,8 @@ func LeserAnweisungen(datenbank, benutzer, passwort string, maxDauer time.Durati
 		fmt.Sprintf("ALTER USER %s IDENTIFIED WITH sha256_password BY %s SETTINGS PROFILE %s", benutzer, zitiere(passwort), zitiere(profil)),
 	}
 	tabellen := slices.Clone(leserTabellen)
-	for _, t := range faktenTabellen() { // die gemeinsame Sicht liest beide Tabellen mit den Rechten des Lesers
-		tabellen = append(tabellen, Offen(t), Aktuell(t))
+	for _, t := range faktenTabellen() {
+		tabellen = append(tabellen, Aktuell(t))
 	}
 	for _, t := range tabellen {
 		a = append(a, fmt.Sprintf("GRANT SELECT ON %s.%s TO %s", datenbank, t, benutzer))

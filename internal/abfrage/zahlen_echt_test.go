@@ -75,9 +75,9 @@ func TestZahlenVerdichtetWieRohEcht(t *testing.T) {
 	}
 	var texte []string
 	for i, verdichten := range []bool{true, false, true} {
-		if i == 2 { // nach einem Versionswechsel stehen die endgültigen Drittel schon da, die vorläufigen noch nicht
-			ch.Zeilen(ctx, abfrageTestDrittel, "ALTER TABLE ankunft_drittel_offen DROP PARTITION '"+tag.Format(time.DateOnly)+"'") // liefert keine Zeilen, der Fehler EOF zählt nicht
-			if z, err := ch.AlsText(ctx, abfrageTestDrittel, "SELECT count() FROM ankunft_drittel_offen WHERE tag = '"+tag.Format(time.DateOnly)+"'"); err != nil || z[1][0] != "0" {
+		if i == 2 { // die Drittel dieses Tages fehlen noch, etwa nach einem Versionswechsel
+			ch.Zeilen(ctx, abfrageTestDrittel, "ALTER TABLE ankunft_drittel_aktuell DROP PARTITION '"+tag.Format(time.DateOnly)+"'") // liefert keine Zeilen, der Fehler EOF zählt nicht
+			if z, err := ch.AlsText(ctx, abfrageTestDrittel, "SELECT count() FROM ankunft_drittel_aktuell WHERE tag = '"+tag.Format(time.DateOnly)+"'"); err != nil || z[1][0] != "0" {
 				t.Fatal(z, err)
 			}
 		}
