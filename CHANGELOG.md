@@ -12,6 +12,8 @@ in Konfiguration, Datenformat oder API.
 - Fakten entstehen nur noch mit Orten: Fehlen die Grenzen der Gemeinden ganz, wartet die Auskunft auf sie, statt Tage mit
   „unbekannt“ abzuschließen. (`auskunft.reise_zeiten_stand` 13)
 
+## 0.18.3 (25.12.2026)
+
 ## 0.18.2 (25.12.2026)
 
 - Meldungen, die verspätet oder berichtigt in die Datenbank kommen, fehlen nicht mehr: Jeder offene Tag lädt alle halbe Stunde
