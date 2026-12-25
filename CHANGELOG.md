@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.19 (25.12.2026)
+
 - Die Seite Zusammenhänge antwortet: Dem lesenden Benutzer der Datenbank fehlte das Recht an ihrer Tabelle.
 
 ## 0.18.18 (25.12.2026)
