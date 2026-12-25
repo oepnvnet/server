@@ -37,6 +37,7 @@ type QuellenStand struct {
 	Datensaetze uint64
 	Quarantaene uint64
 	Fehler      string
+	Geprueft    time.Time // zuletzt bis ans Ende der Rohdaten gelesen, ohne Fehler
 	Rueckstand  int64     // ungelesene Bytes im laufenden Segment, -1 unbekannt; ein späterer Tag zählt als Rückstand
 	Fortschritt time.Time // zuletzt einen Stand gesichert
 }
@@ -158,6 +159,7 @@ func (v *Verarbeiter) Lauf(ctx context.Context) error {
 				continue
 			}
 			laufend[q] = true
+			v.quellenStand(q) // ab jetzt in /health, auch bevor der erste Datensatz verarbeitet ist
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -190,6 +192,14 @@ func (v *Verarbeiter) folge(ctx context.Context, q string) {
 			}
 			z.schliesse()
 			z = v.neuerZustand(q) // ungesicherte Zeilen und Erkennungsstand verwerfen, neu aufwärmen
+		} else if err == nil && ctx.Err() == nil {
+			nichts := z.leser == nil // kein Segment offen: Es gibt keines, das noch wartet
+			v.aendere(q, func(s *QuellenStand) {
+				s.Geprueft, s.Fehler = time.Now(), ""
+				if nichts {
+					s.Rueckstand = 0
+				}
+			})
 		}
 		t := time.NewTimer(v.e.Verarbeiter.Warten.D())
 		select {

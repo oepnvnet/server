@@ -1,7 +1,11 @@
 package verarbeitung
 
 import (
+	"context"
+	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -80,4 +84,58 @@ func TestHealthMeldetQuelleOhneFortschritt(t *testing.T) {
 	if len(p) != 1 || !strings.HasPrefix(p[0], "vbb_rt:") {
 		t.Fatalf("Probleme: %v", p)
 	}
+}
+
+// neuaufbau.sh tauscht nur, wenn jede Quelle mit Rohdaten nachweislich zu Ende gelesen ist: /health nennt sie von Anfang an,
+// „geprueft“ gibt es erst nach einem Durchgang ohne Fehler, und ein behobener Lesefehler gilt nicht bis zum nächsten Datensatz weiter.
+func TestHealthSagtWannZuEndeGelesen(t *testing.T) {
+	e := testEinstellungen(t)
+	e.Verarbeiter.Warten = einstellungen.Dauer(10 * time.Millisecond)
+	s := schreiberFuer(t, e, "autobahn", "keiner")
+	s.Schreibe(betrieb(time.Date(2026, 12, 18, 5, 0, 0, 0, time.UTC), "start"))
+	os.MkdirAll(filepath.Join(e.Rohspeicher.Pfad, "nina"), 0o755) // Ordner ohne Segment
+	// statt eines Segments ein Ordner: Öffnen gelingt, Lesen nicht
+	kaputt := rohspeicher.SegmentPfad(e.Rohspeicher.Pfad, "iris", time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC))
+	os.MkdirAll(kaputt, 0o755)
+
+	v := verarbeiter(t, e, datenbank.NeuerSpeicher())
+	ctx, stop := context.WithCancel(context.Background())
+	fertig := make(chan struct{})
+	go func() { v.Lauf(ctx); close(fertig) }()
+	defer func() { stop(); <-fertig }()
+	type quelle struct {
+		Rueckstand int64
+		Geprueft   time.Time
+	}
+	frage := func() (int, map[string]quelle) {
+		w := httptest.NewRecorder()
+		v.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/health", nil))
+		var a struct{ Quellen map[string]quelle }
+		if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil {
+			t.Fatal(err)
+		}
+		return w.Code, a.Quellen
+	}
+	warte := func(wo string, gut func(int, map[string]quelle) bool) {
+		t.Helper()
+		for ende := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			code, q := frage()
+			if gut(code, q) {
+				return
+			}
+			if time.Now().After(ende) {
+				t.Fatalf("%s: %d %+v", wo, code, q)
+			}
+		}
+	}
+	warte("eine Quelle ist unlesbar", func(code int, q map[string]quelle) bool {
+		return code == 503 && len(q) == 3 && q["iris"].Geprueft.IsZero() && q["iris"].Rueckstand != 0 &&
+			!q["autobahn"].Geprueft.IsZero() && q["autobahn"].Rueckstand == 0 && !q["nina"].Geprueft.IsZero() && q["nina"].Rueckstand == 0
+	})
+	if err := os.Remove(kaputt); err != nil {
+		t.Fatal(err)
+	}
+	warte("wieder lesbar, ohne neuen Datensatz", func(code int, q map[string]quelle) bool {
+		return code == 200 && !q["iris"].Geprueft.IsZero()
+	})
 }

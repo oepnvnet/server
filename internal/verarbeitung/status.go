@@ -66,7 +66,8 @@ func (v *Verarbeiter) Handler() http.Handler {
 		for _, n := range namen {
 			s := st[n]
 			quellen[n] = map[string]any{"tag": s.Tag, "datensatz": s.Datensatz, "letzte_zeit": s.LetzteZeit.Format(time.RFC3339), "datensaetze": s.Datensaetze,
-				"quarantaene": s.Quarantaene, "rueckstand": s.Rueckstand, "fortschritt": s.Fortschritt.Format(time.RFC3339)}
+				"quarantaene": s.Quarantaene, "rueckstand": s.Rueckstand, "fortschritt": s.Fortschritt.Format(time.RFC3339),
+				"geprueft": s.Geprueft.UTC().Format(time.RFC3339)}
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if !gesund {
