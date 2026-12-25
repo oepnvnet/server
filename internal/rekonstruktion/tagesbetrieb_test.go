@@ -451,21 +451,31 @@ func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
 			}
 			q.meldungen = []betriebsMeldung{melde(p, testTag, f, pos, uhr(h+1, 5), uhr(h+1, 4), 9), melde(p, testTag, 7, 2, uhr(h+1, 5), uhr(h+1, 5), 1)}
 			gestoert := func() {
-				q.stoere = func(string, Datum) error { return errStoerung } // die jüngere Meldung kommt noch an
+				setze := func(f func(string, Datum) error) {
+					q.mu.Lock()
+					q.stoere = f
+					q.mu.Unlock()
+				}
+				setze(func(string, Datum) error { return errStoerung }) // die jüngere Meldung kommt noch an
 				if err := b.a.ladeNach(ctx); err == nil {
 					t.Error("Fehler erwartet")
 				}
-				q.stoere = nil
+				setze(nil)
 			}
 			switch wann {
 			case "Nachladen läuft":
+				geschrieben := make(chan struct{})
 				q.nachgeholt = func(d Datum) {
 					if d == testTag {
 						b.fs.Runde(ctx)
+						close(geschrieben)
 					}
 				}
 				gestoert()
+				<-geschrieben // ladeNach wartet nur auskunft.nachladen lang
+				b.a.tage[testTag].laden.Lock()
 				q.nachgeholt = nil
+				b.a.tage[testTag].laden.Unlock()
 			case "beim Schreiben":
 				b.ziel.stoere = func(was string, _ Datum) error {
 					if was == "schreiben" {
