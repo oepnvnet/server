@@ -2504,13 +2504,16 @@ Kennungen (am 09.11. und 16.11.2026 für rund 90 % der Fahrten); dort hilft die 
 älterer Tage“).
 
 **Prüfung.** Ein Tag gilt nur, wenn er abgeschlossen ist, mit seinem Fahrplan gerechnet wurde, Zeilen hat (mindestens ein
-Viertel des mittleren Tages, `NEU_MINDESTENS_PROZENT`), keine doppelten (`ankunft FINAL`), wenn die drei verdichteten
-Tabellen dieselbe Zahl Halte nennen und die Gemeinden geladen waren. `fakten` löscht andere Tage und schreibt sie neu,
+Viertel des mittleren Tages, `NEU_MINDESTENS_PROZENT`), keine doppelten (`ankunft FINAL`), wenn jede verdichtete
+Tabelle dieselbe Zahl Halte nennt, die Gemeinden geladen waren und `gleis_tag` dieselben Gleiswechsel zählt wie die Zeilen von IRIS (nachgerechnet, rund zwei Sekunden je Tag). Welche Tabellen es
+gibt, hält `TestNeuaufbauPrueftJedeTabelle` vollständig: Eine neue Tabelle mit Zeilen je Tag muss geprüft oder dort begründet ausgenommen sein. `fakten` löscht andere Tage und schreibt sie neu,
 `tauschen` verweigert den Tausch.
 
-**Aufgeholt** heißt: In `verarbeitung_stand` steht für jede Quelle aus `NEU_FRISCH` eine Zeit nach dem Ziel, für die übrigen auch
-dann, wenn nichts mehr auf sie wartet. Ziel ist bei `fakten` der Mittag nach dem letzten Tag, bei `tauschen` der Augenblick des
-Aufrufs. Antwortet der Verarbeiter nicht oder unverständlich, gilt nichts als aufgeholt.
+**Aufgeholt** heißt: Der Verarbeiter antwortet unter `/health` mit 200, für jede Quelle aus `NEU_FRISCH` steht in
+`verarbeitung_stand` eine Zeit nach dem Ziel, und jede andere Quelle mit Rohdaten hat er nach dem Ziel ohne Fehler bis ans Ende
+gelesen (`geprueft` in `/health`). Ziel ist bei `tauschen` der Augenblick des Aufrufs, bei `fakten` das Ende der längsten Fahrt, die
+irgendein Fahrplan am letzten Tag kennt (Fernbusse von DELFI: 68:55 Stunden), und sechs Stunden (`NEU_PUFFER`). Antwortet der
+Verarbeiter nicht, mit 503 oder unverständlich, gilt nichts als aufgeholt.
 
 **Letzte Tage.** `tauschen` wartet, bis der Verarbeiter jede Quelle bis dahin gelesen hat, verwirft dann,
 was ein früherer Versuch für die letzten vier Tage schrieb (samt Tagesdateien), und schreibt sie erst danach. Eine Fahrt wird
@@ -2521,7 +2524,9 @@ das Skript den Faktenschreiber zwischen zwei Runden an und prüft auch diese Tag
 bereit ist, stellt das Skript Datenbanken und Ordner zurück und startet die Dienste wieder. Bricht es hart ab, bleibt die
 Datei liegen; `reparieren` macht von jedem Zwischenstand aus dasselbe. Die Datei nennt UUID der Datenbanken und Inode der
 Ordner von vorher. Erst wenn beide wieder an ihrem Platz sind und die Dienste damit laufen, meldet das Skript Erfolg und löscht
-sie. Gelingt das nicht, startet es keinen Dienst mit der falschen Datenbank und nennt die nächsten Schritte; `reparieren` darf
+sie. Nach dem Tausch muss auch der
+Verarbeiter gesund sein und jede Quelle einmal zu Ende gelesen haben (`NEU_WARTEN_QUELLEN`, die Seite läuft da schon wieder), sonst
+geht es zurück. Gelingt der Rückweg nicht, startet es keinen Dienst mit der falschen Datenbank und nennt die nächsten Schritte; `reparieren` darf
 beliebig oft laufen.
 
 Verarbeiter und Auskunft des Neuaufbaus haben `cpu_shares` 64 und `oom_score_adj` 800: Fehlt Speicher, trifft es sie

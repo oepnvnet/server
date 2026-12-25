@@ -5,6 +5,12 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Neuaufbau: Ein Tag wird erst geschrieben, wenn auch die längste Fahrt des Fahrplans vorbei ist (bis 68:55 Stunden). Aufgeholt ist
+  der Verarbeiter nur, wenn er gesund ist und jede Quelle zu Ende gelesen hat; dasselbe gilt nach dem Tausch. Geprüft werden alle
+  verdichteten Tabellen, auch `ankunft_drittel` und `gleis_tag`.
+- `/health` des Verarbeiters nennt jede Quelle mit Rohdaten von Anfang an und in `geprueft`, wann sie zuletzt ohne Fehler zu Ende
+  gelesen war. Ein behobener Lesefehler steht dort nicht mehr bis zum nächsten Datensatz.
+
 ## 0.18.12 (25.12.2026)
 
 - Ein Tag, der sich nicht laden oder schreiben lässt, hält keinen anderen mehr auf: Er behält seinen Stand, lädt weiter jede
