@@ -471,13 +471,37 @@ func (a *API) loeseLinie(name string, eingegrenzt bool) ([]string, error) {
 
 // ---- Reise ----
 
+// reisePauseMindestens: So lange wartet ein Besucher nach einer Reise mindestens auf die nächste, sonst so lange, wie sie rechnete.
+// Alle anderen fragen nach 15 Sekunden wieder und kommen so dazwischen dran.
+const reisePauseMindestens = 20 * time.Second
+
 func (a *API) reise(ctx context.Context, b besucher, g vertrag.Angaben) (any, gilt, error) {
 	ab, bis := g.Zahl("ab_stunde"), g.Zahl("bis_stunde")
 	if ab >= bis {
 		return nil, gilt{}, &vertrag.Fehler{Fehler: fmt.Sprintf("ab_stunde (%d) muss vor bis_stunde (%d) liegen.", ab, bis), Hilfe: "Für Abfahrten zwischen 7 und 9 Uhr: ab_stunde=7&bis_stunde=9.", Art: "eingabe", Parameter: "ab_stunde"}
 	}
 	r, err := a.f.APIReise(ctx, g.Text("von"), g.Text("nach"), ab, bis, g.Text("tage"), rekonstruktion.APIReisegrenzen{
-		Hoechstens: a.e.ReisenGleichzeitig, Warten: a.e.ReiseWarten.D(), Darf: func() error { return a.zahle(b, klasseReise) }, Wartet: func() { gibPlatzFrei(ctx) }})
+		Hoechstens: a.e.ReisenGleichzeitig, Warten: a.e.ReiseWarten.D(), Frist: a.e.ReiseFrist.D(), Wartet: func() { gibPlatzFrei(ctx) },
+		Darf: func() error {
+			jetzt := time.Now()
+			if pause := a.zaehler.reisePause(b, jetzt); pause > 0 {
+				return a.zuViele("besucher", pause, "Nach einer Reise macht die API eine Pause, so lange wie die Rechnung, damit auch andere drankommen. Fertige Tage bleiben gespeichert.", hilfeWarten)
+			}
+			if err := a.zahle(b, klasseReise); err != nil {
+				return err
+			}
+			a.zaehler.setzeReiseAb(b, jetzt, jetzt.Add(a.e.ReiseFrist.D()+reisePauseMindestens)) // bis Fertig
+			return nil
+		},
+		Fertig: func(dauer time.Duration) {
+			jetzt := time.Now()
+			a.zaehler.setzeReiseAb(b, jetzt, jetzt.Add(max(min(dauer, a.e.ReiseFrist.D()), reisePauseMindestens)))
+		}})
+	if errors.Is(err, rekonstruktion.ErrReiseFrist) {
+		s := max(1, int(math.Ceil(a.zaehler.reisePause(b, time.Now()).Seconds())))
+		return nil, gilt{}, &vertrag.Fehler{Fehler: fmt.Sprintf("Diese Reise zu rechnen dauert länger als %.0f Minuten.", a.e.ReiseFrist.D().Minutes()),
+			Hilfe: fmt.Sprintf("Die fertigen Tage bleiben gespeichert. Frag in %d Sekunden noch einmal, dann geht es dort weiter.", s), Art: "nicht_bereit", Warten: s}
+	}
 	if err != nil {
 		return nil, gilt{}, err
 	}

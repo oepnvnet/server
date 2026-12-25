@@ -15,12 +15,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oepnvnet/server/internal/api/vertrag"
 )
 
 // Längere Nachrichten schickt kein Programm, das nur Werkzeuge ruft. Über stdio startet der Mensch das Programm selbst, da
 // darf es mehr sein, denn eine zu lange Zeile beendet den Server.
 const (
 	maxNachricht = 32 << 10
+	maxOhneMarke = 4 << 10 // so lang darf sie sein, wenn der Besucher keine Frage mehr frei hat
 	maxZeile     = 256 << 10
 )
 
@@ -65,19 +68,33 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		schreibe(http.StatusMethodNotAllowed, antwort(nil, nil, &fehler{nummer: keineAnfrage, text: "Dies ist der MCP-Server von oepnv.net. Er nimmt Nachrichten nur mit POST an. So bindest du ihn ein: https://oepnv.net/api"}))
 		return
 	}
+	// Ohne freie Frage liest der Server nur noch kurze Nachrichten und antwortet mit Status 200 (ohneMarke): Ein 429 beendet in
+	// verbreiteten Programmen die Sitzung, und niemand liest, woran es liegt.
+	var voll *vertrag.Fehler
+	hoechstens := int64(maxNachricht)
 	if s.Einlass != nil {
-		if f := s.Einlass(); f != nil {
-			k.Set("Access-Control-Expose-Headers", "Retry-After")
-			k.Set("Retry-After", strconv.Itoa(f.Warten))
-			ablehnen(f.Status(), &fehler{nummer: abgewiesen, text: f.Error()})
-			return
+		if voll = s.Einlass(); voll != nil {
+			hoechstens = maxOhneMarke
 		}
 	}
-	roh, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxNachricht))
+	zuViele := func() {
+		k.Set("Access-Control-Expose-Headers", "Retry-After")
+		k.Set("Retry-After", strconv.Itoa(voll.Warten))
+		ablehnen(voll.Status(), &fehler{nummer: abgewiesen, text: voll.Error()})
+	}
+	if voll != nil && r.ContentLength > hoechstens {
+		zuViele()
+		return
+	}
+	roh, err := io.ReadAll(http.MaxBytesReader(w, r.Body, hoechstens))
 	if err != nil {
 		var zuGross *http.MaxBytesError
 		status := http.StatusBadRequest
 		if errors.As(err, &zuGross) {
+			if voll != nil {
+				zuViele()
+				return
+			}
 			status = http.StatusRequestEntityTooLarge
 		} else if errors.Is(err, os.ErrDeadlineExceeded) {
 			status = http.StatusRequestTimeout
@@ -100,12 +117,32 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	if voll != nil {
+		if s, f = s.ohneMarke(n, voll); f != nil {
+			schreibe(f.status, antwort(n.ID, nil, f))
+			return
+		}
+	}
 	wert, f := s.bearbeite(r.Context(), n, a)
 	status := http.StatusOK
 	if f != nil {
 		status = f.status
 	}
 	schreibe(status, antwort(n.ID, wert, f))
+}
+
+// ohneMarke ist der Server für einen Besucher, der keine Frage mehr frei hat. Ein Werkzeug antwortet mit dem Fehler als Ergebnis,
+// die Liste der Werkzeuge mit einem Fehler von JSON-RPC. Der Anfang einer Sitzung geht weiter, denn er kostet nichts: Sonst käme
+// das Programm nicht so weit, den Grund zu zeigen.
+func (s *Server) ohneMarke(n nachricht, voll *vertrag.Fehler) (*Server, *fehler) {
+	if n.Methode == "tools/list" {
+		return s, &fehler{abgewiesen, voll.Error(), nil, http.StatusOK}
+	}
+	x := *s
+	x.Frage = func(context.Context, *vertrag.Endpunkt, url.Values) Ergebnis {
+		return Ergebnis{Status: voll.Status(), Roh: kodiere(voll), Warten: voll.Warten}
+	}
+	return &x, nil
 }
 
 // pruefeKoepfe vergleicht die Kopfzeilen mit der Nachricht, wie es die Spezifikation ab 2026-07-28 verlangt. Ältere Programme

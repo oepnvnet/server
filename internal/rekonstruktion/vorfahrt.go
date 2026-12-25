@@ -24,7 +24,8 @@ type apiTag struct {
 	stopp func()
 }
 
-// nachrang kennzeichnet eine Rechnung der API. gehoben: Ein Besucher der Seite wartet inzwischen auf dieselbe Rechnung.
+// nachrang kennzeichnet eine Rechnung der API. gehoben: Ein Besucher der Seite wartet auf dieselbe Rechnung
+// (reiseAuftrag.hoere); geht er, gilt wieder der Rang der API.
 type nachrang struct {
 	gehoben atomic.Bool
 	pause   atomic.Int64 // Rechenzeit des vorigen Tags in Nanosekunden, so lange ruht sie vor dem nächsten

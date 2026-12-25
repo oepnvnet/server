@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,6 +32,8 @@ type testFahrplan struct {
 	imSpeicher bool
 	laeuft     bool          // die Reise rechnet noch
 	wartet     chan struct{} // hält eine Reise an, die auf ihre Rechnung wartet
+	begonnen   sync.Map      // Reisen, für die schon eine Rechnung lief
+	dauer      time.Duration // so lange rechnet sie
 	fehler     error
 }
 
@@ -85,8 +88,12 @@ func (f *testFahrplan) APIReise(ctx context.Context, von, nach string, _, _ int,
 	if nach == "Nirgendwo" {
 		return nil, rekonstruktion.UnbekannterHalt{Rolle: "Ziel", Name: nach}
 	}
-	if err := g.Darf(); err != nil {
-		return nil, err
+	if _, da := f.begonnen.Load(von + nach); !da {
+		if err := g.Darf(); err != nil {
+			return nil, err
+		}
+		f.begonnen.Store(von+nach, true)
+		defer g.Fertig(f.dauer)
 	}
 	g.Wartet()
 	if f.wartet != nil {
@@ -244,9 +251,13 @@ func TestAntwortenPassenZurBeschreibung(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil {
 		t.Fatal(err)
 	}
+	n := 0
 	pruefe := func(pfad string, status int) {
 		t.Helper()
-		w := frage(h, pfad)
+		r, w := httptest.NewRequest("GET", pfad, nil), httptest.NewRecorder()
+		n++
+		r.Header.Set("X-Forwarded-For", fmt.Sprint("203.0.113.", n)) // nach einer Reise hätte derselbe Besucher Pause
+		h.ServeHTTP(w, r)
 		if w.Code != status || w.Header().Get("Access-Control-Allow-Origin") != "*" {
 			t.Errorf("%s: Status %d statt %d, CORS %q: %s", pfad, w.Code, status, w.Header().Get("Access-Control-Allow-Origin"), w.Body)
 			return
@@ -441,10 +452,12 @@ func TestMCPTeiltDieGrenzen(t *testing.T) {
 	if a := ruf(); !strings.Contains(a, "mehr als 6 Fragen") {
 		t.Errorf("siebte Frage: %s", a)
 	}
-	// auch was kein Werkzeug ruft, kostet den Server Arbeit und zählt; abgewiesen wird, bevor er die Nachricht liest
+	// auch was kein Werkzeug ruft, kostet den Server Arbeit und zählt; eine lange Nachricht liest er dann nicht mehr
 	gelesen := false
+	r := httptest.NewRequest("POST", "/mcp", leser(func(b []byte) (int, error) { gelesen = true; return 0, io.EOF }))
+	r.ContentLength = 5000
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("POST", "/mcp", leser(func(b []byte) (int, error) { gelesen = true; return 0, io.EOF })))
+	h.ServeHTTP(w, r)
 	if w.Code != 429 || w.Header().Get("Retry-After") != "10" || gelesen {
 		t.Errorf("ohne freie Frage: %d %v, gelesen %v", w.Code, w.Header(), gelesen)
 	}
@@ -546,7 +559,7 @@ func TestMCPLesefrist(t *testing.T) {
 		t.Errorf("Antwort nach der Frist: %s", a)
 	}
 
-	for i, status := range []string{"408", "408", "408", "408", "408", "429"} { // eine von sechs Fragen ist verbraucht
+	for i, status := range []string{"408", "408", "408", "408", "408", "408"} { // eine von sechs Fragen ist verbraucht, die letzte hat keine frei
 		c, err := net.Dial("tcp", srv.Listener.Addr().String())
 		if err != nil {
 			t.Fatal(err)
@@ -558,5 +571,30 @@ func TestMCPLesefrist(t *testing.T) {
 			t.Errorf("angefangene Nachricht %d: %v %.60s, erwartet %s", i+1, err, b, status)
 		}
 		c.Close()
+	}
+}
+
+// Nach einer Reise wartet derselbe Besucher so lange, wie sie rechnete, mindestens 20 Sekunden. Ein anderer ist gleich dran.
+func TestPauseNachReise(t *testing.T) {
+	for dauer, soll := range map[time.Duration]string{time.Second: "20", 90 * time.Second: "90", time.Hour: "300"} {
+		e := testGrenzen()
+		e.ReisenJeStunde = 10
+		f, _, h := testAPI(e)
+		f.dauer = dauer
+		reise := func(ziel, von string) *httptest.ResponseRecorder {
+			r, w := httptest.NewRequest("GET", "/api/v1/reise?von=A&nach="+ziel, nil), httptest.NewRecorder()
+			r.Header.Set("X-Forwarded-For", von)
+			h.ServeHTTP(w, r)
+			return w
+		}
+		if w := reise("B", "203.0.113.1"); w.Code != 200 {
+			t.Fatalf("erste Reise: %d %s", w.Code, w.Body)
+		}
+		if w := reise("C", "203.0.113.1"); w.Code != 429 || w.Header().Get("Retry-After") != soll {
+			t.Errorf("nach %v: %d, Retry-After %q statt %q", dauer, w.Code, w.Header().Get("Retry-After"), soll)
+		}
+		if w := reise("C", "203.0.113.2"); w.Code != 200 {
+			t.Errorf("anderer Besucher: %d %s", w.Code, w.Body)
+		}
 	}
 }

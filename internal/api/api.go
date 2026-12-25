@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -62,8 +63,8 @@ type API struct {
 	z        Zahlen
 	log      *slog.Logger
 	zaehler  *zaehler
-	alle     plaetze
-	teure    plaetze
+	alle     *plaetze
+	teure    *plaetze
 	eigene   jeBesucher // je Besucher eine teure Frage zugleich
 	speicher *zwischenspeicher.Speicher[string, gemerkt]
 	antwort  map[string]antworter
@@ -95,7 +96,7 @@ var speicherAPI = zwischenspeicher.Neu("api")
 
 // Neu legt die API an. adresse ist die öffentliche Adresse der Instanz.
 func Neu(e einstellungen.API, adresse string, f Fahrplan, z Zahlen, log *slog.Logger) *API {
-	a := &API{e: e, adresse: adresse, f: f, z: z, log: log, zaehler: neuerZaehler(e), alle: make(plaetze, e.Gleichzeitig), teure: make(plaetze, e.TeuerGleichzeitig),
+	a := &API{e: e, adresse: adresse, f: f, z: z, log: log, zaehler: neuerZaehler(e), alle: neuePlaetze(e.Gleichzeitig), teure: neuePlaetze(e.TeuerGleichzeitig),
 		speicher: zwischenspeicher.NeuerSpeicher[string, gemerkt](speicherAPI, int64(e.SpeicherMB)<<20),
 		abgewiesen: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "fahrtenschreiber_api_abgewiesen_gesamt",
 			Help: "Fragen an die API, mit 429 abgewiesen: besucher (seine Grenze), platz (zu viele zugleich) oder reise (schon api.reisen_gleichzeitig Rechnungen)"}, []string{"grund"})}
@@ -113,8 +114,9 @@ func (a *API) Metriken() prometheus.Collector { return a.abgewiesen }
 
 // GrenzenText nennt die Grenzen je Besucher in einem Satz.
 func (a *API) GrenzenText() string {
-	return fmt.Sprintf("Erlaubt sind %d Fragen je Minute, davon %d an die Pünktlichkeit und an ältere Tage, und %d neue Reisen je Stunde; danach kommt Status 429 mit Retry-After.",
-		a.e.JeMinute, a.e.TeuerJeMinute, a.e.ReisenJeStunde)
+	return fmt.Sprintf("Erlaubt sind %d Fragen je Minute, davon %d an die Pünktlichkeit und an ältere Tage, und %d neue Reisen je Stunde; danach kommt Status 429 mit Retry-After. "+
+		"Mehrere Auswertungen laufen nacheinander, zwischen zwei Reisen liegen mindestens %d Sekunden.",
+		a.e.JeMinute, a.e.TeuerJeMinute, a.e.ReisenJeStunde, int(reisePauseMindestens.Seconds()))
 }
 
 // Ergebnis ist eine Antwort, bevor sie über HTTP oder MCP geht.
@@ -142,7 +144,7 @@ func fehlerErgebnis(f *vertrag.Fehler) Ergebnis {
 // zuViele ist der Fehler 429; grund zählt in der Metrik.
 func (a *API) zuViele(grund string, warten time.Duration, text, hilfe string) *vertrag.Fehler {
 	a.abgewiesen.WithLabelValues(grund).Inc()
-	s := max(1, int(warten.Round(time.Second).Seconds()))
+	s := max(1, int(math.Ceil(warten.Seconds())))
 	return &vertrag.Fehler{Fehler: text, Hilfe: fmt.Sprintf(hilfe, s), Art: "zu_viele", Warten: s}
 }
 
@@ -174,19 +176,23 @@ func (a *API) teuer(ctx context.Context, b besucher) (frei func(), err error) {
 	eigenerFrei, ok := a.eigene.belege(ctx, b, a.e.Warten.D())
 	if !ok {
 		a.zaehler.gibZurueck(b, klasseTeuer)
-		return nil, a.zuViele("besucher", 5*time.Second, "Deine vorige Auswertung läuft noch, oder ihr Platz ruht.", hilfeWarten)
+		return nil, a.zuViele("besucher", a.wieder(a.teure), "Deine vorigen Auswertungen laufen noch, sie kommen nacheinander dran.", hilfeWarten)
 	}
-	platzFrei, ok := a.teure.belege(ctx, time.Until(ende))
+	p, ok := a.teure.belege(ctx, time.Until(ende))
 	if !ok {
 		eigenerFrei()
 		a.zaehler.gibZurueck(b, klasseTeuer)
-		return nil, a.belegt()
+		return nil, a.belegt(a.teure)
 	}
-	return ruhend(func() { platzFrei(); eigenerFrei() }), nil
+	return func() { p.gibFrei(eigenerFrei) }, nil
 }
 
-func (a *API) belegt() error {
-	return a.zuViele("platz", 5*time.Second, "Gerade fragen viele Programme zugleich.", hilfeWarten)
+// wieder sagt einem Besucher ohne Platz, wann er wiederkommen soll: kurz bevor einer frei wird. Dann steht er schon in der
+// Schlange. Käme er genau dann, wäre jedes Mal schon dran, wer ohne Pause fragt.
+func (a *API) wieder(p *plaetze) time.Duration { return p.rest() - min(2*time.Second, a.e.Warten.D()) }
+
+func (a *API) belegt(p *plaetze) error {
+	return a.zuViele("platz", a.wieder(p), "Gerade fragen viele Programme zugleich.", hilfeWarten)
 }
 
 // Besucher bestimmt, wessen Grenzen für die Anfrage gelten.
@@ -212,12 +218,12 @@ func (a *API) beantworte(ctx context.Context, b besucher, e *vertrag.Endpunkt, q
 			return Ergebnis{Status: http.StatusOK, Roh: m.roh, gilt: gilt{rest, m.g.fest}}
 		}
 	}
-	frei, ok := a.alle.belege(ctx, a.e.Warten.D())
+	p, ok := a.alle.belege(ctx, a.e.Warten.D())
 	if !ok {
 		ohnePlatz()
-		return a.ausFehler(ctx, e, a.belegt())
+		return a.ausFehler(ctx, e, a.belegt(a.alle))
 	}
-	platzFrei := ruhend(frei)
+	platzFrei := func() { p.gibFrei(func() {}) }
 	defer platzFrei()
 	wert, g, err := a.antwort[e.Name](context.WithValue(datenbank.MitKernen(ctx, a.e.Kerne), platzSchluessel{}, platzFrei), b, angaben)
 	if err != nil {
@@ -256,26 +262,6 @@ func bisMitternacht(jetzt time.Time) time.Duration {
 	return time.Date(j, m, t+1, 0, 0, 0, 0, jetzt.Location()).Sub(jetzt)
 }
 
-// Ein Platz, der eine Antwort gerechnet hat, ruht ebenso lange: Auch wenn Programme ohne Pause fragen, bleibt der Seite je
-// Platz die halbe Zeit. Kurze Antworten zählen nicht. Mehr als ruheHoechstens ruht er nie: Einen
-// alten Tag zu laden dauert Minuten, und so lange soll niemand auf den nächsten Platz warten.
-const (
-	ruheAb         = 20 * time.Millisecond
-	ruheHoechstens = 30 * time.Second
-)
-
-// ruhend gibt einen Platz erst frei, wenn er geruht hat. Wer gefragt hat, wartet darauf nicht.
-func ruhend(frei func()) func() {
-	beginn := time.Now()
-	return sync.OnceFunc(func() {
-		if d := time.Since(beginn); d > ruheAb {
-			time.AfterFunc(min(d, ruheHoechstens), frei)
-			return
-		}
-		frei()
-	})
-}
-
 // ausFehler macht aus jedem Fehler eine Antwort, die sagt, was nicht stimmt und was hilft.
 func (a *API) ausFehler(ctx context.Context, e *vertrag.Endpunkt, err error) Ergebnis {
 	var fertig *vertrag.Fehler
@@ -298,7 +284,7 @@ func (a *API) ausFehler(ctx context.Context, e *vertrag.Endpunkt, err error) Erg
 	case errors.As(err, &eingabe):
 		return fehlerErgebnis(&vertrag.Fehler{Fehler: err.Error(), Hilfe: beispiel, Art: "eingabe"})
 	case errors.As(err, &zahlen) && zahlen.Art == "belegt":
-		return a.ausFehler(ctx, e, a.belegt())
+		return a.ausFehler(ctx, e, a.belegt(a.teure))
 	case errors.As(err, &zahlen) && zahlen.Art == "grenze":
 		return fehlerErgebnis(&vertrag.Fehler{Fehler: "Das sind zu viele Daten auf einmal.", Hilfe: "Nimm einen kürzeren Zeitraum oder grenze die Frage ein, etwa mit linie oder halt.", Art: "eingabe"})
 	case errors.As(err, &zahlen) && zahlen.Art == "eingabe":
