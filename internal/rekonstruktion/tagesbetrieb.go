@@ -151,6 +151,7 @@ func (a *Auskunft) ladeNach(ctx context.Context) error {
 			err := a.ladeEchtzeit(lauf, p, z)
 			if err != nil { // ein Teil kam vielleicht an: Das nächste Mal liest noch einmal ab demselben Stand
 				z.setzeZurueck(ab)
+				z.gescheitert.Add(1)
 				z.bestaetigt.Store(false) // Fehlt etwas, wird nichts endgültig, und der Tag schließt nicht
 			} else {
 				z.setzeZurueck(nil)
@@ -227,12 +228,10 @@ func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) 
 		v := a.stand(z.Datum, tagAmStueck)
 		switch {
 		case zu && !z.geladen.Before(ab):
-			if gut := z.bestaetigt.Load(); gut || !jetzt.Before(ab.Add(a.e.EchtzeitAbschlussFrist.D())) {
-				a.schliesse(p, z, gut)
-			}
+			a.schliesse(p, z, true, !jetzt.Before(ab.Add(a.e.EchtzeitAbschlussFrist.D())))
 		case zu && v.fehler > 0 && !jetzt.Before(ab.Add(a.e.EchtzeitAbschlussFrist.D())):
 			a.log.Warn("Tag schließt mit dem, was er hat: Er ließ sich bis auskunft.echtzeit_abschluss_frist nicht am Stück laden", "tag", z.Datum.String(), "fehler", v.text)
-			a.schliesse(p, z, false)
+			a.schliesse(p, z, false, true)
 		case (zu || jetzt.Sub(z.geladen) >= a.e.EchtzeitGanzTakt.D()) && !jetzt.Before(v.naechster):
 			dran = append(dran, kandidat{z, v.fehler})
 		}
@@ -260,15 +259,49 @@ func (a *Auskunft) setzeGanzStop(stop context.CancelCauseFunc) {
 	a.mu.Unlock()
 }
 
-// schliesse schließt einen Tag, der gerade nicht nachlädt; sonst ist er beim nächsten Mal dran.
-func (a *Auskunft) schliesse(p *Fahrplan, z *Zeitleiste, vollstaendig bool) {
+// schliesse schließt einen Tag, wenn er gerade nicht nachlädt und sein letztes Nachladen gelang; sonst ist er beim nächsten Mal dran.
+// Nach Ablauf der Frist (frist) schließt er in jedem Fall: Ein Nachladen, das noch läuft oder hängt, bricht dafür ab. ganz: Er ist nach
+// seinem Ende am Stück geladen.
+func (a *Auskunft) schliesse(p *Fahrplan, z *Zeitleiste, ganz, frist bool) {
 	if !z.laden.TryLock() {
-		return
+		if !frist {
+			return
+		}
+		z.haltAn()
+		z.laden.Lock()
 	}
 	defer z.laden.Unlock()
-	a.schliesseAb(p, z, vollstaendig)
+	gut := ganz && z.bestaetigt.Load() // erst hier: Bis eben lud er vielleicht nach
+	if !gut && !frist {
+		return
+	}
+	a.schliesseAb(p, z, gut)
 	a.gelingt(z.Datum, tagAmStueck)
 	a.gelingt(z.Datum, tagNachladen)
+}
+
+// haltAn bricht ein laufendes Nachladen ab und lässt keins mehr beginnen. Danach ist laden frei.
+func (z *Zeitleiste) haltAn() {
+	z.abgeloest.Store(true)
+	if stop := z.nachStop.Load(); stop != nil {
+		(*stop)(errAbgeloest)
+	}
+}
+
+// warteAufNachladen wartet höchstens hoechstens lang, bis der Tag gerade nicht nachlädt, und liefert, wie oft es bis dahin scheiterte.
+// ruhig ist falsch, wenn es dann noch läuft.
+func (z *Zeitleiste) warteAufNachladen(ctx context.Context, hoechstens time.Duration) (gescheitert int64, ruhig bool) {
+	ctx, stop := context.WithTimeout(ctx, hoechstens)
+	defer stop()
+	for !z.laden.TryLock() {
+		select {
+		case <-ctx.Done():
+			return 0, false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	defer z.laden.Unlock()
+	return z.gescheitert.Load(), true
 }
 
 // ladeGanz lädt den Tag von z noch einmal am Stück und setzt ihn an seine Stelle. Das Nachladen jede
@@ -287,10 +320,7 @@ func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) err
 	}
 	neu.geladen = beginn
 	neu.setzeDoppelte(p, p.doppelteAm(z.Datum))
-	z.abgeloest.Store(true)
-	if stop := z.nachStop.Load(); stop != nil {
-		(*stop)(errAbgeloest)
-	}
+	z.haltAn()
 	z.laden.Lock()
 	defer z.laden.Unlock()
 	if err := a.holeNach(ctx, p, neu, ab); err != nil {

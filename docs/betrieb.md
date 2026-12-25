@@ -1487,7 +1487,10 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
 - Offen bleibt ein Tag, bis seine letzte Fahrt und `auskunft.verspaetung_puffer` vorbei sind, mindestens bis zum Ende des Folgetags. An
   Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er ein letztes Mal am Stück, schließt und
   kommt in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit dem, was
-  er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu.
+  er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch hängt, bricht dafür ab.
+- Endgültig werden Fahrten nur zwischen zwei ganzen Abrufen. Scheitert ein Nachladen, während sie entstehen, schreibt die nächste
+  Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages, der vorbei ist, warten,
+  bis er geschlossen ist.
 - Der Faktenschreiber schreibt jeden Tag für sich. Scheitert einer, während andere gelingen, kommt er nach ihnen wieder dran,
   höchstens eine Stunde später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt.
 
@@ -2081,7 +2084,12 @@ Faktenschreiber sie seit Version 0.14.16 vorläufig bereit, damit „heute“ nu
   Platz auf der Platte). Sie löscht auch nichts: Getauscht wird erst, wenn jeder Tag alle Zeilen hat.
 - Zurück geht es ohne Handgriff. Version 0.18.18 legt die Sichten beim Start wieder an und sieht dieselben Zeilen. Einen Tag,
   der gerade neu entstand, sieht sie vielleicht bis zu ihrer nächsten Runde doppelt; dann ersetzt sie ihn. Kennt ihr
-  Fahrplan einen Tag mit „(neu)“ nicht mehr, bleibt er so stehen, bis wieder eine neuere Version läuft.
+  Fahrplan einen Tag mit „(neu)“ nicht mehr, bleibt er so stehen, bis wieder eine neuere Version läuft. Wer mehrmals
+  zwischen den Versionen wechselt und jedes Mal mitten im Ersetzen abbricht, sammelt vorläufige Zeilen an und sieht Fahrten
+  mehrfach; die nächste Runde, die durchläuft, räumt sie weg.
+- Beim Start vergleicht die Auskunft an offenen Tagen die verdichteten Tabellen mit `ankunft_aktuell`, auch welche Fahrten und
+  Verspätungen darin stehen, und baut abweichende neu (Abfrage `aktuelle_abgleichen`). Ein Tag mit 16 Mio. Zeilen braucht mit zwei
+  Kernen rund 5 s und höchstens 290 MiB.
 - Nach jeder Runde verwirft die Auskunft gemerkte Antworten zu offenen Tagen.
 - Kosten in der vollsten Stunde (Dienstag 15.12.2026, 17:30 Uhr, 3,5 Mio. vorläufige Zeilen, 44 MiB, lokales ClickHouse 25.8 mit
   4 Kernen): je Runde rund 16 s Rechenzeit in ClickHouse, höchstens 0,33 GiB je Abfrage, und rund 20 s in der Auskunft.

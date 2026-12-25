@@ -375,11 +375,15 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 		}
 		stand = FaktenStand{Fahrplan: fahrplan}
 	}
+	var ruhig bool
+	k.gescheitert, ruhig = k.z.warteAufNachladen(ctx, a.e.Nachladen.D())
 	if !k.z.Abgeschlossen() {
 		// Endgültig wird eine Fahrt nur, wenn der Tag nach ihrem Ende und dem Puffer am Stück geladen ist (Auskunft.ladeFaellige):
 		// Nachgeladen fehlte ihr vielleicht eine Meldung, die später mit älterer Zeit kam. Die übrigen bleiben bis dahin vorläufig.
 		neuBis = min(neuBis, k.z.geladen.Unix()-puffer)
-		if !k.z.bestaetigt.Load() {
+		// Nicht, während er nachlädt: Scheitert das, fehlt ein Teil (schreibeTag prüft es danach noch einmal). Den Rest eines Tages, der
+		// vorbei ist, erst, wenn er geschlossen ist: Dann ändert ihn kein Nachladen mehr.
+		if zu, _ := a.vorbei(p, tag); !ruhig || !k.z.bestaetigt.Load() || zu && neuBis >= ende {
 			neuBis = stand.Bis
 		}
 	}
@@ -603,10 +607,18 @@ func (fs *Faktenschreiber) fahrten(k *faktenKontext, passt func(erste, letzte in
 	return fahrten
 }
 
-// schreibeTag gibt die endgültigen Zeilen der Fahrten, deren letzte Soll-Ankunft in (von, bis] liegt, an ab.
+// schreibeTag gibt die endgültigen Zeilen der Fahrten, deren letzte Soll-Ankunft in (von, bis] liegt, an ab. Scheiterte inzwischen ein
+// Nachladen des Tages, zählen sie nicht: Von dem, was es brachte, kennen manche Fahrten vielleicht nur einen Teil.
 func (fs *Faktenschreiber) schreibeTag(ctx context.Context, k *faktenKontext, von, bis int64, ab func([][]any) error) (uint64, error) {
 	fahrten := fs.fahrten(k, func(_, letzte int64) bool { return letzte > von && letzte <= bis })
-	return fs.schreibe(ctx, k, fahrten, k.tag.Basis(k.p.Zone), fs.e.SchreibStapel, ab)
+	n, err := fs.schreibe(ctx, k, fahrten, k.tag.Basis(k.p.Zone), fs.e.SchreibStapel, ab)
+	if err != nil || n == 0 {
+		return n, err
+	}
+	if g, ruhig := k.z.warteAufNachladen(ctx, fs.a.e.Nachladen.D()); !ruhig || g != k.gescheitert {
+		return n, errors.New("Während die endgültigen Fahrten entstanden, lud die Echtzeit nicht vollständig nach. Die nächste Runde schreibt sie noch einmal.")
+	}
+	return n, nil
 }
 
 // offenerStapel: höchstens so viele vorläufige Zeilen hält eine Runde zugleich. Zwischen den Runden der vollsten Stunde

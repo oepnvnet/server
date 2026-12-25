@@ -331,6 +331,88 @@ func TestTauschAbbruchUeberallEcht(t *testing.T) {
 	}
 }
 
+// Bricht eine Runde zwischen zwei Tauschen ab, nennen die aktuellen Tabellen nach dem nächsten Start wieder dieselben Fahrten, auch wenn
+// der Tag davor und danach gleich viele Halte hat (Befund 83). Passen sie schon, baut der Start nichts neu.
+func TestOffeneTageGleichViele(t *testing.T) {
+	t.Parallel()
+	ctx, c, _ := tauschDatenbank(t)
+	tag := time.Date(2030, 2, 4, 0, 0, 0, 0, time.UTC)
+	runde := func(fest, offen string, verspaetung int32) error {
+		zeilen := func(fahrt string, n int) [][]any {
+			z := testHalte(tag, fahrt, n)
+			for i, y := range z {
+				v := verspaetung * int32(i-1) // auch zu früh
+				y[slices.Index(Spalten["ankunft"], "echtzeit")], y[slices.Index(Spalten["ankunft"], "verspaetung_s")] = uint8(1), &v
+			}
+			return z
+		}
+		for _, schritt := range []func() error{
+			func() error { return c.BeginneFeste(ctx, tag) },
+			func() error { return c.SchreibeFeste(ctx, tag, zeilen(fest, 5)) },
+			func() error { return c.TauscheFeste(ctx, tag, "q", true) },
+			func() error { return c.BeginneOffene(ctx, tag) },
+			func() error { return c.SchreibeOffene(ctx, tag, zeilen(offen, 4)) },
+			func() error { return c.TauscheOffene(ctx, tag, true) },
+			func() error { return c.SetzeAnkunftStand(ctx, tag, "q", tag.Add(9*time.Hour), false, 5) },
+		} {
+			if err := schritt(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	starte := func() (gebaut int) {
+		t.Helper()
+		c.abbruch = func(s string) error {
+			if strings.HasPrefix(s, "INSERT") {
+				gebaut++
+			}
+			return nil
+		}
+		defer func() { c.abbruch = nil }()
+		if err := c.RichteAktuelleEin(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return gebaut
+	}
+	starte()
+	for k := 1; k <= len(Verdichtungen); k++ { // so viele Tabellen sind schon getauscht
+		if err := runde("a", "b", 60); err != nil {
+			t.Fatal(err)
+		}
+		if n := starte(); n != 0 {
+			t.Fatalf("%d Tabellen neu gebaut, obwohl alle passen", n)
+		}
+		n := 0
+		c.abbruch = func(s string) error {
+			if strings.Contains(s, "_aktuell REPLACE PARTITION") {
+				if n++; n > k {
+					return errors.New("Strom weg")
+				}
+			}
+			return nil
+		}
+		if err := runde("c", "d", 90); err == nil {
+			t.Fatal("kein Abbruch")
+		}
+		starte()
+		roh, err := c.AlsText(ctx, abfrageTestOffen, "SELECT toString(sum(verspaetung_s)), arrayStringConcat(arraySort(groupUniqArray(toString(linie)))) FROM ankunft_aktuell")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range Verdichtungen {
+			linien := "'" + roh[1][1] + "'"
+			if strings.Contains(v.Gruppen, "linie") {
+				linien = "arrayStringConcat(arraySort(groupUniqArray(toString(linie))))"
+			}
+			x, err := c.AlsText(ctx, abfrageTestOffen, "SELECT toString(sum(verspaetung_summe)), "+linien+" FROM "+Aktuell(v.Tabelle))
+			if err != nil || !slices.Equal(x[1], roh[1]) {
+				t.Fatalf("nach %d Tauschen: %s nennt %v, ankunft_aktuell %v (%v)", k, v.Tabelle, x, roh, err)
+			}
+		}
+	}
+}
+
 // aeltereVersion macht aus den aktuellen Tabellen wieder Sichten, mit denselben Anweisungen wie Version 0.18.18 beim Start.
 func aeltereVersion(t *testing.T, c *ClickHouse) {
 	t.Helper()

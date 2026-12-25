@@ -271,7 +271,26 @@ func (c *ClickHouse) klaereStaende(ctx context.Context) error {
 	return nil
 }
 
-// gleicheOffeneTage baut an offenen Tagen verdichtete aktuelle Tabellen neu, die nicht dieselben Halte zählen wie ankunft_aktuell: Bricht
+// abdruck nennt zwei Abfragen: eine Zahl zu den Halten in roh (Aufbau wie ankunft) und dieselbe zu den Zeilen in verdichtet. Sie sind
+// gleich, wenn jeder Schlüssel in beiden dieselben Halte, Ausfälle und Verspätungen hat; die Zahl der Halte allein sähe nicht, wenn es
+// andere Fahrten sind. Jede Zeile zählt mal dem Hash ihres Schlüssels, und Summen laufen bei 2^64 über. So braucht es kein Gruppieren.
+func (v Verdichtung) abdruck(roh, verdichtet string) (string, string) {
+	summe := func(halte, gefahren, ausfaelle, verspaetung, fahrten string) string {
+		s := "SELECT sum(cityHash64(" + v.Gruppen + ") * (" + halte + " + 3 * " + gefahren + " + 5 * " + ausfaelle + " + 7 * toUInt64(" + verspaetung + ")))"
+		if v.Vorwerte != "" {
+			s += " + " + fahrten
+		}
+		return s + " FROM "
+	}
+	if v.Quelle != "" {
+		roh = fmt.Sprintf(v.Quelle, roh)
+	}
+	const gefahren = "(echtzeit = 1 AND status = 'gefahren')"
+	return summe("1", gefahren, "(echtzeit = 1 AND status IN ('ausgefallen', 'ausgelassen'))", "if("+gefahren+", ifNull(verspaetung_s, 0), 0)", "uniqExact(fahrt)") + roh,
+		summe("halte", "gefahren", "ausfaelle", "verspaetung_summe", "sum(fahrten)") + verdichtet
+}
+
+// gleicheOffeneTage baut an offenen Tagen verdichtete aktuelle Tabellen neu, die nicht dieselben Halte zählen wie ankunft_aktuell (abdruck): Bricht
 // ein Dienst zwischen den Tauschen ab, nennt sonst eine Antwort zwei Stände, bis die nächste Runde durchläuft.
 func (c *ClickHouse) gleicheOffeneTage(ctx context.Context) error {
 	tage, err := c.texte(ctx, abfrageAktuellGleich, "SELECT toString(tag) FROM ankunft_lauf GROUP BY tag HAVING argMax(abgeschlossen, geschrieben) = 0 ORDER BY tag")
@@ -288,11 +307,15 @@ func (c *ClickHouse) gleicheOffeneTage(ctx context.Context) error {
 			return err
 		}
 		for _, v := range Verdichtungen {
-			var roh, halte uint64
-			if err := c.conn.QueryRow(ctx, abfrageAktuellGleich, "SELECT assumeNotNull((SELECT count() FROM ankunft_aktuell WHERE tag = '"+d+"')), assumeNotNull((SELECT sum(halte) FROM "+Aktuell(v.Tabelle)+" WHERE tag = '"+d+"'))").Scan(&roh, &halte); err != nil {
+			if summe == 0 {
+				break
+			}
+			x, y := v.abdruck(Aktuell("ankunft")+" WHERE tag = '"+d+"'", Aktuell(v.Tabelle)+" WHERE tag = '"+d+"'")
+			var roh, verdichtet uint64
+			if err := c.conn.QueryRow(ctx, abfrageAktuellGleich, "SELECT assumeNotNull(("+x+")), assumeNotNull(("+y+")) SETTINGS max_threads = 2").Scan(&roh, &verdichtet); err != nil {
 				return fmt.Errorf("Aktuelle Tabellen des %s lassen sich nicht vergleichen: %w", d, err)
 			}
-			if summe == 0 || roh == halte {
+			if roh == verdichtet {
 				continue
 			}
 			bau := aktuellBau(v.Tabelle, tag)
