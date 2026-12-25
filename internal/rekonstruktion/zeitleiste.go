@@ -252,7 +252,8 @@ type Zeitleiste struct {
 	nachStop  atomic.Pointer[context.CancelCauseFunc]
 	// bestaetigt: Seit dem Laden am Stück lud der Tag mindestens einmal nach, zuletzt mit Erfolg. Erst dann ist auch da, was kam, während er gelesen und
 	// getauscht wurde; so lange wird keine Fahrt endgültig, und der Tag schließt nicht.
-	bestaetigt atomic.Bool
+	bestaetigt  atomic.Bool
+	gescheitert atomic.Int64 // so oft brach das Nachladen ab; ein Teil kam dabei vielleicht an
 
 	mu         sync.RWMutex
 	jeFahrt    map[int32][]aenderung
