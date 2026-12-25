@@ -77,6 +77,10 @@ aktiv = true
 aktiv = true
 [quellen.dwd_phaenologie]
 aktiv = true
+[quellen.dwd_pollen]
+aktiv = true
+[quellen.dwd_uv]
+aktiv = true
 [quellen.openligadb]
 aktiv = true
 [quellen.smard]

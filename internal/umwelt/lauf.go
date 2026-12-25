@@ -245,10 +245,21 @@ func (l *Lauf) bezug(ctx context.Context, mitten []gemeindemitte, geschrieben ti
 	sort.Strings(quellen)
 	n := 0
 	for _, q := range quellen {
+		if q == "dwd_pollen" {
+			k, err := l.pollenbezug(ctx, m, geschrieben)
+			if err != nil {
+				return n, err
+			}
+			n += k
+			continue
+		}
 		sql, werte := "SELECT ort, lat, lon FROM umwelt_ort FINAL WHERE quelle = ? AND isFinite(lat) AND lat != 0", []any{q}
 		if g, ok := bezugGroesse[q]; ok {
 			sql += " AND ort IN (SELECT ort FROM umwelt_punkt WHERE quelle = ? AND groesse = ? AND zeit > (SELECT max(zeit) FROM umwelt_punkt WHERE quelle = ? AND groesse = ?) - INTERVAL 30 DAY)"
 			werte = append(werte, q, g, q, g)
+		}
+		if q == "dwd_uv" {
+			sql += " AND ifNull(hoehe_m, 0) < 1000" // Zugspitze und Großer Arber gelten nicht für die Orte im Tal
 		}
 		rows, err := l.db.Zeilen(ctx, abfrageOrte, sql, werte...)
 		if err != nil {
@@ -279,6 +290,24 @@ func (l *Lauf) bezug(ctx context.Context, mitten []gemeindemitte, geschrieben ti
 		n += len(z)
 	}
 	return n, nil
+}
+
+// pollenbezug ordnet jede Gemeinde dem Pollengebiet zu, in dem sie liegt (umwelt.bezug_umkreis: weitester Abstand zum Rand).
+func (l *Lauf) pollenbezug(ctx context.Context, mitten []Punkt, geschrieben time.Time) (int, error) {
+	if !l.e.Quellen["dwd_pollen"].Aktiv {
+		return 0, nil
+	}
+	gebiete, err := Pollengebiete()
+	if err != nil {
+		return 0, err
+	}
+	var z [][]any
+	for _, m := range mitten {
+		if k, d, ok := ImPollengebiet(gebiete, m.Lat, m.Lon, float64(l.e.Umwelt.BezugUmkreis["dwd_pollen"])); ok {
+			z = append(z, []any{"dwd_pollen", m.Kennung, k, uint32(math.Round(d)), geschrieben})
+		}
+	}
+	return len(z), l.db.Schreibe(ctx, "umwelt_bezug", z)
 }
 
 func (l *Lauf) hand(ctx context.Context, geschrieben time.Time) (int, error) {

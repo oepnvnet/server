@@ -14,6 +14,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 : "${UMWELT_NACHTRAG:=/daten/oepnv/umwelt-nachtrag/roh}"
 : "${UMWELT_VON:=2026-12-17}" # erster Tag nach den gesicherten Nachträgen
 # ohne die Quellen, deren eigener Abruf die Lücke füllt: pegelonline holt beim ersten Mal 31 Tage, die übrigen immer alles
+# (dwd_pollen und dwd_uv haben kein Archiv)
 : "${UMWELT_QUELLEN:=dwd_zehn_tu dwd_zehn_rr dwd_zehn_fx dwd_zehn_ff dwd_radolan dwd_schnee dwd_sicht dwd_warnwetter smard}"
 
 [ "$(id -u)" = 0 ] || fehler "Mit sudo aufrufen."

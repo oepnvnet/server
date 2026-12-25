@@ -57,4 +57,22 @@ func TestBezugNurZuMeldendenStationen(t *testing.T) {
 	if err != nil || len(text) != 2 || text[1][0] != "meldet" {
 		t.Fatalf("Station der Gemeinde: %v %v, erwartet die nächste, die noch Schnee meldet", text, err)
 	}
+
+	// Garmisch-Partenkirchen: UV-Index vom Hohenpeißenberg statt von der näheren Zugspitze, Pollen nach dem Gebiet, in dem es liegt
+	uv := func(id string, lat, lon, hoehe float32) []any {
+		return []any{"dwd_uv", id, id, lat, lon, hoehe, "", map[string]string{}, jetzt}
+	}
+	if err := ch.Schreibe(ctx, "umwelt_ort", [][]any{uv("Zugspitze", 47.42, 10.99, 2960), uv("Hohenpeißenberg", 47.8, 11.01, 977)}); err != nil {
+		t.Fatal(err)
+	}
+	q := e.Quellen["dwd_pollen"]
+	q.Aktiv = true
+	l.e.Quellen["dwd_pollen"] = q
+	if _, err := l.bezug(ctx, []gemeindemitte{{"09180117", 47.4938, 11.0955, 1}}, jetzt); err != nil {
+		t.Fatal(err)
+	}
+	text, err = ch.AlsText(ctx, abfrageOrte, "SELECT quelle, ort FROM umwelt_bezug FINAL WHERE ags = '09180117' ORDER BY quelle")
+	if err != nil || len(text) != 3 || text[1][1] != "121" || text[2][1] != "Hohenpeißenberg" {
+		t.Fatalf("Garmisch-Partenkirchen: %v %v", text, err)
+	}
 }

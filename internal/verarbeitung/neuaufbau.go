@@ -37,6 +37,8 @@ var umweltTabellen = map[string][]string{
 	"rki":         {"umwelt_ort", "umwelt_punkt", "umwelt_gebiet"},
 	"profil":      {"umwelt_profil"},
 	"smard":       {"umwelt_gebiet"},
+	"pollen":      {"umwelt_ort", "umwelt_punkt"},
+	"uvindex":     {"umwelt_ort", "umwelt_punkt"},
 }
 
 // Neuaufbau löscht die Zeilen einer Quelle im Zeitraum von bis bis (Tage, einschließlich) und
