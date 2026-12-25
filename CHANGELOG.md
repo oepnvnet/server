@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.11 (25.12.2026)
+
 - Gleiswechsel zählen richtig, wenn der Plan der Bahn nachträglich das neue Gleis nennt.
 - „Zahlen“ zeigt die Pünktlichkeit am Anfang und Ende einer Fahrt auch dann richtig, wenn die neue Tabelle erst zum Teil gefüllt
   ist oder zwischendurch eine ältere Version lief; betroffene Tage heilen von selbst.
