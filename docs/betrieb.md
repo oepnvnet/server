@@ -2596,8 +2596,10 @@ Verarbeiter nicht, mit 503 oder unverständlich, gilt nichts als aufgeholt.
 
 **Letzte Tage.** `tauschen` wartet, bis der Verarbeiter jede Quelle bis dahin gelesen hat, verwirft dann,
 was ein früherer Versuch für die letzten vier Tage schrieb (samt Tagesdateien), und schreibt sie erst danach. Eine Fahrt wird
-endgültig, sobald sie vorbei ist; ein Ausfall, der erst später gelesen wird, änderte sie nicht mehr. Vor dem Umbenennen hält
-das Skript den Faktenschreiber zwischen zwei Runden an und prüft auch diese Tage.
+endgültig, sobald sie vorbei ist; ein Ausfall, der erst später gelesen wird, änderte sie nicht mehr. Ein offener Tag
+bekommt die ersten endgültigen Zeilen erst in der zweiten Runde des Faktenschreibers, fünf Minuten nach der ersten
+(`NEU_TAKT_ENDE`). Das Skript wartet, bis jeder der letzten Tage welche hat, höchstens zwei Stunden (`NEU_SCHREIBEN`), hält den
+Schreiber dann zwischen zwei Runden an und prüft auch diese Tage.
 
 **Rückweg.** Solange der Tausch läuft, steht `neuaufbau/tausch.offen` da. Scheitert ein Schritt, bis die öffentliche Seite
 bereit ist, stellt das Skript Datenbanken und Ordner zurück und startet die Dienste wieder. Bricht es hart ab, bleibt die
@@ -2610,8 +2612,7 @@ beliebig oft laufen.
 
 Verarbeiter und Auskunft des Neuaufbaus haben `cpu_shares` 64 und `oom_score_adj` 800: Fehlt Speicher, trifft es sie
 zuerst, und der Verarbeiter macht bei seinem gesicherten Stand weiter. Für `fakten` hält das Skript den Verarbeiter an, weil
-beide zusammen nicht in den freien Speicher passen. Wer Datenbanken von Hand umbenennt: Die Sichten `…_aktuell` nennen
-ihre Datenbank beim Namen; der nächste Start von Verarbeiter oder Auskunft stellt sie richtig.
+beide zusammen nicht in den freien Speicher passen.
 
 Ablauf in einer Sandbox geprüft (Testdaten mit zwei Fahrplänen): Aufbau, eine hängende Quelle, Tage ohne Fahrplan, beschädigte
 Fakten, misslungener Start nach dem Tausch, harter Abbruch, Tausch, Rückweg. Mit den echten Daten noch nicht gelaufen.

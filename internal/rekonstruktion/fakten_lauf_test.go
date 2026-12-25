@@ -1,12 +1,15 @@
 package rekonstruktion
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -847,5 +850,51 @@ func TestFaktenNeuerFahrplanAbMorgen(t *testing.T) {
 	}
 	if g := halteJe(ziel.zeilen, testTag); g != "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]" {
 		t.Fatalf("endgültig %s", g)
+	}
+}
+
+// neuaufbau.sh hält den Faktenschreiber vor dem Tausch zwischen zwei Runden an (runde_vorbei, letzte_tage). Es erkennt das Ende einer
+// Runde an der letzten Zeile im Log, und ein offener Tag hat seine endgültigen Zeilen erst, wenn sein Stand über null steht: Nach der
+// ersten Runde ist das noch nicht so (Codex 81, 25.12.2026: drei Versuche, jedes Mal „leer“).
+func TestNeuaufbauErkenntDieRunde(t *testing.T) {
+	skript, err := os.ReadFile("../../deploy/zweit/neuaufbau.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	muster := regexp.MustCompile(`grep -E '("msg":[^']+)'`).FindSubmatch(skript)
+	if muster == nil {
+		t.Fatal("runde_vorbei sucht nicht mehr nach dem Log des Faktenschreibers")
+	}
+	ctx, a := context.Background(), testAuskunft(t)
+	var log bytes.Buffer
+	a.log = slog.New(slog.NewJSONHandler(&log, nil))
+	jetzt := time.Unix(zeit(a.p, 2, 0)+86400, 0) // nachts um zwei: gestern ist noch offen
+	a.jetzt = func() time.Time { return jetzt }
+	ziel := neuerOffenerSpeicher()
+	e := einstellungen.Vorgaben().Editor
+	e.AbTag, e.Verdichten, e.NachholenJeRunde = testTag.String(), false, 31
+	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+	clear(a.tage)
+	for runde, soll := range []bool{false, true} {
+		jetzt = jetzt.Add(5 * time.Minute)
+		log.Reset()
+		if err := fs.Runde(ctx); err != nil {
+			t.Fatal(err)
+		}
+		letzte := ""
+		for _, z := range strings.Split(log.String(), "\n") {
+			if regexp.MustCompile(string(muster[1])).MatchString(z) {
+				letzte = z
+			}
+		}
+		if !strings.HasPrefix(letzte, `{"time":"`) || !strings.Contains(letzte, `"tag":"`+(testTag+1).String()+`"`) {
+			t.Fatalf("Runde %d endet nicht mit einer Zeile zum laufenden Tag: %s", runde+1, letzte)
+		}
+		if s := ziel.stand[testTag]; (s[0] > 0) != soll || (zeilenAm(ziel.faktenSpeicher, testTag) > 0) != soll {
+			t.Fatalf("nach Runde %d: Stand %v, %d endgültige Zeilen, erwartet welche: %v", runde+1, s, zeilenAm(ziel.faktenSpeicher, testTag), soll)
+		}
+		if err := a.ladeNach(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
