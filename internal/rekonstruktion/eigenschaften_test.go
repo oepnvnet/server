@@ -395,6 +395,26 @@ func (z *zufallsFall) pruefeInhalt(zl *Zeitleiste) string {
 			davor = l.Ab[i]
 		}
 	}
+	// Der Vorlauf beginnt erst, als die Fahrt an dem Halt so abwich wie am Ende: Eine Prognose, die nicht galt, zählt nicht.
+	// Ausgenommen ist, was die Meldungen selbst offen lassen: zwei verschiedene zum selben Halt zur selben Zeit und eine Prognose zu
+	// einer Seite, die IRIS da noch streicht.
+	widerspruch := map[[2]uint32]int{}
+	for _, m := range z.meldungen {
+		if m.art == "halt" {
+			widerspruch[[2]uint32{uint32(m.k), m.t}]++
+		}
+	}
+	for i := range n {
+		if !l.Bedient[i] || i > 0 && l.AnAus[i] {
+			continue
+		}
+		var dann Lage
+		if t0, ok := l.ErsteAbweichung(i, 60); ok && t0 > uint32(basis) && widerspruch[[2]uint32{uint32(i), t0}] < 2 {
+			if zl.Lage(z.p, z.f, basis, t0, &dann); fremdeLaeufeErlaubt && dann.Bedient[i] && !dann.AnAus[i] && !dann.AbAus[i] && (l.plus[i] >= 60 && dann.plus[i] < 60 || l.plus[i] <= -60 && dann.plus[i] > -60) {
+				return fmt.Sprintf("Halt %d kündigt um %d an, was da nicht galt: %+d, am Ende %+d\n%s", i, (int64(t0)-basis)/60, dann.plus[i], l.plus[i], z.sicht(zl))
+			}
+		}
+	}
 	// Ein gestrichener Halt gibt seine Verspätung nicht weiter: Mit jeder anderen dort ist der Rest der Fahrt derselbe.
 	x := *z
 	x.meldungen = slices.Clone(z.meldungen)
@@ -730,11 +750,11 @@ func TestEigenschaftenBetriebEcht(t *testing.T) {
 		ziel := &faktenSpeicher{stand: map[Datum][2]int64{}}
 		return a, NeuerFaktenschreiber(a, ziel, e, nil, nil), ziel
 	}
-	runde := func(a *Auskunft, fs *Faktenschreiber) {
+	schritt := func(a *Auskunft, fs *Faktenschreiber) {
 		if err := a.Aktualisiere(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if err := fs.Runde(ctx); err != nil {
+		if err := rundeGanz(fs); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -749,32 +769,14 @@ func TestEigenschaftenBetriebEcht(t *testing.T) {
 		}
 		rest = rest[n:]
 		z.trageEin()
-		runde(a, fs)
+		schritt(a, fs)
 	}
 	b, fs2, neuaufbau := auskunft(&jetzt)
-	runde(b, fs2)
+	schritt(b, fs2)
 	if len(rest) > 0 || neuaufbau.stand[testTag][1] != 1 || len(neuaufbau.zeilen) < 1000 {
 		t.Fatalf("Der Tag schließt nicht: %d Meldungen übrig, Stand %v, %d Zeilen", len(rest), neuaufbau.stand, len(neuaufbau.zeilen))
 	}
-	sp := datenbank.Spalten["ankunft"]
-	text := func(f *faktenSpeicher) map[string]string {
-		m := map[string]string{}
-		for _, x := range f.zeilen {
-			w := map[string]any{}
-			for i, n := range sp {
-				if v, ok := x[i].(*int32); ok && v != nil {
-					w[n] = *v
-				} else if v, ok := x[i].(*time.Time); ok && v != nil {
-					w[n] = v.Unix()
-				} else {
-					w[n] = x[i]
-				}
-			}
-			m[fmt.Sprint(w["fahrt"], " ", w["pos"])] += fmt.Sprint(w["status"], " ", w["ist_an"], " ", w["verspaetung_s"], " Vorlauf ", w["vorlauf_s"], " ", w["echtzeit"], " ", w["echtzeit_quelle"], ";")
-		}
-		return m
-	}
-	x, y := text(betrieb), text(neuaufbau)
+	x, y := faktenText(betrieb), faktenText(neuaufbau)
 	fehler := 0
 	for k, v := range y {
 		if x[k] != v {
@@ -786,4 +788,24 @@ func TestEigenschaftenBetriebEcht(t *testing.T) {
 	if fehler > 0 || len(x) != len(y) {
 		t.Fatalf("%d von %d Halten anders, Betrieb %d", fehler, len(y), len(x))
 	}
+}
+
+// faktenText beschreibt je Fahrt und Halt, was in den Fakten steht; doppelte Zeilen stehen doppelt da.
+func faktenText(f *faktenSpeicher) map[string]string {
+	sp := datenbank.Spalten["ankunft"]
+	m := map[string]string{}
+	for _, x := range f.zeilen {
+		w := map[string]any{}
+		for i, n := range sp {
+			if v, ok := x[i].(*int32); ok && v != nil {
+				w[n] = *v
+			} else if v, ok := x[i].(*time.Time); ok && v != nil {
+				w[n] = v.Unix()
+			} else {
+				w[n] = x[i]
+			}
+		}
+		m[fmt.Sprint(x[0].(time.Time).Format(time.DateOnly), " ", w["fahrt"], " ", w["pos"])] += fmt.Sprint(w["status"], " ", w["ist_an"], " ", w["verspaetung_s"], " Vorlauf ", w["vorlauf_s"], " ", w["echtzeit"], " ", w["echtzeit_quelle"], ";")
+	}
+	return m
 }

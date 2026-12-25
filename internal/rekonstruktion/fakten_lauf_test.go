@@ -25,6 +25,16 @@ type faktenSpeicher struct {
 	n      map[Datum]uint64   // Zeilen laut Stand
 }
 
+// rundeGanz lädt wie im Betrieb erst alle fälligen Tage am Stück und schreibt dann die Fakten.
+func rundeGanz(fs *Faktenschreiber) error {
+	for range len(fs.a.tage) {
+		if _, err := fs.a.ladeFaellige(context.Background()); err != nil {
+			return err
+		}
+	}
+	return fs.Runde(context.Background())
+}
+
 func (f *faktenSpeicher) FaktenStand(_ context.Context, d Datum) (FaktenStand, error) {
 	s := f.stand[d]
 	return FaktenStand{Bis: s[0], Abgeschlossen: s[1] == 1, Fahrplan: f.mit[d], Zeilen: f.n[d]}, nil
@@ -80,7 +90,7 @@ func TestFaktenNeuSchreiben(t *testing.T) {
 	e.SchreibStapel = 3
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	vorher := zeilenAm(ziel, testTag)
@@ -95,7 +105,7 @@ func TestFaktenNeuSchreiben(t *testing.T) {
 	if err := fs.SchreibeNeu(testTag); err != nil {
 		t.Fatal(err)
 	}
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	if n := zeilenAm(ziel, testTag); n != vorher || ziel.stand[testTag][1] != 1 {
@@ -116,7 +126,7 @@ func TestFaktenBisTag(t *testing.T) {
 	e.NachholenJeRunde = 31
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+5*86400, 0) }
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	for tag, soll := range map[Datum]bool{testTag - 2: false, testTag - 1: true, testTag: true, testTag + 1: false} {
@@ -173,7 +183,7 @@ func TestFaktenRunde(t *testing.T) {
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	// 9:00: nur Fahrten, die vor 6:00 (9:00 minus 3 h Puffer) enden, gelten als abgeschlossen
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 9, 0), 0) }
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	vorher := len(ziel.zeilen)
@@ -182,7 +192,7 @@ func TestFaktenRunde(t *testing.T) {
 	}
 	// nächster Tag 12:00: der Testtag ist vorbei und wird abgeschlossen, keine Zeile doppelt
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	if ziel.stand[testTag][1] != 1 {
@@ -208,7 +218,7 @@ func TestFaktenRunde(t *testing.T) {
 	}
 	// Neustart: neuer Schreiber, gleicher Stand → nichts Neues für den Testtag
 	alt := len(ziel.zeilen)
-	if err := NeuerFaktenschreiber(a, ziel, e, nil, nil).Runde(context.Background()); err != nil {
+	if err := rundeGanz(NeuerFaktenschreiber(a, ziel, e, nil, nil)); err != nil {
 		t.Fatal(err)
 	}
 	for _, z := range ziel.zeilen[alt:] {
@@ -247,14 +257,14 @@ func TestFaktenAbschlussJeTag(t *testing.T) {
 	e.AbTag = testTag.String()
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 9, 50), 0) } // 8:50 nach Abzug des Puffers: F6 (8:55) läuft
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	if ziel.stand[testTag][1] != 0 {
 		t.Fatal("Testtag vor dem Ende von F6 offen erwartet")
 	}
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 10, 0), 0) }
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	if ziel.stand[testTag][1] != 1 {
@@ -308,7 +318,7 @@ func TestFaktenVerdichtungJeRunde(t *testing.T) {
 	ziel := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, abweichend: []Datum{alt}}
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 40), 0) } // Puffer 3 h: Fahrten bis 8:40, der Tag endet 8:55
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	if len(ziel.zeilen) == 0 {
@@ -327,7 +337,7 @@ func TestFaktenVerdichtungJeRunde(t *testing.T) {
 	}
 	// gleiche Zeit: nichts Neues, kein Aufruf, kein zweiter Abgleich
 	ziel.aufrufe = nil
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	if len(ziel.aufrufe) != 0 || ziel.abgleiche != 1 {
@@ -335,7 +345,7 @@ func TestFaktenVerdichtungJeRunde(t *testing.T) {
 	}
 	// nächster Tag: der Testtag schließt mit seinen letzten Fahrten
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	if len(ziel.aufrufe) == 0 || !strings.HasPrefix(ziel.aufrufe[0], testTag.String()+" ") || !strings.HasSuffix(ziel.aufrufe[0], " true") ||
@@ -356,10 +366,10 @@ func TestFaktenVerdichtungNachAbbruch(t *testing.T) {
 	ziel := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, scheitern: 1}
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 40), 0) } // Puffer 3 h: Fahrten bis 8:40, der Tag endet 8:55
-	if err := fs.Runde(context.Background()); err == nil {
+	if err := rundeGanz(fs); err == nil {
 		t.Fatal("Fehler der Verdichtung erwartet")
 	}
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprint(ziel.aufrufe) != fmt.Sprint([]string{testTag.String() + " prüfen false"}) {
@@ -368,7 +378,7 @@ func TestFaktenVerdichtungNachAbbruch(t *testing.T) {
 	// die nächste Runde mit Zeilen prüft genau
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 52), 0) }
 	ziel.aufrufe = nil
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	if len(ziel.aufrufe) != 1 || !strings.Contains(ziel.aufrufe[0], " genau ") {
@@ -453,7 +463,7 @@ func TestFaktenLaufenderTag(t *testing.T) {
 		{"vorbei", zeit(p, 12, 0) + 86400, "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]", "map[]"},
 	} {
 		a.jetzt = func() time.Time { return time.Unix(f.jetzt, 0) }
-		if err := fs.Runde(context.Background()); err != nil {
+		if err := rundeGanz(fs); err != nil {
 			t.Fatal(err)
 		}
 		if g, o := halteJe(ziel.zeilen, testTag), halteJe(ziel.offen[testTag], testTag); g != f.endgueltig || o != f.offen {
@@ -478,12 +488,12 @@ func TestFaktenVorlaeufigScheitert(t *testing.T) {
 	e.AbTag = testTag.String()
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 8, 12), 0) }
-	if err := fs.Runde(context.Background()); err != nil || len(ziel.offen[testTag]) == 0 {
+	if err := rundeGanz(fs); err != nil || len(ziel.offen[testTag]) == 0 {
 		t.Fatalf("erste Runde: %v, vorläufig %v", err, ziel.offen)
 	}
 	ziel.tauschFehl = true
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 40), 0) }
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	if g := halteJe(ziel.zeilen, testTag); g != "map[F1:3 F2:2 F4:2 F5:2]" || len(ziel.offen[testTag]) != 0 || len(ziel.doppelt) != 0 {
@@ -525,7 +535,7 @@ func TestFaktenTagOhneFahrplan(t *testing.T) {
 	e.AbTag, e.BisTag, e.NachholenJeRunde = (testTag - 1).String(), testTag.String(), 31
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+5*86400, 0) }
-	if err := fs.Runde(context.Background()); err == nil || !strings.Contains(err.Error(), "keinen Fahrplan") {
+	if err := rundeGanz(fs); err == nil || !strings.Contains(err.Error(), "keinen Fahrplan") {
 		t.Fatalf("Fehler erwartet, bekam %v", err)
 	}
 	if _, da := ziel.stand[testTag-1]; da || ziel.stand[testTag][1] != 1 || zeilenAm(ziel, testTag) == 0 {
@@ -543,7 +553,7 @@ func TestFaktenNeuerFahrplanAmOffenenTag(t *testing.T) {
 	e.AbTag, e.BisTag = testTag.String(), testTag.String()
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 11, 35), 0) } // Fahrten bis 8:35
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	vorher := zeilenAm(ziel, testTag)
@@ -559,7 +569,7 @@ func TestFaktenNeuerFahrplanAmOffenenTag(t *testing.T) {
 	p.Ab[letzter-1] += 20 * 60
 	p.Indexe(p.fahrtHash)
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
-	if err := fs.Runde(context.Background()); err != nil {
+	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
 	soll := 0
@@ -580,7 +590,7 @@ func TestFaktenAbschlussNachVerdichten(t *testing.T) {
 	e.AbTag, e.BisTag, e.Verdichten = testTag.String(), testTag.String(), true
 	ziel := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, scheitern: 1}
 	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+86400, 0) }
-	if err := NeuerFaktenschreiber(a, ziel, e, nil, nil).Runde(context.Background()); err == nil {
+	if err := rundeGanz(NeuerFaktenschreiber(a, ziel, e, nil, nil)); err == nil {
 		t.Fatal("Fehler beim Verdichten erwartet")
 	}
 	n := zeilenAm(ziel.faktenSpeicher, testTag)
@@ -588,7 +598,7 @@ func TestFaktenAbschlussNachVerdichten(t *testing.T) {
 		t.Fatalf("Tag trotz fehlender Verdichtung abgeschlossen: %v", ziel.stand)
 	}
 	// Neustart: ein neuer Schreiber kennt den abgebrochenen Tag nicht
-	if err := NeuerFaktenschreiber(a, ziel, e, nil, nil).Runde(context.Background()); err != nil {
+	if err := rundeGanz(NeuerFaktenschreiber(a, ziel, e, nil, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if ziel.stand[testTag][1] != 1 || zeilenAm(ziel.faktenSpeicher, testTag) != n || ziel.n[testTag] != uint64(n) {
@@ -643,7 +653,7 @@ func TestTagLaedtAmStueckNeu(t *testing.T) {
 		if err := a.Aktualisiere(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if err := fs.Runde(ctx); err != nil {
+		if err := rundeGanz(fs); err != nil {
 			t.Fatal(err)
 		}
 		z, err := a.tag(ctx, p, testTag)
@@ -720,7 +730,7 @@ func TestFaktenNeuerFahrplanAbMorgen(t *testing.T) {
 			t.Fatal(f.wann, err)
 		}
 		if f.stunden != 4 { // so bleibt der Tag offen, bis der neue gilt
-			if err := fs.Runde(ctx); err != nil {
+			if err := rundeGanz(fs); err != nil {
 				t.Fatal(f.wann, err)
 			}
 		}
@@ -731,7 +741,7 @@ func TestFaktenNeuerFahrplanAbMorgen(t *testing.T) {
 			t.Fatalf("%s: %d vorläufige Zeilen", f.wann, n)
 		}
 	}
-	if g := halteJe(ziel.zeilen, testTag); g != "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]" || fs.frueher != nil {
-		t.Fatalf("endgültig %s, Fahrplan noch im Speicher %v", g, fs.frueher != nil)
+	if g := halteJe(ziel.zeilen, testTag); g != "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]" {
+		t.Fatalf("endgültig %s", g)
 	}
 }

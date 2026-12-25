@@ -320,30 +320,56 @@ func TestAnkunftBleibtBelegt(t *testing.T) {
 	if t0, ok := l.ErsteAbweichung(1, 60); !ok || t0 != um(7, 40) {
 		t.Errorf("35: angekündigt %s", time.Unix(int64(t0), 0).In(p.Zone).Format("15:04"))
 	}
+
+	// 50: DELFI nennt erst nur die Abfahrt fünf Minuten später. Die kleinere Prognose von IRIS zur Ankunft weicht ihr und kündigt
+	// nichts an; das tut erst DELFI mit der Ankunft.
+	z = neu()
+	delfiHalt := func(m int, an, ab int64) {
+		soll := func(d int64) int64 {
+			if d < 0 {
+				return 0
+			}
+			return zeit(p, 8, 10) + d*60
+		}
+		z.FuegePositionen(p, delfi, 0, []int32{1}, []uint32{um(7, m)}, []int64{soll(an)}, []int64{soll(ab)}, []uint8{0}, []uint8{0})
+	}
+	delfiHalt(0, -1, 5)
+	irisMeldung{"iris", 7, 10, 1, 2, false}.in(z, p, 0)
+	delfiHalt(40, 5, 5)
+	z.Lage(p, 0, basis, Ist, &l)
+	if t0, ok := l.ErsteAbweichung(1, 60); !ok || t0 != um(7, 40) {
+		t.Errorf("50: angekündigt %s", time.Unix(int64(t0), 0).In(p.Zone).Format("15:04"))
+	}
 }
 
 // Fällt eine Fahrt aus und fährt im selben Abruf eine andere an ihrer Stelle, erfährt niemand am Bahnsteig von einem Ausfall
-// (Befund 33). Kommt der Ersatz erst später, war sie bis dahin ausgefallen.
+// (Befund 33). Kommt der Ersatz erst später, war sie bis dahin ausgefallen; fällt auch er aus, ist sie es ab dann (Befund 49).
 func TestBekanntAbMitErsatz(t *testing.T) {
 	p := testPlan(t)
 	basis := testTag.Basis(p.Zone)
 	a, e := p.Positionen(0)
 	for _, f := range []struct {
-		ersatz int // Minute nach 7 Uhr
-		aus    bool
-	}{{30, false}, {40, true}} {
+		ersatz  int // Minute nach 7 Uhr
+		faellt  int // auch der Ersatz fällt aus, 0: nicht
+		bekannt int // ab dann weiß es, wer am Bahnsteig wartet, 0: nie
+		amEnde  string
+	}{{30, 0, 0, "+0 +0 +0 ausgefallen=false"}, {40, 0, 30, "+0 +0 +0 ausgefallen=false"}, {30, 45, 45, "- - - ausgefallen=true"}} {
 		z := NeueZeitleiste(testTag)
 		um := func(m int) uint32 { return uint32(zeit(p, 7, m)) }
 		var halte []zusatzMeldung
 		for i := a; i < e; i++ {
 			halte = append(halte, zusatzMeldung{"neu", zusatzHalt{uint32(i - a), stationsTeil(p.Halte[p.HaltIdx[i]].ID)}, zusatzSoll{um(f.ersatz), (basis + int64(p.Ab[i])) / 60}})
 		}
-		z.fuegeFahrtStatus(p, "rt", map[int32][]statusWechsel{0: {{um(30), fahrtFaelltAus}}}, map[string][]statusWechsel{"neu": {{um(f.ersatz), fahrtZusaetzlich}}}, halte)
+		ersatz := []statusWechsel{{um(f.ersatz), fahrtZusaetzlich}}
+		if f.faellt > 0 {
+			ersatz = append(ersatz, statusWechsel{um(f.faellt), fahrtFaelltAus})
+		}
+		z.fuegeFahrtStatus(p, "rt", map[int32][]statusWechsel{0: {{um(30), fahrtFaelltAus}}}, map[string][]statusWechsel{"neu": ersatz}, halte)
 		t0, ok := z.BekanntAb(p, 0, basis, 1, um(29), Ist, new(Lage))
-		if ok != f.aus || ok && t0 != um(30) {
+		if ok != (f.bekannt > 0) || ok && t0 != um(f.bekannt) {
 			t.Errorf("Ersatz um 7:%d: Ausfall bekannt %v ab %d", f.ersatz, ok, t0)
 		}
-		if s := lageText(z, p, 0); s != "+0 +0 +0 ausgefallen=false" {
+		if s := lageText(z, p, 0); s != f.amEnde {
 			t.Errorf("Ersatz um 7:%d: %s", f.ersatz, s)
 		}
 	}

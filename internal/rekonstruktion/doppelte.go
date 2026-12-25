@@ -136,47 +136,42 @@ func (p *Fahrplan) gleicherLauf(f, g int32, gleicheNummer bool, meter float64) b
 }
 
 // ohneDoppelte entfernt aus den Fahrten eines Tages (aufsteigend) die, die einer anderen Fahrt dieses Tages weichen, und
-// liefert dazu je behaltener Fahrt die entfernten.
+// liefert dazu je behaltener Fahrt die entfernten. Eine Fahrt weicht nur einer, die selbst bleibt und mit ihr verglichen ist: Liegt
+// ein Halt bei A, B und C je knapp zwei Kilometer weiter, weicht B der Fahrt A, aber C ist von A zu weit weg und bleibt.
 func (p *Fahrplan) ohneDoppelte(aktiv []int32) ([]int32, map[int32][]int32) {
 	if len(p.weicht) == 0 {
 		return aktiv, nil
 	}
 	heute := func(f int32) bool { _, ok := slices.BinarySearch(aktiv, f); return ok }
-	ersatz := map[int32]int32{}
-	for f, vor := range p.weicht {
-		if !heute(f) {
-			continue
+	ersatz := map[int32]int32{} // je Fahrt, die andere vor sich hat, die, der sie weicht; -1: Sie bleibt
+	var weicht func(f int32) int32
+	weicht = func(f int32) int32 {
+		if len(p.weicht[f]) == 0 {
+			return -1
 		}
-		for _, g := range vor {
-			if heute(g) {
-				if alt, ok := ersatz[f]; !ok || g < alt {
-					ersatz[f] = g
-				}
+		if g, ok := ersatz[f]; ok {
+			return g
+		}
+		fuer := int32(-1)
+		for _, g := range p.weicht[f] { // der Vorrang ordnet alle Fahrten, im Kreis geht es nie
+			if heute(g) && (fuer < 0 || g < fuer) && weicht(g) < 0 {
+				fuer = g
 			}
 		}
+		ersatz[f] = fuer
+		return fuer
 	}
-	if len(ersatz) == 0 {
-		return aktiv, nil
-	}
-	rest := make([]int32, 0, len(aktiv)-len(ersatz))
-	for _, f := range aktiv {
-		if _, weg := ersatz[f]; !weg {
-			rest = append(rest, f)
-		}
-	}
+	rest := make([]int32, 0, len(aktiv))
 	zu := map[int32][]int32{}
-	for f, g := range ersatz {
-		for { // eine Fahrt dreier Unternehmen: bis zu der, die bleibt
-			h, weg := ersatz[g]
-			if !weg {
-				break
-			}
-			g = h
+	for _, f := range aktiv {
+		if g := weicht(f); g < 0 {
+			rest = append(rest, f)
+		} else {
+			zu[g] = append(zu[g], f)
 		}
-		zu[g] = append(zu[g], f)
 	}
-	for _, l := range zu {
-		slices.Sort(l)
+	if len(zu) == 0 {
+		return aktiv, nil
 	}
 	return rest, zu
 }

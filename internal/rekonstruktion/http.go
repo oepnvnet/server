@@ -479,25 +479,26 @@ func (a *Auskunft) datenVersion() (string, bool) {
 	return version.Version + "|" + string(ab), true
 }
 
-// TagAbgeschlossen meldet, ob tag (JJJJ-MM-TT) vor gestern liegt: seine Echtzeit wird nicht mehr nachgeladen.
+// TagAbgeschlossen meldet, ob die Echtzeit von tag (JJJJ-MM-TT) nicht mehr nachlädt: Er liegt vor gestern, und seine Fahrten sind vorbei.
 func (a *Auskunft) TagAbgeschlossen(tag string) bool {
 	t, err := time.ParseInLocation(time.DateOnly, tag, a.zone)
-	return err == nil && DatumAus(t) < DatumAus(a.jetzt().In(a.zone))-1
+	return err == nil && a.tagZu(DatumAus(t))
 }
 
 // TafelAbgeschlossen meldet, ob die Tafel ab t nur abgeschlossene Tage zeigt.
 func (a *Auskunft) TafelAbgeschlossen(t time.Time) bool {
-	return DatumAus(t.Add(a.e.TafelFenster.D()).In(a.zone)) < DatumAus(a.jetzt().In(a.zone))-1
+	return a.tagZu(DatumAus(t.Add(a.e.TafelFenster.D()).In(a.zone)))
 }
 
 // LageAbgeschlossen meldet, ob die Karte zu t nur Fahrten abgeschlossener Tage zählt (Fenster und verspaetung_puffer).
 func (a *Auskunft) LageAbgeschlossen(t time.Time) bool {
 	ende := t.Add(a.e.KarteFenster.D()/2 + a.e.VerspaetungPuffer.D())
-	return DatumAus(ende.In(a.zone)) < DatumAus(a.jetzt().In(a.zone))-1
+	return a.tagZu(DatumAus(ende.In(a.zone)))
 }
 
 // bereitHTTP beantwortet GET /bereit: 200, sobald Fahrplan und die Tage für „jetzt“ im Speicher liegen, sonst 503 mit
-// dem, was noch fehlt. Ein neuer Dienst bekommt Besucher erst danach (siehe docs/betrieb.md, „Aktualisieren ohne
+// dem, was noch fehlt. veraltet nennt Tage, deren Echtzeit nicht mehr nachlädt; die Seite zeigt sie weiter, deshalb bleibt es
+// bei 200. Ein neuer Dienst bekommt Besucher erst danach (siehe docs/betrieb.md, „Aktualisieren ohne
 // Unterbrechung“).
 func (a *Auskunft) bereitHTTP(w http.ResponseWriter, r *http.Request) {
 	fehlt := a.Fehlt()
@@ -505,7 +506,7 @@ func (a *Auskunft) bereitHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(fehlt) > 0 {
 		status = http.StatusServiceUnavailable
 	}
-	schreibeJSON(w, status, map[string]any{"bereit": len(fehlt) == 0, "fehlt": fehlt})
+	schreibeJSON(w, status, map[string]any{"bereit": len(fehlt) == 0, "fehlt": fehlt, "veraltet": a.Veraltet()})
 }
 
 // anschluesseHTTP beantwortet GET /karte/anschluesse?bahnhof=&von=&bis= (Tage JJJJ-MM-TT).

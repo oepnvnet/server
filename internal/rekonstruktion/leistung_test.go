@@ -52,6 +52,9 @@ func TestVerdraengeLaesstOffeneTage(t *testing.T) {
 	a.e.TageImSpeicher = 3
 	for i, d := range []Datum{heute, heute - 1, heute - 5, heute - 4, heute - 3} { // heute am längsten her
 		a.tage[d], a.genutzt[d] = NeueZeitleiste(d), time.Now().Add(time.Duration(i-10)*time.Minute)
+		if d < heute-1 {
+			a.tage[d].Abschliessen()
+		}
 	}
 	a.verdraenge(heute - 3)
 	if len(a.tage) != 3 || a.tage[heute] == nil || a.tage[heute-1] == nil || a.tage[heute-3] == nil {

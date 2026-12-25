@@ -166,3 +166,32 @@ func TestDoppelteMitAnderemSoll(t *testing.T) {
 		z.Abschliessen()
 	}
 }
+
+// Nennen drei Unternehmen denselben Zug und liegt der Halt bei jedem 1,8 km weiter, sind der erste und der dritte 3,6 km
+// auseinander: Der dritte weicht nicht über den zweiten dem ersten (vierte Prüfung vom 25.12.2026, Befund 48).
+func TestDoppelteOhneKette(t *testing.T) {
+	for _, f := range []struct {
+		schritt float64
+		weg     []string
+	}{{0.016, []string{"B"}}, {0.008, []string{"B", "C"}}} {
+		p := testPlan(t)
+		n, h := int32(len(p.Linien)), int32(len(p.Halte))
+		nr := int32(len(p.Fahrten))
+		for i, name := range []string{"A", "B", "C"} {
+			p.Halte = append(p.Halte, Halt{ID: "K" + name, Name: "Bahnhof", Lat: 52.1 + float64(i)*f.schritt, Lon: 13, Station: -1})
+			p.Linien = append(p.Linien, Linie{ID: "K" + name, Name: "RE9", Typ: 2, Betreiber: "Bahn " + name})
+			z := []int32{uhr(9, 0), uhr(9, 10), uhr(9, 30)}
+			p.FuegeFahrt(Fahrt{ID: name, Linie: n + int32(i), Nummer: "77"}, []int32{0, h + int32(i), 3}, []uint32{1, 2, 3}, z, z)
+		}
+		p.sucheDoppelte(500)
+		var weg []string
+		for g := nr; g < nr+3; g++ {
+			if !slices.Contains(p.Aktiv(testTag), g) {
+				weg = append(weg, p.Fahrten[g].ID)
+			}
+		}
+		if !slices.Equal(weg, f.weg) || len(p.doppelteAm(testTag)[nr]) != len(f.weg) {
+			t.Errorf("je %.3f Grad weiter: weg %v, erwartet %v; zu A gehören %v", f.schritt, weg, f.weg, p.doppelteAm(testTag)[nr])
+		}
+	}
+}

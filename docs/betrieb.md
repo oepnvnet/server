@@ -791,6 +791,10 @@ und rückblickend bestmöglich.
 - `GET /bereit` (interner und öffentlicher Port) antwortet erst mit 200, wenn Fahrplan und die Tage für „jetzt“ im
   Speicher liegen; vorher 503 mit `fehlt` (etwa `["Echtzeit 2026-12-17"]`), immer mit `Cache-Control: no-store`.
   `/health` bleibt die Prüfung, ob der Dienst lebt (200, sobald der Fahrplan da ist).
+- Beide nennen unter `veraltet` jeden offenen Tag, dessen Echtzeit seit `auskunft.echtzeit_veraltet_nach` (5 Minuten) nicht
+  mehr nachlädt, etwa `["Echtzeit 2026-12-17, zuletzt nachgeladen 17.12.2026 08:05"]`. Der Status bleibt 200, denn die Seite
+  zeigt den letzten Stand. `/health` nennt je Tag auch `nachgeladen`, `am_stueck` und die letzten `fehler`. Prometheus warnt nach
+  zehn Minuten (`EchtzeitSteht`, aus `fahrtenschreiber_echtzeit_rueckstand_sekunden`).
 - `auskunft.oeffentlich_ab` sagt, ab wann der öffentliche Port Verbindungen annimmt: `start` (sofort, Vorgabe), `bereit`
   (sobald `/bereit` 200 liefert) oder `geladen` (sobald auch die Tage aus `tage_vorladen` im Speicher liegen). Einmal offen,
   bleibt er es, auch während ein neuer Fahrplan lädt. Ein Eingang mit zwei Zielen nimmt so nie eine Auskunft, die noch lädt.
@@ -887,7 +891,7 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   10.10.2026 waren alle Tage gut drei Minuten nach dem Start geladen (gut 4 GiB). Danach braucht eine neue Strecke
   von 5 bis 22 Uhr über vier Tage rund 5–10 s.
 - Speicher (seit 11.10.2026): eine Echtzeitangabe belegt 8 Byte (Abrufzeit in Schritten von
-  `auskunft.echtzeit_abruf_raster`, Vorgabe 3 s, Position und Status in einem Feld); Tage vor gestern gibt die
+  `auskunft.echtzeit_abruf_raster`, Vorgabe 5 s, Position und Status in einem Feld); Tage vor gestern gibt die
   Auskunft nach dem Laden frei von allem, was nur zum Nachladen dient (Zuordnung fremder Quellen, IRIS-Index),
   und legt ihre Änderungen am Stück ab (eine Liste je Tag mit sortiertem Verzeichnis der Fahrten, Quelle als
   Nummer). Wiederholte Angaben bleiben (seit Version 0.15.5): Aus ihnen liest die Auskunft, dass ein Zug schon da
@@ -1483,7 +1487,24 @@ Minuten) noch einmal am Stück und tritt an die Stelle des alten; ein solcher Fe
 schreibt der Faktenschreiber eine Fahrt erst, wenn der Tag nach ihrem Ende und `auskunft.verspaetung_puffer` am Stück
 geladen ist, sonst bleibt sie vorläufig. So gleichen die Fakten des Betriebs denen eines Neuaufbaus. Log „Echtzeit eines
 Tages am Stück neu geladen“. Ein voller Tag braucht auf dem Server 21 bis 40 s und so lange rund 200 MB mehr
-Arbeitsspeicher; es lädt immer nur ein Tag, das Nachladen jede Minute wartet so lange.
+Arbeitsspeicher; es lädt immer nur ein Tag, das Nachladen jede Minute läuft daneben weiter.
+
+**Jeder Tag für sich.** Seit Version 0.18.12 hält ein Tag, der sich nicht laden lässt, leer ist oder keinen Fahrplan hat, keinen
+anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
+
+- Nachladen, Laden am Stück und Fahrplan laufen getrennt, das Nachladen je Tag nebeneinander. Ein neuer Fahrplan, der
+  sich nicht laden lässt, hält die Echtzeit nicht auf.
+- Ein Tag, dessen Laden am Stück scheitert, behält seinen Stand, lädt weiter jede Minute nach und versucht es erst gleich, dann nach
+  1, 2, 4 … Minuten wieder, höchstens alle `auskunft.echtzeit_ganz_takt`. Tage ohne Fehler gehen vor.
+- Offen bleibt ein Tag, bis seine letzte Fahrt und `auskunft.verspaetung_puffer` vorbei sind, mindestens bis zum Ende des Folgetags. An
+  Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er ein letztes Mal am Stück, schließt und
+  kommt in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit dem, was
+  er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu.
+- Der Faktenschreiber schreibt jeden Tag für sich. Scheitert einer, kommt er nach den anderen wieder dran, höchstens eine Stunde
+  später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt.
+
+`TestEigenschaftenStoerungen` lässt Laden und Schreiben im Betrieb über mehrere Tage zufällig scheitern und vergleicht mit einem
+frischen Dienst; mehr Fälle mit `go test ./internal/rekonstruktion -run Stoerungen -stoerungen 1000`.
 
 (Prognosen: jede zweite Fahrt.) Dazu bekommen rund 2.000 Fahrten am Tag Echtzeit, die vorher keine hatten. Kosten: 15 MB
 Arbeitsspeicher je Tag und 14 MB für das Verzeichnis der Fahrten je offenem Tag; die Abfrage beim Nachladen braucht 0,08 s
@@ -1977,7 +1998,8 @@ sind; jede Fahrt genau einmal, alle ihre Halte in einer Runde, alle Zeilen einer
   dem Beginn des Tages. Bricht das Verdichten ab, holt die nächste Runde es nach.
 - Hat der Fahrplan an einem Tag keine Fahrt, bleibt der Tag offen, und jede Runde meldet den Fehler; die anderen Tage
   entstehen trotzdem.
-- Ein Fahrplan, der heute noch keine Fahrt hat, gilt erst ab seinem ersten Tag; bis dahin bleibt der bisherige. Kennt der
+- Ein Fahrplan, der heute noch keine Fahrt hat, gilt erst ab seinem ersten Tag; bis dahin bleibt der bisherige. Nach
+  einem Neustart lädt die Auskunft dafür die Version davor. Kennt der
   geltende einen offenen Tag nicht mehr, schließt ihn 72 Stunden nach seinem Beginn der Fahrplan, mit dem er begann. DELFI
   reicht 15 Tage zurück, dort kommt beides nicht vor.
 - Kommt ein neuer Fahrplan (DELFI sonntags gegen 1:20 Uhr), entstehen die noch offenen Tage davor ganz neu, Log „Neuer
