@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.12 (25.12.2026)
+
 - Ein Tag, der sich nicht laden oder schreiben lässt, hält keinen anderen mehr auf: Er behält seinen Stand, lädt weiter jede
   Minute nach und versucht es in wachsenden Abständen wieder. Steht das Nachladen, nennen `/health` und `/bereit` den Tag, und
   Prometheus warnt. (`auskunft.echtzeit_abschluss_frist`, `auskunft.echtzeit_veraltet_nach`)
