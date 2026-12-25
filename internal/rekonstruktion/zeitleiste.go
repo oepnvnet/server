@@ -250,7 +250,7 @@ type Zeitleiste struct {
 	// laufendes Nachladen ab.
 	abgeloest atomic.Bool
 	nachStop  atomic.Pointer[context.CancelCauseFunc]
-	// bestaetigt: Seit dem Laden am Stück lud der Tag mindestens einmal nach. Erst dann ist auch da, was kam, während er gelesen und
+	// bestaetigt: Seit dem Laden am Stück lud der Tag mindestens einmal nach, zuletzt mit Erfolg. Erst dann ist auch da, was kam, während er gelesen und
 	// getauscht wurde; so lange wird keine Fahrt endgültig, und der Tag schließt nicht.
 	bestaetigt atomic.Bool
 

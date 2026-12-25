@@ -37,7 +37,7 @@ func LeserAnweisungen(datenbank, benutzer, passwort string, maxDauer time.Durati
 	}
 	tabellen := slices.Clone(leserTabellen)
 	for _, t := range faktenTabellen() {
-		tabellen = append(tabellen, Aktuell(t))
+		tabellen = append(tabellen, Offen(t), Aktuell(t)) // solange die zweite eine Sicht ist, liest sie die erste mit den Rechten des Lesers
 	}
 	for _, t := range tabellen {
 		a = append(a, fmt.Sprintf("GRANT SELECT ON %s.%s TO %s", datenbank, t, benutzer))

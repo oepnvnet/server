@@ -52,11 +52,11 @@ func (c *ClickHouse) LoescheAnkunftTag(ctx context.Context, tag time.Time) error
 	c.bauMu.Lock()
 	defer c.bauMu.Unlock()
 	for _, t := range faktenTabellen() {
-		a, err := c.aufbauVon(ctx, t)
+		a, err := c.aufbauVon(ctx, t, Aktuell(t))
 		if err != nil {
 			return err
 		}
-		ziele := []string{t}
+		ziele := []string{t, Offen(t)}
 		if a.eigeneDaten {
 			ziele = append(ziele, Aktuell(t))
 		}

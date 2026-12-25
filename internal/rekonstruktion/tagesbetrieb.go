@@ -151,6 +151,7 @@ func (a *Auskunft) ladeNach(ctx context.Context) error {
 			err := a.ladeEchtzeit(lauf, p, z)
 			if err != nil { // ein Teil kam vielleicht an: Das nächste Mal liest noch einmal ab demselben Stand
 				z.setzeZurueck(ab)
+				z.bestaetigt.Store(false) // Fehlt etwas, wird nichts endgültig, und der Tag schließt nicht
 			} else {
 				z.setzeZurueck(nil)
 			}
@@ -315,7 +316,8 @@ func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) err
 const nachholenHoechstens = time.Minute
 
 // holeNach lädt in neu, was seit ab dazukam. ab ist der Stand des bisherigen Tages, bevor neu zu lesen begann: Alles, was der
-// seither nachlud, ist mindestens so jung, auch wenn neu schon Jüngeres kennt.
+// seither nachlud, ist mindestens so jung, auch wenn neu schon Jüngeres kennt. Das erste Nachladen danach beginnt noch einmal dort:
+// Was erst beim Tausch kam, kann ebenso älter sein.
 func (a *Auskunft) holeNach(ctx context.Context, p *Fahrplan, neu *Zeitleiste, ab map[string]uint32) error {
 	ctx, stop := context.WithTimeout(ctx, nachholenHoechstens)
 	defer stop()
@@ -324,8 +326,7 @@ func (a *Auskunft) holeNach(ctx context.Context, p *Fahrplan, neu *Zeitleiste, a
 	if err := a.ladeEchtzeit(ctx, p, neu); err != nil {
 		return err
 	}
-	neu.setzeZurueck(nil)
-	neu.frisch.Store(beginn.Unix())
+	neu.frisch.Store(beginn.Unix()) // zurueck bleibt: Auch das nächste Nachladen liest noch einmal ab dort
 	return nil
 }
 

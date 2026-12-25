@@ -160,7 +160,7 @@ func TestCHQuelleEcht(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if s, err := quelle.FaktenStand(ctx, DatumAus(tag)); err != nil || s != (FaktenStand{1000, true, "q v1", 7}) {
+	if s, err := quelle.FaktenStand(ctx, DatumAus(tag)); err != nil || s != (FaktenStand{1000, true, "q v1", 7, 0}) {
 		t.Fatalf("Stand der Fakten: %+v %v", s, err)
 	}
 	m, err := quelle.Meldungen(ctx, []string{q}, []string{"T1"}, []string{"L"}, abgerufen, abgerufen.Add(time.Hour))

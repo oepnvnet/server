@@ -24,6 +24,7 @@ type FaktenStand struct {
 	Abgeschlossen bool   // alle Fahrten stehen, auch in den verdichteten Tabellen
 	Fahrplan      string // Quelle und Version, mit der sie geschrieben sind
 	Zeilen        uint64 // seit dem Beginn des Tages geschrieben
+	Vorhanden     uint64 // so viele endgültige Zeilen des Tages stehen da
 }
 
 // Faktenziel nimmt die Zeilen von ankunft und den Stand je Tag auf (ClickHouse oder eine Fälschung in Tests).
@@ -33,7 +34,7 @@ type Faktenziel interface {
 	SetzeFaktenStand(ctx context.Context, tag Datum, fahrplan string, bis int64, abgeschlossen bool, zeilen uint64) error
 
 	// Ein Tag, der ganz neu entsteht: seine endgültigen Zeilen kommen erst daneben und ersetzen dann alle bisherigen. Bevor sie das
-	// tun, setzt TauscheFeste den Stand auf fahrplan und null; bricht es ab, zählen sie nicht.
+	// tun, setzt TauscheFeste hinter den Fahrplan im Stand datenbank.NeuMarke; bricht es ab, zählen sie nicht.
 	BeginneFeste(ctx context.Context, tag Datum) error
 	SchreibeFeste(ctx context.Context, tag Datum, zeilen [][]any) error
 	TauscheFeste(ctx context.Context, tag Datum, fahrplan string, verdichten bool) error
@@ -125,14 +126,14 @@ func (fs *Faktenschreiber) verwirfVorgemerkte(ctx context.Context) error {
 	return errors.Join(fehler...)
 }
 
-// verwirf setzt den Stand eines Tages auf null. Der Fahrplan bleibt stehen: Kennt der geltende den Tag nicht mehr, entsteht er mit
-// diesem neu.
+// verwirf vermerkt im Stand eines Tages, dass seine endgültigen Zeilen nicht zählen. Der Fahrplan bleibt stehen: Kennt der geltende
+// den Tag nicht mehr, entsteht er mit diesem neu.
 func (fs *Faktenschreiber) verwirf(ctx context.Context, tag Datum) error {
 	stand, err := fs.ziel.FaktenStand(ctx, tag)
 	if err != nil || stand.Fahrplan == "" {
 		return err
 	}
-	if err := fs.ziel.SetzeFaktenStand(ctx, tag, stand.Fahrplan, 0, false, 0); err != nil {
+	if err := fs.ziel.SetzeFaktenStand(ctx, tag, strings.TrimSuffix(stand.Fahrplan, datenbank.NeuMarke)+datenbank.NeuMarke, 1, false, stand.Zeilen); err != nil {
 		return err
 	}
 	fs.meldeNeu(tag)
@@ -321,6 +322,12 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 	if err != nil || stand.Abgeschlossen {
 		return err
 	}
+	// Die endgültigen Zeilen zählen nicht, wenn der Tag neu entstehen soll oder das dabei abbrach, und wenn weniger da sind, als der
+	// Stand sagt (eine ältere Version brach beim Ersetzen ab).
+	bisher, marke := strings.CutSuffix(stand.Fahrplan, datenbank.NeuMarke)
+	if stand.Fahrplan = bisher; marke || stand.Vorhanden < stand.Zeilen {
+		stand.Bis = 0
+	}
 	// ohne Fahrplan bleibt der Tag offen: Mit null Zeilen abgeschlossen fehlte er für immer, ohne dass es jemand merkt
 	p := r.p
 	var z *Zeitleiste
@@ -359,8 +366,8 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 		return err
 	}
 	// Ein neuer Fahrplan nennt Fahrten mit anderen Kennungen und Zeiten: An seinem Rest des Tages ständen einige doppelt und andere
-	// gar nicht (19.12.2026). Der ganze Tag entsteht deshalb mit dem neuen. Steht der Stand auf null, sind alle endgültigen Zeilen
-	// Reste eines abgebrochenen Anfangs.
+	// gar nicht (19.12.2026). Der ganze Tag entsteht deshalb mit dem neuen. Ebenso, wenn die endgültigen Zeilen nicht
+	// zählen.
 	neu, wechsel := stand.Bis == 0 || stand.Fahrplan != fahrplan, stand.Bis > 0 && stand.Fahrplan != fahrplan
 	if neu {
 		if wechsel {
@@ -376,8 +383,8 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 			neuBis = stand.Bis
 		}
 	}
-	// Reihenfolge: endgültige Zeilen, verdichtete, Stand, dann der ganze Tag für die Leser, zuletzt „abgeschlossen“. Was davor
-	// abbricht, holt die nächste Runde nach; die Leser behalten so lange den Tag von vorher.
+	// Reihenfolge: endgültige Zeilen, verdichtete, der ganze Tag für die Leser, zuletzt der Stand. Was davor abbricht, holt die nächste
+	// Runde nach; die Leser behalten so lange den Tag von vorher. Erst mit dem Stand merkt sich der Editor Antworten für länger.
 	var n uint64
 	switch {
 	case neu:
@@ -399,21 +406,18 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 	default:
 		return fs.zeigeTag(ctx, r, k, stand.Bis)
 	}
-	fertig := neuBis >= ende
-	if err := fs.ziel.SetzeFaktenStand(ctx, tag, fahrplan, neuBis, false, stand.Zeilen+n); err != nil {
-		if !neu {
+	fertig := neuBis >= ende // erst, wenn auch die verdichteten Tabellen stimmen und die Leser den ganzen Tag sehen (neuaufbau.sh tauscht danach)
+	if err = fs.zeigeTag(ctx, r, k, neuBis); err == nil {
+		err = fs.ziel.SetzeFaktenStand(ctx, tag, fahrplan, neuBis, fertig, stand.Zeilen+n)
+	}
+	if err != nil {
+		if delete(fs.sauber, tag); !neu { // endgültige Zeilen, von denen der Stand nichts weiß
 			fs.merkePruefen(tag)
 		}
 		return err
 	}
 	if n > 0 || fertig {
 		a.log.Info("Faktentabelle geschrieben", "tag", tag.String(), "zeilen", n, "abgeschlossen", fertig)
-	}
-	if err := fs.zeigeTag(ctx, r, k, neuBis); err != nil {
-		return err
-	}
-	if fertig { // erst, wenn auch die verdichteten Tabellen stimmen und die Leser den ganzen Tag sehen (neuaufbau.sh tauscht danach)
-		return fs.ziel.SetzeFaktenStand(ctx, tag, fahrplan, neuBis, true, stand.Zeilen+n)
 	}
 	return nil
 }
@@ -656,7 +660,7 @@ var abfrageFaktenStand = datenbank.Benenne("fakten_stand")
 func (q CHQuelle) FaktenStand(ctx context.Context, tag Datum) (FaktenStand, error) {
 	var s FaktenStand
 	rows, err := q.CH.Zeilen(ctx, abfrageFaktenStand, `SELECT toInt64(toUnixTimestamp(argMax(bis, geschrieben))), argMax(abgeschlossen, geschrieben) = 1,
-		argMax(fahrplan, geschrieben), argMax(zeilen, geschrieben) FROM ankunft_lauf WHERE tag = ? GROUP BY tag`, tag.Zeit())
+		argMax(fahrplan, geschrieben), argMax(zeilen, geschrieben), assumeNotNull((SELECT count() FROM ankunft WHERE tag = ?)) FROM ankunft_lauf WHERE tag = ? GROUP BY tag`, tag.Zeit(), tag.Zeit())
 	if err != nil {
 		return s, fmt.Errorf("Stand der Faktentabelle für den %s lässt sich nicht lesen: %w", tag, err)
 	}
@@ -664,7 +668,7 @@ func (q CHQuelle) FaktenStand(ctx context.Context, tag Datum) (FaktenStand, erro
 	if !rows.Next() {
 		return s, rows.Err()
 	}
-	if err := rows.Scan(&s.Bis, &s.Abgeschlossen, &s.Fahrplan, &s.Zeilen); err != nil {
+	if err := rows.Scan(&s.Bis, &s.Abgeschlossen, &s.Fahrplan, &s.Zeilen, &s.Vorhanden); err != nil {
 		return s, fmt.Errorf("Stand der Faktentabelle für den %s ist nicht lesbar: %w", tag, err)
 	}
 	return s, nil

@@ -52,7 +52,7 @@ func rundeGanz(fs *Faktenschreiber) error {
 
 func (f *faktenSpeicher) FaktenStand(_ context.Context, d Datum) (FaktenStand, error) {
 	s := f.stand[d]
-	return FaktenStand{Bis: s[0], Abgeschlossen: s[1] == 1, Fahrplan: f.mit[d], Zeilen: f.n[d]}, nil
+	return FaktenStand{Bis: s[0], Abgeschlossen: s[1] == 1, Fahrplan: f.mit[d], Zeilen: f.n[d], Vorhanden: uint64(zeilenAm(f, d))}, nil
 }
 
 func (f *faktenSpeicher) SchreibeFakten(_ context.Context, z [][]any) error {
@@ -87,7 +87,7 @@ func (f *faktenSpeicher) SchreibeFeste(_ context.Context, d Datum, z [][]any) er
 }
 
 func (f *faktenSpeicher) TauscheFeste(ctx context.Context, d Datum, fahrplan string, _ bool) error {
-	f.SetzeFaktenStand(ctx, d, fahrplan, 0, false, 0)
+	f.SetzeFaktenStand(ctx, d, fahrplan+datenbank.NeuMarke, 1, false, 0)
 	f.setzeEin(d)
 	return nil
 }
@@ -419,6 +419,7 @@ type offenerSpeicher struct {
 	offen, bau, aktuell map[Datum][][]any
 	doppelt             []string // Zeilen, die Leser je doppelt sahen
 	weniger             []string // Tage, die beim Tausch je Zeilen verloren
+	zuFrueh             []string // Stände, die kamen, bevor Leser den Tag sahen
 	abbruch             func(was string) error
 }
 
@@ -491,7 +492,7 @@ func (o *offenerSpeicher) TauscheFeste(ctx context.Context, d Datum, fahrplan st
 	if err := o.breche("endgültige"); err != nil {
 		return err
 	}
-	o.faktenSpeicher.SetzeFaktenStand(ctx, d, fahrplan, 0, false, 0)
+	o.faktenSpeicher.SetzeFaktenStand(ctx, d, fahrplan+datenbank.NeuMarke, 1, false, 0)
 	if err := o.breche("endgültige"); err != nil {
 		return err
 	}
@@ -513,6 +514,9 @@ func (o *offenerSpeicher) SchreibeFakten(ctx context.Context, z [][]any) error {
 func (o *offenerSpeicher) SetzeFaktenStand(ctx context.Context, d Datum, fahrplan string, bis int64, ab bool, n uint64) error {
 	if err := o.breche("stand"); err != nil {
 		return err
+	}
+	if n := zeilenAm(o.faktenSpeicher, d) + len(o.offen[d]); bis > 1 && n != len(o.aktuell[d]) { // Befund 74: der Stand vor den Lesern
+		o.zuFrueh = append(o.zuFrueh, fmt.Sprintf("%s: Leser sehen %d von %d Zeilen", d, len(o.aktuell[d]), n))
 	}
 	return o.faktenSpeicher.SetzeFaktenStand(ctx, d, fahrplan, bis, ab, n)
 }
@@ -597,7 +601,7 @@ func TestFaktenVorlaeufigScheitert(t *testing.T) {
 	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
-	if g, x := halteJe(ziel.zeilen, testTag), halteJe(ziel.aktuell[testTag], testTag); g != ganz || x != ganz || len(ziel.doppelt)+len(ziel.weniger) > 0 || ziel.stand[testTag][1] != 1 {
+	if g, x := halteJe(ziel.zeilen, testTag), halteJe(ziel.aktuell[testTag], testTag); g != ganz || x != ganz || len(ziel.doppelt)+len(ziel.weniger)+len(ziel.zuFrueh) > 0 || ziel.stand[testTag][1] != 1 {
 		t.Fatalf("endgültig %s, Leser sehen %s, doppelt %v, weniger %v", g, x, ziel.doppelt, ziel.weniger)
 	}
 }

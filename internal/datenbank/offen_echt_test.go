@@ -3,6 +3,7 @@ package datenbank
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"slices"
@@ -13,7 +14,10 @@ import (
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
-var abfrageTestOffen = Benenne("test_offen")
+var (
+	abfrageTestOffen = Benenne("test_offen")
+	jedeAnweisung    = flag.Bool("jede-anweisung", false, "die Abbruchtests brechen vor jeder Anweisung ab, nicht nur an den wichtigen (rund zwei Minuten)")
+)
 
 // Läuft nur mit einem echten Server: FS_TEST_CLICKHOUSE=host:port, FS_TEST_CLICKHOUSE_PASSWORT.
 // Der Leser des Editors sieht in <tabelle>_aktuell immer einen ganzen Tag aus endgültigen und vorläufigen Zeilen; er wechselt erst
@@ -230,6 +234,7 @@ func testHalte(tag time.Time, fahrt string, n int) (z [][]any) {
 // Leser sehen in jeder Tabelle den alten Tag (9 Halte) oder den neuen (8), nie beide und nie einen halben. Nach einem Neustart
 // holt dieselbe Runde alles nach, und es bleibt nichts liegen.
 func TestTauschAbbruchUeberallEcht(t *testing.T) {
+	t.Parallel()
 	ctx, c, halte := tauschDatenbank(t)
 	tag := time.Date(2030, 2, 4, 0, 0, 0, 0, time.UTC)
 	runde := func(fahrplan string, fest, offen [][]any) error {
@@ -237,12 +242,12 @@ func TestTauschAbbruchUeberallEcht(t *testing.T) {
 			func() error { return c.BeginneFeste(ctx, tag) },
 			func() error { return c.SchreibeFeste(ctx, tag, fest) },
 			func() error { return c.TauscheFeste(ctx, tag, fahrplan, true) },
-			func() error {
-				return c.SetzeAnkunftStand(ctx, tag, fahrplan, tag.Add(9*time.Hour), false, uint64(len(fest)))
-			},
 			func() error { return c.BeginneOffene(ctx, tag) },
 			func() error { return c.SchreibeOffene(ctx, tag, offen) },
 			func() error { return c.TauscheOffene(ctx, tag, true) },
+			func() error { // zuletzt, wie der Faktenschreiber
+				return c.SetzeAnkunftStand(ctx, tag, fahrplan, tag.Add(9*time.Hour), false, uint64(len(fest)))
+			},
 		} {
 			if err := schritt(); err != nil {
 				return err
@@ -270,8 +275,9 @@ func TestTauschAbbruchUeberallEcht(t *testing.T) {
 	}
 	c.abbruch = nil
 	stellen := 0
-	for k, s := range anweisungen { // vor und nach jedem Tausch, beim Bauen genügt jede zehnte
-		if k%10 != 0 && !strings.Contains(s, "REPLACE PARTITION") && !strings.Contains(anweisungen[k-1], "REPLACE PARTITION") {
+	tausch := func(k int) bool { return strings.Contains(anweisungen[k], "REPLACE PARTITION") }
+	for k := range anweisungen { // vor dem ersten, nach dem letzten Tausch eines Blocks und vor jeder zwölften; -jede-anweisung: überall
+		if !*jedeAnweisung && k%12 != 0 && (k == 0 || tausch(k) == tausch(k-1)) {
 			continue
 		}
 		stellen++
@@ -288,6 +294,11 @@ func TestTauschAbbruchUeberallEcht(t *testing.T) {
 		if err == nil {
 			t.Fatalf("Anweisung %d: kein Abbruch", k)
 		}
+		// Eine ältere Version hängt bei null an: Dann darf keine endgültige Zeile da sein
+		if x, err := c.AlsText(ctx, abfrageTestOffen, "SELECT toString(toUInt8(argMax(bis, geschrieben) = toDateTime(0, 'UTC') AND assumeNotNull((SELECT count() FROM ankunft)) > 0)), argMax(fahrplan, geschrieben), assumeNotNull((SELECT arrayStringConcat(groupUniqArray(fahrt)) FROM ankunft)) FROM ankunft_lauf"); err != nil || x[1][0] != "0" ||
+			x[1][1] == "a" && x[1][2] != "a" || x[1][1] == "b" && x[1][2] != "c" {
+			t.Fatalf("Abbruch bei Anweisung %d: Der Stand passt nicht zu den endgültigen Zeilen: %v %v", k, x, err)
+		}
 		for _, wann := range []string{"danach", "nach dem Neustart"} {
 			w := strings.Fields(halte())
 			for i, x := range w {
@@ -300,6 +311,11 @@ func TestTauschAbbruchUeberallEcht(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		// Weg zurück an dieser Stelle: Eine ältere Version sieht mindestens einen der beiden Tage ganz
+		aeltereVersion(t, c)
+		if x, err := c.AlsText(ctx, abfrageTestOffen, "SELECT toString(greatest(uniqExactIf((fahrt, pos), fahrt IN ('a', 'b')) = 9, uniqExactIf((fahrt, pos), fahrt IN ('c', 'd')) = 8)) FROM ankunft_aktuell"); err != nil || x[1][0] != "1" {
+			t.Fatalf("Abbruch bei Anweisung %d, Weg zurück: %v %v", k, x, err)
+		}
 		if err := runde("b", testHalte(tag, "c", 6), testHalte(tag, "d", 2)); err != nil {
 			t.Fatal(err)
 		}
@@ -307,102 +323,221 @@ func TestTauschAbbruchUeberallEcht(t *testing.T) {
 			t.Fatalf("Abbruch bei Anweisung %d, nachgeholt: %s", k, g)
 		}
 	}
-	if stellen < 12 {
+	if stellen < 8 {
 		t.Fatalf("nur %d Stellen", stellen)
 	}
-	if x, err := c.AlsText(ctx, abfrageTestOffen, "SELECT count() FROM system.tables WHERE database = currentDatabase() AND (name LIKE '%bau%' OR name LIKE '%offen%')"); err != nil || x[1][0] != "0" {
+	if x, err := c.AlsText(ctx, abfrageTestOffen, "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name LIKE '%bau%'"); err != nil || x[1][0] != "0" {
 		t.Fatalf("Reste: %v %v", x, err)
 	}
 }
 
-// Umzug von einer Version, in der <tabelle>_aktuell eine Sicht auf ankunft und ankunft_offen war, und der Weg zurück: Vorläufige Zeilen
-// offener Tage kommen mit, Reste an abgeschlossenen nicht, und wer nicht schreibt, stellt nichts um.
+// aeltereVersion macht aus den aktuellen Tabellen wieder Sichten, mit denselben Anweisungen wie Version 0.18.18 beim Start.
+func aeltereVersion(t *testing.T, c *ClickHouse) {
+	t.Helper()
+	for _, x := range faktenTabellen() {
+		if o, err := c.aufbauVon(context.Background(), x, Offen(x)); err != nil || !o.passt() {
+			t.Fatalf("Version 0.18.18 ersetzte %s durch eine leere: %+v %v", Offen(x), o, err)
+		}
+		if err := c.conn.Exec(context.Background(), abfrageTestOffen, "CREATE OR REPLACE TABLE "+Aktuell(x)+" AS "+x+" ENGINE = Merge(currentDatabase(), '^"+x+"(_offen)?$')"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Umzug von Version 0.18.18 in jedem Zustand, den sie hinterlassen kann, abgebrochen vor jeder einzelnen Anweisung, zurück und noch
+// einmal vor (siebte Prüfung vom 25.12.2026, Befunde 72, 73 und 78): Leser sehen jeden Tag mit denselben Zeilen wie davor.
 func TestAktuelleUmstellenEcht(t *testing.T) {
-	ctx, c, halte := tauschDatenbank(t)
+	t.Parallel()
+	ctx, c, _ := tauschDatenbank(t)
 	exec := func(sql string) {
 		t.Helper()
 		if err := c.conn.Exec(ctx, abfrageTestOffen, sql); err != nil {
 			t.Fatal(err)
 		}
 	}
-	zu, offen := time.Date(2030, 2, 3, 0, 0, 0, 0, time.UTC), time.Date(2030, 2, 4, 0, 0, 0, 0, time.UTC)
-	for _, x := range faktenTabellen() {
-		exec("CREATE TABLE " + Offen(x) + " AS " + x)
+	const n = 6
+	type zeilen = map[string]int // Fahrt → Halte
+	erster := time.Date(2030, 2, 1, 0, 0, 0, 0, time.UTC)
+	tage := []struct {
+		was           string
+		fest, offen   zeilen
+		plan          string // im Stand
+		bis           int    // Stunde, 0: null
+		zu            bool
+		danach, zeile string // Fahrplan im Stand nach der Umstellung, Fahrplan der Zeilen
+	}{
+		{"abgeschlossen", zeilen{"a": n}, nil, "q a", 9, true, "q a", "q a"},
+		{"abgeschlossen, mit Resten", zeilen{"a": n}, zeilen{"a": n}, "q a", 9, true, "q a", "q a"},
+		{"offen", zeilen{"a": n}, zeilen{"b": 2}, "q a", 9, false, "q a", "q a"},
+		{"offen, noch nichts endgültig", nil, zeilen{"b": 2}, "q a", 0, false, "q a", "q a"},
+		{"nach einem Fahrplanwechsel", nil, zeilen{"a": n, "b": 1}, "", 0, false, "q b", "q b"},
+		{"danach abgebrochen", zeilen{"a": 3}, zeilen{"a": n, "b": 1}, "", 0, false, "q b" + NeuMarke, "q b"},
+		{"beim Ersetzen abgebrochen", zeilen{"alt": n}, zeilen{"a": n, "b": 1}, "q a", 9, false, "q a", "q b"},
+		{"endgültige halb geschrieben", zeilen{"a": n, "c": 2}, zeilen{"b": 1}, "q a", 9, false, "q a", "q a"},
+		{"nie geschrieben", nil, nil, "", 0, false, "", ""},
 	}
-	for _, x := range []struct {
-		tag  time.Time
-		n    int
-		wohl bool
-	}{{zu, 5, true}, {offen, 3, false}} {
-		for i, ziel := range []string{"ankunft", Offen("ankunft")} { // am abgeschlossenen Tag liegen dieselben Fahrten noch vorläufig da
-			fahrt := []string{"a", map[bool]string{true: "a", false: "b"}[x.wohl]}[i]
-			if err := c.schreibeNach(ctx, "ankunft", ziel, testHalte(x.tag, fahrt, x.n)); err != nil {
+	staende := func() {
+		t.Helper()
+		exec("TRUNCATE TABLE ankunft_lauf")
+		for i, x := range tage {
+			if err := c.SetzeAnkunftStand(ctx, erster.AddDate(0, 0, i), x.plan, time.Unix(0, 0).Add(time.Duration(min(x.bis, 1))*time.Duration(erster.AddDate(0, 0, i).Unix()+int64(x.bis)*3600)*time.Second), x.zu, 0); err != nil {
 				t.Fatal(err)
 			}
+		}
+	}
+	for i, x := range tage {
+		tag := erster.AddDate(0, 0, i)
+		for j, m := range []zeilen{x.fest, x.offen} {
+			ziel := []func(string) string{func(t string) string { return t }, Offen}[j]
+			for fahrt, k := range m {
+				z := testHalte(tag, fahrt, k)
+				for _, y := range z {
+					y[slices.Index(Spalten["ankunft"], "fahrplan")] = x.zeile
+				}
+				if err := c.schreibeNach(ctx, "ankunft", ziel("ankunft"), z); err != nil {
+					t.Fatal(err)
+				}
+			}
 			for _, v := range Verdichtungen {
-				bau := map[bool]string{true: v.Tabelle, false: Offen(v.Tabelle)}[i == 0]
-				for _, sql := range v.verdichteNach(bau, ziel, x.tag) {
+				for _, sql := range v.verdichteNach(ziel(v.Tabelle), ziel("ankunft"), tag) {
 					exec(sql)
 				}
 			}
 		}
-		if err := c.SetzeAnkunftStand(ctx, x.tag, "a", x.tag.Add(9*time.Hour), x.wohl, uint64(x.n)); err != nil {
+	}
+	// bild nennt je Tag, was Leser sehen: Zeilen und Inhalt in ankunft, Halte je verdichteter Tabelle
+	bild := func() []string {
+		t.Helper()
+		x, err := c.AlsText(ctx, abfrageTestOffen, "SELECT toString(tag), toString(count()), toString(sum(cityHash64(fahrt, pos, verspaetung_s))) FROM ankunft_aktuell GROUP BY tag ORDER BY tag")
+		if err != nil {
 			t.Fatal(err)
+		}
+		var aus []string
+		for _, z := range x[1:] {
+			s := strings.Join(z, " ")
+			for _, v := range Verdichtungen {
+				h, err := c.AlsText(ctx, abfrageTestOffen, "SELECT toString(sum(halte)) FROM "+Aktuell(v.Tabelle)+" WHERE tag = '"+z[0]+"'")
+				if err != nil {
+					t.Fatal(err)
+				}
+				s += " " + h[1][0]
+			}
+			aus = append(aus, s)
+		}
+		return aus
+	}
+	aeltereVersion(t, c)
+	staende()
+	soll := bild()
+	if len(soll) != len(tage)-1 {
+		t.Fatalf("Ausgangslage: %v", soll)
+	}
+	mitResten := slices.Clone(soll) // Reste an abgeschlossenen Tagen zählte 0.18.18 doppelt; das endet mit der Umstellung
+	mitResten[1] = tagText(erster.AddDate(0, 0, 1)) + strings.TrimPrefix(soll[0], tagText(erster))
+	pruefe := func(wann string, soll []string) {
+		t.Helper()
+		ist := bild()
+		for i := range soll {
+			if i >= len(ist) || ist[i] != soll[i] {
+				t.Fatalf("%s, Tag „%s“:\n%v\nerwartet\n%v", wann, tage[i].was, ist, soll)
+			}
 		}
 	}
 	if err := c.legeAktuelleAn(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if a, err := c.aufbauVon(ctx, "ankunft"); err != nil || a.eigeneDaten {
+	if a, err := c.aufbauVon(ctx, "ankunft", Aktuell("ankunft")); err != nil || a.eigeneDaten {
 		t.Fatalf("Ein Dienst, der nicht schreibt, hat umgestellt: %+v %v", a, err)
+	}
+	stand := func(wann string) {
+		t.Helper()
+		for i, x := range tage {
+			var plan string
+			var nulls, fest uint64
+			tag := tagText(erster.AddDate(0, 0, i))
+			if err := c.conn.QueryRow(ctx, abfrageTestOffen, "SELECT argMax(fahrplan, geschrieben), toUInt64(argMax(bis, geschrieben) = toDateTime(0, 'UTC')), assumeNotNull((SELECT count() FROM ankunft WHERE tag = '"+tag+"')) FROM ankunft_lauf WHERE tag = '"+tag+"'").Scan(&plan, &nulls, &fest); err != nil {
+				t.Fatal(err)
+			}
+			if plan != x.danach || nulls == 1 && fest > 0 {
+				t.Fatalf("%s, Tag „%s“: Stand %q, auf null %d, endgültige Zeilen %d", wann, x.was, plan, nulls, fest)
+			}
+		}
+	}
+	var anweisungen []string
+	c.abbruch = func(s string) error { anweisungen = append(anweisungen, s); return nil }
+	if err := c.RichteAktuelleEin(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.abbruch = nil
+	pruefe("umgestellt", mitResten)
+	stand("umgestellt")
+	if len(anweisungen) < 40 {
+		t.Fatalf("nur %d Anweisungen", len(anweisungen))
+	}
+	for k := range anweisungen {
+		if !*jedeAnweisung && k%20 != 0 && (k == 0 || !strings.Contains(anweisungen[k-1], "EXCHANGE")) {
+			continue
+		}
+		aeltereVersion(t, c)
+		staende()
+		i := 0
+		c.abbruch = func(string) error {
+			if i++; i > k {
+				return errors.New("Strom weg")
+			}
+			return nil
+		}
+		err := c.RichteAktuelleEin(ctx)
+		c.abbruch = nil
+		if err == nil {
+			t.Fatalf("Anweisung %d: kein Abbruch", k)
+		}
+		if k%2 == 0 { // zurück und noch einmal vor
+			aeltereVersion(t, c)
+			pruefe(fmt.Sprintf("Abbruch bei %d, zurück", k), soll)
+		}
+		if err := c.RichteAktuelleEin(ctx); err != nil {
+			t.Fatal(err)
+		}
+		pruefe(fmt.Sprintf("Abbruch bei %d, neu gestartet", k), mitResten)
+	}
+	stand("nach Abbrüchen")
+
+	// Neue Spalte: Auch vorläufige Zeilen bleiben, die kein Fahrplan mehr neu schreibt
+	exec("ALTER TABLE ankunft ADD COLUMN neu UInt8")
+	if err := c.legeAktuelleAn(ctx); err != nil {
+		t.Fatal(err)
 	}
 	if err := c.RichteAktuelleEin(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if g := halte(); g != halteText(11, 8) { // 5 am ersten Tag, 3 + 3 am zweiten
-		t.Fatalf("umgestellt: %s", g)
-	}
-	if x, err := c.AlsText(ctx, abfrageTestOffen, "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name LIKE '%offen%'"); err != nil || x[1][0] != "0" {
-		t.Fatalf("Tabellen übrig: %v %v", x, err)
-	}
-	// Abgeschlossene Tage folgen ihrer Faktentabelle, offene nicht
-	for _, x := range []time.Time{zu, offen} {
-		if err := c.Schreibe(ctx, "ankunft", testHalte(x, "c", 2)); err != nil {
-			t.Fatal(err)
-		}
-		if err := c.VerdichteAnkunft(ctx, x); err != nil {
-			t.Fatal(err)
-		}
-	}
+	pruefe("neue Spalte", mitResten)
+
+	// Abgeschlossene Tage folgen ihrer Faktentabelle, aber nie zu weniger Halten; offene setzt nur die Runde neu ein
+	zu, offen := erster, erster.AddDate(0, 0, 2)
+	exec("ALTER TABLE ankunft DROP PARTITION '" + tagText(zu) + "'")
+	exec("ALTER TABLE ankunft_linie DROP PARTITION '" + tagText(zu) + "'")
+	exec("ALTER TABLE ankunft DROP PARTITION '" + tagText(offen) + "'")
 	if err := c.GleicheAktuelleAb(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if g := halte(); g != halteText(13, 12) {
-		t.Fatalf("abgeglichen: %s", g)
+	pruefe("endgültige Zeilen verschwunden", mitResten)
+	if err := c.Schreibe(ctx, "ankunft", testHalte(zu, "c", n+2)); err != nil {
+		t.Fatal(err)
 	}
-	// Baut der Abgleich nach einem Start einen abgeschlossenen Tag neu, sehen Leser ihn sofort
-	exec("ALTER TABLE ankunft_linie DROP PARTITION '" + tagText(zu) + "'")
-	exec("ALTER TABLE ankunft_linie_aktuell DROP PARTITION '" + tagText(zu) + "'")
-	if b, err := c.PruefeVerdichtung(ctx, zu, false, false, 2); err != nil || !slices.Contains(b.NeuGebaut, "ankunft_linie") {
+	if b, err := c.PruefeVerdichtung(ctx, zu, false, false, 2); err != nil || len(b.NeuGebaut) != len(Verdichtungen) { // wie der Abgleich nach einem Start
 		t.Fatal(b, err)
 	}
-	if g := halte(); g != halteText(13, 12) {
-		t.Fatalf("nach dem Abgleich: %s", g)
+	if g := strings.Fields(bild()[0]); g[1] != fmt.Sprint(n+2) || g[3] != g[1] || g[len(g)-1] != g[1] {
+		t.Fatalf("mehr endgültige Halte: %v", g)
 	}
-	// Ein Dienst mit älterer Version macht wieder Sichten daraus; die nächste Runde stellt sie um
-	for _, x := range faktenTabellen() {
-		exec("CREATE OR REPLACE TABLE " + Aktuell(x) + " AS " + x + " ENGINE = Merge(currentDatabase(), '^" + x + "(_offen)?$')")
-	}
-	if err := c.BeginneOffene(ctx, offen); err != nil {
+
+	// Bricht ein Dienst zwischen den Tauschen ab, zählen nach dem Start alle Tabellen dieselben Halte (Befund 79)
+	exec("ALTER TABLE ankunft_linie_aktuell DROP PARTITION '" + tagText(offen) + "'")
+	if err := c.RichteAktuelleEin(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SchreibeOffene(ctx, offen, testHalte(offen, "b", 4)); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.TauscheOffene(ctx, offen, true); err != nil {
-		t.Fatal(err)
-	}
-	if g := halte(); g != halteText(16, 12) {
-		t.Fatalf("nach dem Weg zurück: %s", g)
+	if g := bild()[2]; g != mitResten[2] {
+		t.Fatalf("offener Tag nach dem Start: %s, erwartet %s", g, mitResten[2])
 	}
 }

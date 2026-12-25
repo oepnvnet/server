@@ -2064,18 +2064,24 @@ Faktenschreiber sie seit Version 0.14.16 vorläufig bereit, damit „heute“ nu
   erreicht ist. Ein verspäteter Halt zählt mit der gemeldeten Prognose. Auswertungen lesen diese Tabellen. Zug, Linie und
   Laufweg brauchen ganze Fahrten und lesen `ankunft`.
 - Seit dem 25.12.2026 sind das echte Tabellen; vorher waren es Sichten auf `ankunft` und `ankunft_offen`. Jede Runde
-  (`editor.schreibtakt`) baut den Tag daneben fertig (`<tabelle>_offen_bau_JJJJMMTT`: die vorläufigen Zeilen, dazu die Teile der
-  endgültigen als Verweis auf dieselben Dateien) und tauscht dann die Partition. Leser sehen den Tag von vorher oder den neuen,
-  nie einen halben und nie eine Fahrt doppelt, auch nicht nach einem Absturz.
+  (`editor.schreibtakt`) baut den Tag daneben fertig: die vorläufigen Zeilen in `<tabelle>_offen_bau_JJJJMMTT`, den ganzen Tag in
+  `<tabelle>_aktuell_bau_JJJJMMTT`, die Teile dort nur als Verweis auf dieselben Dateien. Dann tauscht sie die Partition. Leser
+  sehen den Tag von vorher oder den neuen, nie einen halben und nie eine Fahrt doppelt, auch nicht nach einem Absturz.
+- `<tabelle>_offen` mit den vorläufigen Zeilen allein bleibt gepflegt. Auswertungen lesen sie nicht; aus ihr und den
+  endgültigen Zeilen setzt eine ältere Version den Tag zusammen, und die Umstellung baut daraus `<tabelle>_aktuell`.
 - Welcher Fahrplan zählt und bis wohin die endgültigen Fahrten stehen, sagt `ankunft_lauf`. Reihenfolge einer Runde: endgültige
-  Zeilen, verdichtete, Stand, Tausch für die Leser, zuletzt `abgeschlossen`. Entsteht ein Tag ganz neu, steht `bis` vor dem
-  ersten Tausch auf null: Dann sind seine endgültigen Zeilen Reste, die die nächste Runde ersetzt.
+  Zeilen, verdichtete, Tausch für die Leser, zuletzt der Stand. Steht hinter dem Fahrplan „(neu)“, zählen die endgültigen
+  Zeilen des Tages nicht, und die nächste Runde ersetzt ihn ganz: während er neu entsteht, nach einem Abbruch dabei und nach
+  `fakten-neu`. `bis` auf null heißt, es gibt keine endgültige Zeile.
 - Die Dateien abgeschlossener Tage sind in `ankunft` und `ankunft_aktuell` dieselben und liegen nur einmal auf der Platte.
   `system.parts` und `stand` von `neuaufbau.sh` zählen sie zweimal. Hat ClickHouse in `ankunft` Teile zusammengeführt, setzt die
-  Auskunft den Tag spätestens zehn Minuten später neu ein (Abfrage `aktuelle_abgleichen`), auch beim Start.
+  Auskunft den Tag spätestens zehn Minuten später neu ein (Abfrage `aktuelle_abgleichen`), auch beim Start. Fehlen in `ankunft`
+  Halte, bleibt der Tag für die Leser stehen (Log „weniger endgültige Halte, als Leser sehen“); `fakten-neu` schreibt ihn neu.
 - Die Umstellung läuft beim ersten Start der Auskunft, die Fakten schreibt, und kopiert nichts (80 Tage im Test: 1,2 s, kein
-  Platz auf der Platte). Zurück geht es ohne Handgriff: Eine
-  ältere Version legt die Sichten wieder an, ihre nächste Runde füllt die vorläufigen Zeilen.
+  Platz auf der Platte). Sie löscht auch nichts: Getauscht wird erst, wenn jeder Tag alle Zeilen hat.
+- Zurück geht es ohne Handgriff. Version 0.18.18 legt die Sichten beim Start wieder an und sieht dieselben Zeilen. Einen Tag,
+  der gerade neu entstand, sieht sie vielleicht bis zu ihrer nächsten Runde doppelt; dann ersetzt sie ihn. Kennt ihr
+  Fahrplan einen Tag mit „(neu)“ nicht mehr, bleibt er so stehen, bis wieder eine neuere Version läuft.
 - Nach jeder Runde verwirft die Auskunft gemerkte Antworten zu offenen Tagen.
 - Kosten in der vollsten Stunde (Dienstag 15.12.2026, 17:30 Uhr, 3,5 Mio. vorläufige Zeilen, 44 MiB, lokales ClickHouse 25.8 mit
   4 Kernen): je Runde rund 16 s Rechenzeit in ClickHouse, höchstens 0,33 GiB je Abfrage, und rund 20 s in der Auskunft.
