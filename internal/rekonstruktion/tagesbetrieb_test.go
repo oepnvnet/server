@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -156,6 +157,13 @@ type betrieb struct {
 	fs    *Faktenschreiber
 	ziel  *betriebsZiel
 	jetzt time.Time
+	uhr   atomic.Int64 // dieselbe Zeit für die Läufe im Hintergrund
+}
+
+// vor stellt die Uhr weiter.
+func (b *betrieb) vor(d time.Duration) {
+	b.jetzt = b.jetzt.Add(d)
+	b.uhr.Store(b.jetzt.UnixNano())
 }
 
 // neuerBetrieb startet eine Auskunft mit Faktenschreiber zur Uhrzeit h am Tag d; die Fakten beginnen am Tag ab.
@@ -164,7 +172,8 @@ func neuerBetrieb(t *testing.T, q *betriebsQuelle, d Datum, h int, ab Datum, aen
 	b := &betrieb{t: t, q: q}
 	p := q.plaene[q.versionen[0]]
 	b.jetzt = time.Unix(d.Basis(p.Zone)+int64(uhr(h, 0)), 0)
-	q.jetzt = func() time.Time { return b.jetzt }
+	b.uhr.Store(b.jetzt.UnixNano())
+	q.jetzt = func() time.Time { return time.Unix(0, b.uhr.Load()) }
 	es := testEinstellungen()
 	es.FahrplanQuelle, es.SpeicherZurueckgeben = p.Quelle, false
 	if aendere != nil {
@@ -186,7 +195,7 @@ func neuerBetrieb(t *testing.T, q *betriebsQuelle, d Datum, h int, ab Datum, aen
 // schritt ist ein Durchlauf aller Schleifen von Lauf und des Faktenschreibers nach dem Vorrücken der Uhr um d.
 func (b *betrieb) schritt(d time.Duration) {
 	ctx := context.Background()
-	b.jetzt = b.jetzt.Add(d)
+	b.vor(d)
 	b.a.Aktualisiere(ctx)
 	b.a.vorladen(ctx)
 	b.a.mu.RLock()
@@ -327,7 +336,7 @@ func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 			}
 			return nil
 		}
-		b.jetzt = b.jetzt.Add(66 * time.Minute)
+		b.vor(66 * time.Minute)
 		gelesen := false
 		q.waehrend = func() {
 			if gelesen {
@@ -335,7 +344,7 @@ func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 			}
 			gelesen = true
 			q.stoere = nil
-			b.jetzt = b.jetzt.Add(30 * time.Second)
+			b.vor(30 * time.Second)
 			pos := int32(1)
 			if letztes {
 				pos = 2
@@ -478,7 +487,7 @@ func TestNachladenHaengt(t *testing.T) {
 	q.haengt = func(d Datum) bool { return d == testTag }
 	q.meldungen = append(q.meldungen, melde(p, testTag+1, 0, 1, uhr(1, 2), uhr(1, 2), 4))
 	for range 8 {
-		b.jetzt = b.jetzt.Add(time.Minute)
+		b.vor(time.Minute)
 		b.a.ladeNach(ctx)
 	}
 	if s := b.lage(p, testTag+1, 0); s != "+4" {
@@ -699,7 +708,7 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 	b := neuerBetrieb(t, q, testTag, 7, testTag, nil)
 	// Während ein Tag am Stück lädt, vergehen Minuten, und die anderen Schleifen laufen weiter
 	q.waehrend = func() {
-		b.jetzt = b.jetzt.Add(time.Duration(r.IntN(5)) * time.Minute)
+		b.vor(time.Duration(r.IntN(5)) * time.Minute)
 		b.a.ladeNach(context.Background())
 	}
 	neu := betriebsPlan(t, "neu") // in der Hälfte der Fälle kommt mittendrin ein neuer Fahrplan mit anderen Kennungen
@@ -769,7 +778,7 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 	for range 4 {
 		frisch.schritt(0)
 	}
-	q.jetzt = func() time.Time { return b.jetzt }
+	q.jetzt = func() time.Time { return time.Unix(0, b.uhr.Load()) }
 	// Tage, die vor dem Wechsel schlossen, tragen die alten Kennungen
 	ohneNeu := func(m map[string]string) map[string]string {
 		x := map[string]string{}
