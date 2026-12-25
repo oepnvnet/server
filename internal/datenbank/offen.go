@@ -102,6 +102,8 @@ func (c *ClickHouse) SchreibeOffene(ctx context.Context, tag time.Time, zeilen [
 // TauscheOffene ersetzt die vorläufigen Zeilen des Tages durch die der Bautabelle, mit verdichten auch die der
 // verdichteten Tabellen. Leser sehen je Tabelle den alten oder den neuen Stand, nie einen halben.
 func (c *ClickHouse) TauscheOffene(ctx context.Context, tag time.Time, verdichten bool) error {
+	c.bauMu.Lock()
+	defer c.bauMu.Unlock()
 	quelle := offenBau("ankunft", tag)
 	var bauen, tauschen, raeumen []string
 	nimm := func(tabelle string) {
@@ -139,6 +141,12 @@ func (c *ClickHouse) TauscheOffene(ctx context.Context, tag time.Time, verdichte
 
 // LeereOffene entfernt die vorläufigen Zeilen eines Tages.
 func (c *ClickHouse) LeereOffene(ctx context.Context, tag time.Time) error {
+	c.bauMu.Lock()
+	defer c.bauMu.Unlock()
+	return c.leereOffene(ctx, tag)
+}
+
+func (c *ClickHouse) leereOffene(ctx context.Context, tag time.Time) error {
 	for _, t := range faktenTabellen() {
 		if err := c.conn.Exec(ctx, abfrageOffenLeeren, "ALTER TABLE "+Offen(t)+" DROP PARTITION '"+tagText(tag)+"'"); err != nil {
 			return fmt.Errorf("Vorläufige Fakten des %s lassen sich nicht aus %s löschen: %w", tagText(tag), Offen(t), err)

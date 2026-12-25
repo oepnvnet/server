@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -156,7 +157,11 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 					log.Info("Diese Auskunft schreibt keine Fakten (editor.fakten_schreiben = false)")
 					return
 				}
-				go haltGleistageFrisch(ctx, ch, ed.Zeitzone, log)
+				if ed.Verdichten {
+					fakten, einmal := make(chan struct{}), sync.Once{}
+					fs.NachRunde(func() { dienst.NeueFakten(); einmal.Do(func() { close(fakten) }) })
+					go fuelleNach(ctx, ch, ed.Zeitzone, fakten, log)
+				}
 				schreiber.Store(fs)
 				fs.Lauf(ctx)
 			}
@@ -242,21 +247,44 @@ func baueZaehler(st einstellungen.Statistik, zeitzone string, ch *datenbank.Clic
 		SchluesselMax: st.SchluesselMax, JeMinute: st.JeMinute, SchluesselJeTag: st.SchluesselJeTag, DauerStufen: dauerStufen(st.DauerStufen), OhneDauer: st.OhneDauer}, ch, dienstLog("nutzung")), nil
 }
 
-// haltGleistageFrisch zählt alle 10 Minuten die Gleiswechsel der Tage neu, zu denen IRIS Zeilen bekam (gleis_tag). Nach dem
-// ersten Start holt es alle Tage nach, die jüngsten zuerst: rund eine Sekunde je Tag auf einem Kern.
-func haltGleistageFrisch(ctx context.Context, ch *datenbank.ClickHouse, zone string, log *slog.Logger) {
-	for ctx.Err() == nil {
-		beginn := time.Now()
-		if tage, err := ch.VerdichteGleise(ctx, zone); err != nil {
-			if ctx.Err() == nil {
-				log.Warn("Gleiswechsel je Tag nicht gezählt; Fragen rechnen so lange mit den Angaben je Halt", "fehler", err)
-			}
-		} else if len(tage) > 2 {
-			log.Info("Gleiswechsel je Tag gezählt", "tage", len(tage), "dauer", time.Since(beginn).Round(time.Second).String())
-		}
+// fuelleNach hält ankunft_drittel und gleis_tag auf dem Stand ihrer Quellen (datenbank.FuelleNach), alle 10 Minuten und zuerst,
+// wenn die laufenden Fakten stehen (fakten), spätestens nach 15 Minuten. Nach jedem Tag pausiert es so lang, wie er brauchte,
+// höchstens 10 s: So bleibt der Datenbank beim ersten Mal, wenn alle Tage fehlen, die Hälfte der Zeit für die Seite.
+func fuelleNach(ctx context.Context, ch *datenbank.ClickHouse, zone string, fakten <-chan struct{}, log *slog.Logger) {
+	warte := func(d time.Duration, bis <-chan struct{}) error {
+		t := time.NewTimer(d)
+		defer t.Stop()
 		select {
 		case <-ctx.Done():
-		case <-time.After(10 * time.Minute):
+			return ctx.Err()
+		case <-bis:
+		case <-t.C:
+		}
+		return nil
+	}
+	if warte(15*time.Minute, fakten) != nil {
+		return
+	}
+	var ganz time.Time // letzter Lauf, der gleis_tag über alle Tage prüfte
+	for {
+		beginn, alle := time.Now(), time.Since(ganz) >= 24*time.Hour
+		n, err := ch.FuelleNach(ctx, zone, alle, func(s datenbank.Nachschritt) error {
+			log.Debug("Tag nachgefüllt", "tabelle", s.Tabelle, "tag", s.Tag.Format(time.DateOnly), "sekunden", s.Dauer.Seconds())
+			return warte(min(s.Dauer, 10*time.Second), nil)
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			log.Warn("Drittel der Fahrt und Gleiswechsel nicht nachgefüllt; Fragen dazu rechnen so lange über alle Halte", "tage", n, "fehler", err)
+		} else if alle {
+			ganz = beginn
+		}
+		if n > 5 {
+			log.Info("Drittel der Fahrt und Gleiswechsel nachgefüllt", "tage", n, "minuten", time.Since(beginn).Minutes())
+		}
+		if warte(10*time.Minute, nil) != nil {
+			return
 		}
 	}
 }

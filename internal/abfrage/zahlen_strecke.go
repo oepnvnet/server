@@ -189,11 +189,13 @@ func (t *fahrtenDesTages) ergaenze(z *Zahlen) {
 	}
 }
 
-// zahlenDrittel liefert die Pünktlichkeit je Drittel der Fahrt: Position des Halts gegen die Zahl der Halte der Fahrt. Fehlt
-// der Tag in ankunft_drittel (der Faktenschreiber holt ihn nach dem Start nach), rechnet die Abfrage über ankunft.
+// zahlenDrittel liefert die Pünktlichkeit je Drittel der Fahrt: Position des Halts gegen die Zahl der Halte der Fahrt. Hat
+// ankunft_drittel nicht dieselben Summen wie ankunft_tag (der Tag fehlt noch ganz oder zum Teil, oder eine ältere Fassung hat
+// ihn geschrieben), rechnet die Abfrage über ankunft; datenbank.FuelleNach holt ihn nach.
 func (d *Dienst) zahlenDrittel(ctx context.Context, par []any) ([]ZahlenDrittel, error) {
 	const kopf = "SELECT toUInt8(drittel) AS k, "
-	const verdichtet = kopf + "sum(mit), arraySum(arraySlice(sumForEach(verteilung), 1, @toleranz_min + 1)), sum(verspaetung_summe) / sum(gefahren) / 60 FROM ankunft_drittel_aktuell WHERE tag = @tag GROUP BY k ORDER BY k"
+	const verdichtet = kopf + "sum(mit), arraySum(arraySlice(sumForEach(verteilung), 1, @toleranz_min + 1)), sum(verspaetung_summe) / sum(gefahren) / 60 FROM ankunft_drittel_aktuell WHERE tag = @tag" +
+		" AND (SELECT " + datenbank.SummenAbdruck + " FROM ankunft_drittel_aktuell WHERE tag = @tag) = (SELECT " + datenbank.SummenAbdruck + " FROM ankunft_tag_aktuell WHERE tag = @tag) GROUP BY k ORDER BY k"
 	roh := kopf + "countIf(echtzeit = 1), countIf(" + zahlenGefahren + " AND verspaetung_s <= @toleranz), avgIf(verspaetung_s, " + zahlenGefahren + ") / 60 FROM " +
 		datenbank.MitDrittel("ankunft_aktuell WHERE tag = @tag") + " GROUP BY k ORDER BY k"
 	namen := []string{"anfang", "mitte", "ende"}

@@ -5,6 +5,14 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Gleiswechsel zählen richtig, wenn der Plan der Bahn nachträglich das neue Gleis nennt.
+- „Zahlen“ zeigt die Pünktlichkeit am Anfang und Ende einer Fahrt auch dann richtig, wenn die neue Tabelle erst zum Teil gefüllt
+  ist oder zwischendurch eine ältere Version lief; betroffene Tage heilen von selbst.
+- Leihfahrzeuge verschwinden auch dann von der Karte, wenn ihre Abmeldung verspätet ankommt. Meldet sich ein Anbieter nach einem
+  Tag Pause wieder, sind auch seine unbewegten Fahrzeuge sofort zurück.
+- Nach dem ersten Start entstehen die neuen Tabellen Tag für Tag nach den laufenden Fakten statt davor, bei 80 Tagen in rund
+  18 Minuten; danach erst rechnen die Zusammenhänge.
+
 ## 0.18.10 (25.12.2026)
 
 - Umweltdaten, Tabellen von Hand: 23 große Universitäten mit Vorlesungszeit und Studierenden, Besucherzahlen der Messen,

@@ -59,6 +59,9 @@ func TestLeihBestandLangeStehendEcht(t *testing.T) {
 		}
 		var ist []string
 		for _, x := range d.leih.freie {
+			if d.leih.stumm(x.system, jetzt) {
+				continue
+			}
 			ist = append(ist, fmt.Sprintf("%s %s", x.system, jetzt.Sub(x.zeit)))
 		}
 		slices.Sort(ist)
@@ -79,5 +82,20 @@ func TestLeihBestandLangeStehendEcht(t *testing.T) {
 	jetzt = jetzt.Add(leihAlter)
 	if s := karte(); s != "callabike 10h5m0s, callabike 9h5m0s, nextbike 5m0s" {
 		t.Fatalf("Karte nach dem Nachlesen: %s", s)
+	}
+	// Dass „c“ schon vor neuneinhalb Stunden verschwand, kommt erst jetzt an; das jüngere „d“ ist längst gelesen
+	schreibe(zeile("callabike", "callabike", "c", 9*time.Hour+30*time.Minute, 0, 0))
+	if s := karte(); s != "callabike 10h5m0s, callabike 9h5m0s, nextbike 5m0s" {
+		t.Fatalf("vor der nächsten Auffrischung: %s", s)
+	}
+	jetzt = jetzt.Add(leihAlter)
+	if s := karte(); s != "callabike 9h10m0s, nextbike 10m0s" {
+		t.Fatalf("Karte nach einer verspäteten Zeile: %s", s)
+	}
+	// ein Feed, der wieder spricht, bringt auch die Räder zurück, die sich nicht bewegt haben
+	schreibe(zeile("gbfs_de", "stumm", "b", 0, 1, 0))
+	jetzt = jetzt.Add(leihAlter)
+	if s := karte(); s != "callabike 9h15m0s, nextbike 15m0s, stumm 48h15m0s, stumm 5m0s" {
+		t.Fatalf("Karte nach dem Schweigen eines Feeds: %s", s)
 	}
 }

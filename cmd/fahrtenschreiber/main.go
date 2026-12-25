@@ -329,7 +329,12 @@ func fuehreAus(args []string, aus io.Writer, getenv func(string) string) error {
 				return err
 			}
 			go ul.Starte(ctx)
-			go zusammenhang.NeuerLauf(e, ch, log).Starte(ctx)
+			go func() {
+				if e.Editor.Verdichten { // nach dem Nachfüllen, nicht daneben
+					ch.WarteNachgefuellt(ctx, 45*time.Minute)
+				}
+				zusammenhang.NeuerLauf(e, ch, log).Starte(ctx)
+			}()
 		}
 		err = v.Lauf(ctx)
 		abschalt, stop2 := context.WithTimeout(context.Background(), e.Status.Abschaltfrist.D())

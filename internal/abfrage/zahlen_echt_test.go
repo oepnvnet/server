@@ -13,6 +13,8 @@ import (
 	"github.com/oepnvnet/server/internal/einstellungen"
 )
 
+var abfrageTestDrittel = datenbank.Benenne("test_drittel_leeren")
+
 // Aus den verdichteten Tabellen kommen dieselben Zahlen wie aus ankunft, auch mit Fahrten, die noch vorläufig in den
 // offenen Tabellen stehen. Läuft nur mit FS_TEST_CLICKHOUSE und FS_TEST_CLICKHOUSE_PASSWORT.
 func TestZahlenVerdichtetWieRohEcht(t *testing.T) {
@@ -72,7 +74,13 @@ func TestZahlenVerdichtetWieRohEcht(t *testing.T) {
 		t.Fatal(err)
 	}
 	var texte []string
-	for _, verdichten := range []bool{true, false} {
+	for i, verdichten := range []bool{true, false, true} {
+		if i == 2 { // nach einem Versionswechsel stehen die endgültigen Drittel schon da, die vorläufigen noch nicht
+			ch.Zeilen(ctx, abfrageTestDrittel, "ALTER TABLE ankunft_drittel_offen DROP PARTITION '"+tag.Format(time.DateOnly)+"'") // liefert keine Zeilen, der Fehler EOF zählt nicht
+			if z, err := ch.AlsText(ctx, abfrageTestDrittel, "SELECT count() FROM ankunft_drittel_offen WHERE tag = '"+tag.Format(time.DateOnly)+"'"); err != nil || z[1][0] != "0" {
+				t.Fatal(z, err)
+			}
+		}
 		e := einstellungen.Vorgaben().Editor
 		e.Verdichten, e.ZahlenTage = verdichten, 1 // im Verlauf stünden sonst Tage anderer Tests, die nur in ankunft liegen
 		v, _ := LadeVerzeichnis(e, vorgabeGattungen)
@@ -85,6 +93,9 @@ func TestZahlenVerdichtetWieRohEcht(t *testing.T) {
 		}
 		b, _ := json.Marshal(z)
 		texte = append(texte, string(b))
+	}
+	if texte[2] != texte[1] {
+		t.Errorf("mit halb gefüllten Dritteln:\n%s\nerwartet\n%s", texte[2], texte[1])
 	}
 	if texte[0] != texte[1] {
 		t.Fatalf("verdichtet und roh weichen ab:\n%s\n%s", texte[0], texte[1])

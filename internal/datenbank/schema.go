@@ -80,7 +80,7 @@ var Spalten = map[string][]string{
 	"zusammenhang_tag":     {"frage", "art", "ort", "band", "tagart", "tag", "teil", "alle", "echt", "halte", "spaet", "stationen"},
 	"zusammenhang_lauf":    {"frage", "tag", "fassung", "fakten", "gerechnet", "umwelt", "geprueft", "bezug"},
 	"zusammenhang_aussage": {"stand", "inhalt", "verworfen"},
-	"gleis_tag":            {"tag", "eva", "stunde", "halte", "wechsel", "plan_zeilen", "aenderung_zeilen"},
+	"gleis_tag":            {"tag", "eva", "stunde", "halte", "wechsel", "plan_abdruck", "aenderung_abdruck"},
 	"ankunft_drittel":      {"tag", "drittel", "halte", "mit", "gefahren", "verspaetung_summe", "ausfaelle", "verteilung"},
 	"ankunft_tag":          {"tag", "fahrten", "fahrten_ausgefallen", "halte", "mit", "gefahren", "verspaetung_summe", "ausfaelle", "verteilung"},
 	"netex_bahnhof":        {"quelle", "stopplace_id", "abgerufen", "vorhanden", "name", "eva", "ds100", "stada", "typ", "ort", "plz", "strasse", "lat", "lon", "steige"},

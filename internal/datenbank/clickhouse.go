@@ -22,6 +22,9 @@ type ClickHouse struct {
 
 	basisMu       sync.Mutex
 	verdichtBasis map[string]uint64 // Zeilen je verdichteter Tabelle und Tag nach dem letzten Zusammenfassen
+
+	bauMu        sync.Mutex        // hält, wer verdichtete Tabellen schreibt: eine Runde des Faktenschreibers oder ein Tag von FuelleNach
+	nachVersucht map[string]uint64 // nachgefüllte Tage je Tabelle mit dem Abdruck, der herauskommen sollte (unter FuelleNach allein)
 }
 
 var (
