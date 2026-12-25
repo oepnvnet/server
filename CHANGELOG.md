@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.13 (25.12.2026)
+
 - Neuaufbau: Ein Tag wird erst geschrieben, wenn auch die längste Fahrt des Fahrplans vorbei ist (bis 68:55 Stunden). Aufgeholt ist
   der Verarbeiter nur, wenn er gesund ist und jede Quelle zu Ende gelesen hat; dasselbe gilt nach dem Tausch. Geprüft werden alle
   verdichteten Tabellen, auch `ankunft_drittel` und `gleis_tag`.
