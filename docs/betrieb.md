@@ -1478,7 +1478,7 @@ prüft das und die Regeln oben an zufälligen Fahrten; mehr Fälle mit
 
 Das Nachladen liest nur, was jünger ist als das schon Geladene. Eine Zeile, die später mit älterer Zeit eingetragen oder
 berichtigt wird, sieht es nie: ein neues Soll aus IRIS, einen nachgeholten Abruf, eine alte trip_id, die erst nach dem
-Zuordnen Echtzeit bekommt. Seit Version @@VERSION@@ lädt deshalb jeder offene Tag alle `auskunft.echtzeit_ganz_takt` (30
+Zuordnen Echtzeit bekommt. Seit Version 0.18.2 lädt deshalb jeder offene Tag alle `auskunft.echtzeit_ganz_takt` (30
 Minuten) noch einmal am Stück und tritt an die Stelle des alten; ein solcher Fehler hält höchstens so lange. Endgültig
 schreibt der Faktenschreiber eine Fahrt erst, wenn der Tag nach ihrem Ende und `auskunft.verspaetung_puffer` am Stück
 geladen ist, sonst bleibt sie vorläufig. So gleichen die Fakten des Betriebs denen eines Neuaufbaus. Log „Echtzeit eines
