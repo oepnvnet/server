@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.28 (26.12.2026)
+
 - `/health` des Sammlers meldet Quellen mit einer Datei am Tag (DWD WarnWetter, Luftwerte des Umweltbundesamts) nicht mehr drei
   Stunden nach dem letzten Abruf als ausgefallen.
 
