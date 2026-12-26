@@ -42,12 +42,17 @@ func naechsterLauf(jetzt time.Time, uhrzeit string) time.Time {
 
 // gesundheitsIntervall ist das Intervall, an dem /health eine Quelle misst. Mit Minutengrenze
 // wartet eine Quelle planmäßig bis zur nächsten Minute; die Frist ist dann mindestens eine Minute.
+// Eine Zeitreihe fragt öfter nach, als es neue Dateien gibt; bei ihr zählt der Abstand der Dateien.
 func gesundheitsIntervall(q einstellungen.Quelle) time.Duration {
 	if len(q.Uhrzeiten) > 0 {
 		return planer.LaengsteLuecke(q, time.Now())
 	}
-	if q.MaxProMinute > 0 {
-		return max(q.Intervall.D(), time.Minute)
+	d := q.Intervall.D()
+	if q.Art == "zeitreihe" {
+		d = max(d, q.Schritt.D())
 	}
-	return q.Intervall.D()
+	if q.MaxProMinute > 0 {
+		d = max(d, time.Minute)
+	}
+	return d
 }

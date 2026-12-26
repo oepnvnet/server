@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- `/health` des Sammlers meldet Quellen mit einer Datei am Tag (DWD WarnWetter, Luftwerte des Umweltbundesamts) nicht mehr drei
+  Stunden nach dem letzten Abruf als ausgefallen.
+
 ## 0.18.27 (25.12.2026)
 
 - Ein Absturz beim Rechnen einer Reise beendet nur noch diese Rechnung, nicht mehr die ganze Auskunft. Der Stapel steht im Log.
