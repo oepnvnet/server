@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.30 (26.12.2026)
+
 ## 0.18.29 (26.12.2026)
 
 - Die Prüfung im Neuaufbau (`neuaufbau.sh pruefen`, `fakten`, `tauschen`) rechnet in Blöcken von sieben Tagen. Über elf Wochen
