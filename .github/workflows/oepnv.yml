@@ -81,9 +81,48 @@ jobs:
           path: dateien
           retention-days: 7
 
+  # Startet jede Datei auf dem System, für das sie gebaut ist. Vor einem Release fragt sie auch oepnv.net.
+  starten:
+    needs: bauen
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runs-on: windows-latest, datei: oepnv-windows-amd64.exe }
+          - { runs-on: windows-11-arm, datei: oepnv-windows-arm64.exe }
+          - { runs-on: macos-latest, datei: oepnv-macos-apple }
+          - { runs-on: macos-15-intel, datei: oepnv-macos-intel }
+          - { runs-on: ubuntu-24.04-arm, datei: oepnv-linux-arm64 }
+    name: starten (${{ matrix.datei }})
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    env:
+      DATEI: ${{ matrix.datei }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: oepnv
+          path: dateien
+      - name: Starten
+        run: |
+          chmod +x "dateien/$DATEI"
+          "dateien/$DATEI" version
+          "dateien/$DATEI" hilfe
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}' | "dateien/$DATEI" mcp | grep -F '"serverInfo"'
+      - name: oepnv.net fragen
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          "dateien/$DATEI" suche "koeln h" | tee antwort.txt
+          grep -F "Köln Hbf" antwort.txt
+          "dateien/$DATEI" abfahrten "Köln Hbf" --anzahl 3
+          "dateien/$DATEI" daten
+
   release:
     if: github.event_name == 'workflow_dispatch'
-    needs: bauen
+    needs: [bauen, starten]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
