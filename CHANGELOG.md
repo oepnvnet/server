@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Die Prüfung im Neuaufbau (`neuaufbau.sh pruefen`, `fakten`, `tauschen`) rechnet in Blöcken von sieben Tagen. Über elf Wochen
+  in einem Stück brach sie an der Speichergrenze von ClickHouse ab, und der Tausch wäre nicht möglich gewesen.
+
 ## 0.18.28 (26.12.2026)
 
 - `/health` des Sammlers meldet Quellen mit einer Datei am Tag (DWD WarnWetter, Luftwerte des Umweltbundesamts) nicht mehr drei

@@ -209,33 +209,44 @@ schlechte_tage() {
   printf '%s\n' "$fakten" "$gleise" | awk -F'\t' 'NF && !da[$1]++' | sort
 }
 
+# In Blöcken von sieben Tagen: Alle Tage in einer Abfrage brauchen mehr als die 1,5 GB, die eine Abfrage belegen darf
 schlechte_fakten() {
-  local werte t weicht="" leser="" joins="" gleich="${2:+<}" # offene Tage: Leser sehen auch die Fahrten, die noch unterwegs sind
+  local mitte ab block
+  mitte=$(frage "SELECT median(n) FROM (SELECT count() AS n FROM $NEU.ankunft GROUP BY tag)") || return 1
+  for ((ab = 1; ab <= $(printf '%s\n' "$1" | wc -l); ab += 7)); do
+    block=$(printf '%s\n' "$1" | sed -n "$ab,$((ab + 6))p")
+    schlechte_fakten_block "$block" "${2:-}" "$mitte" || return 1
+  done
+}
+
+# schlechte_fakten_block PLAN OFFEN MITTE: wie schlechte_fakten für wenige Tage; MITTE sind die Zeilen eines mittleren Tages
+schlechte_fakten_block() {
+  local werte t in weicht="" leser="" joins="" gleich="${2:+<}" # offene Tage: Leser sehen auch die Fahrten, die noch unterwegs sind
   gleich=${gleich:-!=}
+  in="WHERE tag IN ($(printf '%s\n' "$1" | awk -F'\t' '{printf "%s\x27%s\x27", (NR > 1 ? "," : ""), $1}'))"
   for t in $VERDICHTET; do
     weicht="$weicht${weicht:+, }if(e.n != $t.h, '$t', '')"
-    joins="$joins LEFT JOIN (SELECT tag, sum(halte) AS h FROM $NEU.$t GROUP BY tag) AS $t ON $t.tag = p.tag"
+    joins="$joins LEFT JOIN (SELECT tag, sum(halte) AS h FROM $NEU.$t $in GROUP BY tag) AS $t ON $t.tag = p.tag"
     leser="$leser, if(x_$t.h != x.n, '${t}_aktuell', '')"
-    joins="$joins LEFT JOIN (SELECT tag, sum(halte) AS h FROM $NEU.${t}_aktuell GROUP BY tag) AS x_$t ON x_$t.tag = p.tag"
+    joins="$joins LEFT JOIN (SELECT tag, sum(halte) AS h FROM $NEU.${t}_aktuell $in GROUP BY tag) AS x_$t ON x_$t.tag = p.tag"
   done
   weicht="arrayStringConcat(arrayFilter(x -> x != '', [$weicht]), ', ')"
   leser="arrayStringConcat(arrayFilter(x -> x != '', [if(x.n $gleich a.n, 'ankunft_aktuell', '')$leser]), ', ')"
   werte=$(printf '%s\n' "$1" | awk -F'\t' '{printf "%s(\x27%s\x27,\x27%s\x27)", (NR > 1 ? "," : ""), $1, $3}')
   frage "SELECT p.tag, multiIf(${2:+0 AND }l.fertig != 1, 'nicht abgeschlossen',
         a.n = 0, 'leer',
-        a.n < m.mitte * $NEU_MINDESTENS_PROZENT / 100, concat('nur ', toString(a.n), ' Zeilen'),
+        a.n < $3 * $NEU_MINDESTENS_PROZENT / 100, concat('nur ', toString(a.n), ' Zeilen'),
         a.n != e.n, 'doppelte Zeilen',
         $weicht != '', concat('verdichtete Tabellen weichen ab: ', $weicht),
         $leser != '', concat('Auswertungen sehen nicht alle Halte: ', $leser),
         a.ohne * 2 > a.n, 'ohne Gemeinden geschrieben',
         ${2:+0 AND }l.fahrplan != concat('$NEU_FAHRPLAN ', p.version), concat('mit anderem Fahrplan: ', l.fahrplan), '') AS grund
     FROM (SELECT * FROM values('tag Date, version String', $werte)) AS p
-    LEFT JOIN (SELECT tag, argMax(abgeschlossen, geschrieben) AS fertig, argMax(fahrplan, geschrieben) AS fahrplan FROM $NEU.ankunft_lauf GROUP BY tag) AS l ON l.tag = p.tag
-    LEFT JOIN (SELECT tag, count() AS n, countIf(gemeinde IN ('', 'unbekannt')) AS ohne FROM $NEU.ankunft GROUP BY tag) AS a ON a.tag = p.tag
-    LEFT JOIN (SELECT tag, count() AS n FROM $NEU.ankunft FINAL GROUP BY tag SETTINGS do_not_merge_across_partitions_select_final = 1) AS e ON e.tag = p.tag
-    LEFT JOIN (SELECT tag, count() AS n FROM $NEU.ankunft_aktuell GROUP BY tag) AS x ON x.tag = p.tag
+    LEFT JOIN (SELECT tag, argMax(abgeschlossen, geschrieben) AS fertig, argMax(fahrplan, geschrieben) AS fahrplan FROM $NEU.ankunft_lauf $in GROUP BY tag) AS l ON l.tag = p.tag
+    LEFT JOIN (SELECT tag, count() AS n, countIf(gemeinde IN ('', 'unbekannt')) AS ohne FROM $NEU.ankunft $in GROUP BY tag) AS a ON a.tag = p.tag
+    LEFT JOIN (SELECT tag, count() AS n FROM $NEU.ankunft FINAL $in GROUP BY tag SETTINGS do_not_merge_across_partitions_select_final = 1) AS e ON e.tag = p.tag
+    LEFT JOIN (SELECT tag, count() AS n FROM $NEU.ankunft_aktuell $in GROUP BY tag) AS x ON x.tag = p.tag
     $joins
-    CROSS JOIN (SELECT median(n) AS mitte FROM (SELECT count() AS n FROM $NEU.ankunft GROUP BY tag)) AS m
     WHERE grund != '' ORDER BY p.tag"
 }
 
