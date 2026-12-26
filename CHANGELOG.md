@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.29 (26.12.2026)
+
 - Die Prüfung im Neuaufbau (`neuaufbau.sh pruefen`, `fakten`, `tauschen`) rechnet in Blöcken von sieben Tagen. Über elf Wochen
   in einem Stück brach sie an der Speichergrenze von ClickHouse ab, und der Tausch wäre nicht möglich gewesen.
 
