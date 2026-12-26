@@ -69,4 +69,8 @@ func TestGesundheitsIntervall(t *testing.T) {
 	if d := gesundheitsIntervall(q); d != 10*time.Minute {
 		t.Fatalf("langes Intervall bleibt, bekam %s", d)
 	}
+	q.Art, q.Schritt = "zeitreihe", einstellungen.Dauer(24*time.Hour)
+	if d := gesundheitsIntervall(q); d != 24*time.Hour {
+		t.Fatalf("Zeitreihe mit einer Datei am Tag erwartet 24h, bekam %s", d)
+	}
 }
