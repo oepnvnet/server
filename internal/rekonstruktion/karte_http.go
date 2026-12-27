@@ -101,7 +101,7 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 			a.kartenFehler(w, err)
 			return
 		}
-		if a.kenntFertiges(w, r) {
+		if a.kenntFertiges(w, r, t) {
 			return
 		}
 		ctx, s := a.mitHerkunft(r.Context())

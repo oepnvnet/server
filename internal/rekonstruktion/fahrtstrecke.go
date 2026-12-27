@@ -149,8 +149,9 @@ func (a *Auskunft) rechneFahrtStrecken(p *Fahrplan) {
 		kopie.stand = fs.stand
 		fs = &kopie
 	}
-	a.legeFuer(p, func() { a.strecken.Store(fs) })
-	a.BeiwerkNeu()
+	if a.legeFuer(p, func() { a.strecken.Store(fs) }) {
+		a.BeiwerkNeu()
+	}
 	a.log.Info("Längen der Fahrten gerechnet", "fahrten", len(fs.meter), "paare", fs.paare, "paare_mit_weg", fs.wegPaar,
 		"sekunden", time.Since(start).Seconds())
 }

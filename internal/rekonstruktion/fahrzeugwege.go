@@ -513,7 +513,7 @@ func (a *Auskunft) wegeNeu(alt, neu *fahrzeugWege) {
 	if alt == nil {
 		alt = &fahrzeugWege{}
 	}
-	if neu.gleis != alt.gleis || neu.strasse != alt.strasse {
+	if a.istGeltend(neu.p) && (neu.gleis != alt.gleis || neu.strasse != alt.strasse) {
 		a.BeiwerkNeu()
 	}
 }

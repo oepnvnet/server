@@ -298,7 +298,7 @@ func (a *Auskunft) linieRouten(mux *frische.Mux) {
 	})
 	// dieselbe Form wie eine Kachel von /karte/fahrzeuge, ohne kachel und zellen
 	mux.HandleFunc("GET /karte/linie/fahrzeuge", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
-		if a.kenntFertiges(w, r) {
+		if t, err := a.kartenZeit(r.URL.Query().Get("zeit")); err == nil && a.kenntFertiges(w, r, t) { // einen Fehler meldet linieFrage
 			return
 		}
 		ctx, s := a.mitHerkunft(r.Context())

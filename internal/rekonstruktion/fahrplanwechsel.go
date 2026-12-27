@@ -20,13 +20,16 @@ func (a *Auskunft) istGeltend(p *Fahrplan) bool {
 	return a.p == p
 }
 
-// legeFuer ruft lege auf, solange p gilt. Der Tausch wartet so lange: Was vorher abgelegt ist, räumt vergissFahrplan weg.
-func (a *Auskunft) legeFuer(p *Fahrplan, lege func()) {
+// legeFuer ruft lege auf, solange p gilt, und meldet, ob p gilt. Der Tausch wartet so lange: Was vorher abgelegt ist, räumt
+// vergissFahrplan weg.
+func (a *Auskunft) legeFuer(p *Fahrplan, lege func()) bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if a.p == p {
-		lege()
+	if a.p != p {
+		return false
 	}
+	lege()
+	return true
 }
 
 // vergissFahrplan entfernt nach dem Tausch gegen neu alles, was einen anderen Fahrplan nennt. Ohne gehaltenes a.mu aufrufen.

@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Karte, Prognosen und Reisen: Gleiche Fragen zur selben Zeit rechnen einmal statt jede für sich. Die übrigen warten auf das Ergebnis (#213).
+- Eine neue Datei mit Gleisen liest eine Anfrage statt aller, die gerade warten, und danach rechnet alles nur einmal neu. Eine unlesbare
+  Datei versucht die Auskunft erst nach `auskunft.karte_gleise_pruefen` wieder (#213).
+
 ## 0.18.42 (27.12.2026)
 
 - Der Beginn der Aufzeichnung ist in 0,2 statt bis zu 4 Sekunden gelesen. Auf ihn wartete einmal in der Stunde, wer die Karte öffnete.
