@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -455,14 +456,14 @@ func TestErstesLadenNachDemEnde(t *testing.T) {
 				return nil
 			}
 			if frueherer {
-				_, _, frei, err := b.a.ladeFrueheren(ctx, "v", testTag, false, false)
+				_, _, frei, err := b.a.ladeFrueheren(ctx, "v", testTag, false)
 				if ruhig != (err == nil) {
 					t.Fatalf("%s, früherer Fahrplan: %v", fall, err)
 				}
 				z := (*Zeitleiste)(nil)
 				for range 2 {
 					if err != nil {
-						_, z, frei, err = b.a.ladeFrueheren(ctx, "v", testTag, false, false)
+						_, z, frei, err = b.a.ladeFrueheren(ctx, "v", testTag, false)
 					}
 				}
 				if err != nil || z != nil && len(z.direkt(8)) != 1 {
@@ -497,7 +498,8 @@ func TestErstesLadenNachDemEnde(t *testing.T) {
 	}
 }
 
-// Kommt bei jedem Laden noch etwas, versucht es der Tag in wachsendem Abstand wieder und schließt nach der Frist mit dem, was er hat.
+// Kommt bei jedem Laden noch etwas, versucht es der Tag in wachsendem Abstand wieder und schließt nach der Frist mit dem, was er hat. Seine
+// Fakten warten, bis er einmal in Ruhe lädt.
 func TestTagKommtNichtZurRuhe(t *testing.T) {
 	p, q := einfacheQuelle(t)
 	b := neuerBetrieb(t, q, testTag, 48, testTag, nil)
@@ -522,8 +524,15 @@ func TestTagKommtNichtZurRuhe(t *testing.T) {
 		t.Errorf("%d Laden am Stück", geladen)
 	}
 	b.schritt(time.Minute)
-	if z := b.a.tage[testTag]; !z.Abgeschlossen() || !z.endgueltig.Load() || b.ziel.stand[testTag][1] != 1 {
+	if z := b.a.tage[testTag]; !z.Abgeschlossen() || z.endgueltig.Load() || b.ziel.stand[testTag][1] != 0 {
 		t.Errorf("nach der Frist: abgeschlossen %v, endgültig %v, Fakten %v", z.Abgeschlossen(), z.endgueltig.Load(), b.ziel.stand[testTag])
+	}
+	q.waehrend = nil
+	for range 3 { // die offenen Tage laden zuerst
+		b.schritt(time.Minute)
+	}
+	if z := b.a.tage[testTag]; !z.Abgeschlossen() || !z.endgueltig.Load() || b.ziel.stand[testTag][1] != 1 {
+		t.Errorf("in Ruhe geladen: abgeschlossen %v, endgültig %v, Fakten %v", z.Abgeschlossen(), z.endgueltig.Load(), b.ziel.stand[testTag])
 	}
 }
 
@@ -1074,7 +1083,7 @@ func TestTagMitLuecken(t *testing.T) {
 		status   string
 	}{
 		"lädt wieder":          {30 * time.Hour, true, false, 30 * time.Hour, 36*time.Hour + 10*time.Minute, "gefahren"},
-		"lädt, kommt nie Ruhe": {30 * time.Hour, false, false, 30 * time.Hour, 36*time.Hour + 10*time.Minute, "gefahren"},
+		"lädt, kommt nie Ruhe": {30 * time.Hour, false, false, lueckenHoechstens - 6*time.Hour, lueckenHoechstens - 5*time.Hour, "gefahren"},
 		"Neustart":             {30 * time.Hour, true, true, 30 * time.Hour, 31 * time.Hour, "gefahren"},
 		"lädt nie mehr":        {nie, true, false, lueckenHoechstens - 6*time.Hour, lueckenHoechstens - 5*time.Hour, "ausgefallen"},
 	} {
@@ -1162,6 +1171,91 @@ func TestTagMitLuecken(t *testing.T) {
 				t.Errorf("danach noch %d-mal geladen, /health nennt %q", geladen, l)
 			}
 		})
+	}
+}
+
+// Kennt nach Tagen ein neuer Fahrplan den Tag wieder, schließt ihn der gewöhnliche Weg. Dann nennt /health keine Lücke mehr.
+func TestLueckeEndetMitNeuemFahrplan(t *testing.T) {
+	alt, neu, wieder := betriebsPlan(t, "alt"), betriebsPlan(t, "neu"), betriebsPlan(t, "wieder")
+	neu.Kalender[0].Von = testTag + 4
+	q := &betriebsQuelle{plaene: map[string]*Fahrplan{"alt": alt, "neu": neu, "wieder": wieder}, versionen: []string{"alt", "neu"}}
+	b := neuerBetrieb(t, q, testTag+4, 0, testTag, nil)
+	b.fs.e.BisTag = testTag.String()
+	b.ziel.SetzeFaktenStand(context.Background(), testTag, alt.Quelle+" alt", testTag.Basis(alt.Zone)+int64(uhr(12, 0)), false, 0)
+	q.stoere = func(was string, _ Datum) error {
+		if was == "zaehlen" {
+			return errStoerung
+		}
+		return nil
+	}
+	for range 10 * 6 {
+		b.schritt(10 * time.Minute)
+	}
+	if l := b.a.Zustand().Luecken; len(l) != 1 || !b.a.MitLuecken(testTag.String()) || b.a.MitLuecken((testTag + 1).String()) {
+		t.Fatalf("/health nennt %q", l)
+	}
+	q.stoere, q.versionen = nil, append(q.versionen, "wieder")
+	for range 6 * 7 {
+		b.schritt(10 * time.Minute)
+	}
+	if l := b.a.Zustand().Luecken; b.a.p != wieder || b.ziel.stand[testTag][1] != 1 || len(l) != 0 || b.a.MitLuecken(testTag.String()) {
+		t.Errorf("Stand %v, /health nennt noch %q", b.ziel.stand[testTag], l)
+	}
+}
+
+// Schließt ein Tag mit Lücken, während der Faktenschreiber ihn gerade für offen hielt, wird in dieser Runde nichts endgültig.
+func TestSchliesstWaehrendDerFaktenrunde(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 47, testTag, nil)
+	b.fs.e.BisTag = testTag.String()
+	b.schritt(0)
+	b.schritt(time.Minute)
+	ausfall, zurueck := melde(p, testTag, 8, 2, uhr(47, 5), uhr(47, 5), 0), melde(p, testTag, 8, 2, uhr(47, 5), uhr(47, 6), 9)
+	ausfall.fst = 3
+	q.meldungen = []betriebsMeldung{zurueck, ausfall}
+	q.stoere = func(_ string, d Datum) error {
+		if d == testTag {
+			return errStoerung
+		}
+		return nil
+	}
+	for b.jetzt.Unix() < testTag.Basis(p.Zone)+int64(uhr(54, 50)) {
+		b.schritt(10 * time.Minute)
+	}
+	b.vor(20 * time.Minute) // die Frist ist um
+	ctx, z, geschlossen := context.Background(), b.a.tage[testTag], false
+	b.a.jetzt = func() time.Time {
+		pc := make([]uintptr, 8)
+		var wo string
+		for f, mehr := runtime.CallersFrames(pc[:runtime.Callers(1, pc)]), true; mehr; {
+			var x runtime.Frame
+			x, mehr = f.Next()
+			wo += x.Function + " "
+		}
+		if !geschlossen && strings.Contains(wo, ".zustand ") && strings.Contains(wo, ".schreibeRunde ") {
+			if geschlossen = true; z.Abgeschlossen() {
+				t.Error("schon vorher geschlossen")
+			}
+			b.a.ladeFaellige(ctx)
+		}
+		return q.jetzt()
+	}
+	if err := b.fs.Runde(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !geschlossen || !z.Abgeschlossen() {
+		t.Fatal("der Tag schloss nicht dazwischen: Der Test prüft nichts")
+	}
+	fahrt := testTag.String() + " FB 2"
+	if s := faktenText(b.ziel.faktenSpeicher)[fahrt]; s != "" || b.ziel.stand[testTag][1] != 0 {
+		t.Fatalf("endgültig: %q, Stand %v", s, b.ziel.stand[testTag])
+	}
+	q.stoere = nil
+	for range 3 {
+		b.schritt(time.Minute)
+	}
+	if s := faktenText(b.ziel.faktenSpeicher)[fahrt]; !strings.Contains(s, "gefahren") || b.ziel.stand[testTag][1] != 1 {
+		t.Errorf("danach: %q, Stand %v", s, b.ziel.stand[testTag])
 	}
 }
 
@@ -1513,23 +1607,24 @@ func TestFaktenAlterTagOhneFahrplan(t *testing.T) {
 	}
 }
 
-// Lässt sich bei einem Tag, den sein früherer Fahrplan schließt, nie feststellen, ob noch etwas ankommt, versucht er es in wachsenden
-// Abständen und schließt nach auskunft.echtzeit_abschluss_frist, auch wenn kein anderer Tag gelingt und auch das Nachholen scheitert.
-//
-// Scheitert auch das Nachholen, hat er Lücken: Er schließt erst, wenn er einmal ganz lud, oder nach lueckenHoechstens.
+// Lässt sich bei einem Tag, den sein früherer Fahrplan schließt, nicht feststellen, ob noch etwas ankommt, versucht er es in wachsenden
+// Abständen. Er schließt, wenn er einmal vollständig lud, oder nach lueckenHoechstens, auch wenn kein anderer Tag gelingt und auch das
+// Nachholen scheitert.
 func TestFruehererFahrplanHatEineFrist(t *testing.T) {
 	const immer = 1000 * time.Hour
 	ende := 72*time.Hour + einstellungen.Vorgaben().Auskunft.VerspaetungPuffer.D() + lueckenHoechstens - 4*24*time.Hour
 	for _, x := range []struct {
-		kaputt     time.Duration // so lange scheitert das Nachholen
+		kaputt     time.Duration // so lange ist es nicht festzustellen
+		nachholen  bool          // gelingt
 		von, bis   time.Duration // dazwischen schließt er
 		hoechstens int           // so oft lädt er
-	}{{0, 6 * time.Hour, 7*time.Hour + 10*time.Minute, 12}, {20 * time.Hour, 20 * time.Hour, 26*time.Hour + 10*time.Minute, 16}, {immer, ende, ende + 6*time.Hour + 10*time.Minute, 24}} {
-		t.Run(x.kaputt.String(), func(t *testing.T) { pruefeFristFrueherer(t, x.kaputt, x.von, x.bis, x.hoechstens) })
+	}{{0, true, 0, 5 * time.Minute, 1}, {20 * time.Hour, true, 20 * time.Hour, 26*time.Hour + 10*time.Minute, 16},
+		{immer, true, ende, ende + 6*time.Hour + 10*time.Minute, 24}, {immer, false, ende, ende + 6*time.Hour + 10*time.Minute, 24}} {
+		t.Run(fmt.Sprint(x.kaputt, x.nachholen), func(t *testing.T) { pruefeFristFrueherer(t, x.kaputt, x.nachholen, x.von, x.bis, x.hoechstens) })
 	}
 }
 
-func pruefeFristFrueherer(t *testing.T, kaputt, von, bis time.Duration, hoechstens int) {
+func pruefeFristFrueherer(t *testing.T, kaputt time.Duration, nachholen bool, von, bis time.Duration, hoechstens int) {
 	alt, neu := betriebsPlan(t, "alt"), betriebsPlan(t, "neu")
 	neu.Kalender[0].Von = testTag + 4
 	q := &betriebsQuelle{plaene: map[string]*Fahrplan{"alt": alt, "neu": neu}, versionen: []string{"alt", "neu"}}
@@ -1542,7 +1637,7 @@ func pruefeFristFrueherer(t *testing.T, kaputt, von, bis time.Duration, hoechste
 		if was == "laden" && d == testTag {
 			geladen++
 		}
-		if was == "zaehlen" || was == "nachladen" && q.jetzt().Before(erster.Add(kaputt)) {
+		if was == "zaehlen" && q.jetzt().Before(erster.Add(kaputt)) || was == "nachladen" && !nachholen {
 			return errStoerung
 		}
 		return nil

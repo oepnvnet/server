@@ -5,12 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
-## 0.18.40 (27.12.2026)
-- Lud ein Tag nach seinem Ende nie ganz, etwa weil die Datenbank stundenlang nicht antwortete, bleiben seine Fakten vorläufig, bis er es
-  einmal tut. Bisher schlossen sie nach sechs Stunden, und ein Zug, dessen Ausfall zurückgenommen war, konnte dort für immer als
-  ausgefallen stehen. Gelingt es drei Tage lang nicht, gelten sie, wie sie sind, und das Log warnt. `/health` nennt solche Tage unter
-  `luecken`.
+- Die Fakten schließen einen Tag erst, wenn seine Echtzeit nach seinem Ende einmal am Stück lud, ohne dass dabei etwas dazukam. Bisher
+  schlossen sie nach sechs Stunden auch ohne das, etwa wenn die Datenbank so lange nicht antwortete oder noch aufholte. Ein Zug, dessen
+  Ausfall zurückgenommen war, konnte dort für immer als ausgefallen stehen. Gelingt es drei Tage lang nicht, gelten sie, wie sie sind,
+  und das Log warnt. `/health` nennt solche Tage unter `luecken`.
 - Hängt der Neuaufbau an einzelnen Tagen, nennt `neuaufbau.sh` sie.
+
+## 0.18.40 (27.12.2026)
 
 ## 0.18.39 (27.12.2026)
 

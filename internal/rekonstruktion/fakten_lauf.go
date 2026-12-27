@@ -300,7 +300,10 @@ func (fs *Faktenschreiber) Runde(ctx context.Context) error {
 			continue
 		}
 		delete(fs.versuche, tag)
-		delete(fs.fruehere, tag)
+		if _, da := fs.fruehere[tag]; da { // vielleicht schloss ihn inzwischen ein neuer Fahrplan
+			delete(fs.fruehere, tag)
+			a.nenneLuecke(tag, versuch{})
+		}
 		gelungen = true
 	}
 	if ctx.Err() != nil {
@@ -386,8 +389,8 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 	}
 	ruhig := k.z.ohneNachladen(ctx, a.e.Nachladen.D(), func() { k.gescheitert = k.z.gescheitert.Load() })
 	// Schloss er mit Lücken, wird aus ihm nichts Endgültiges: Zu einem Ausfall fehlt vielleicht die Rücknahme. Der Tag bleibt für die
-	// Fakten offen, bis er einmal ganz lud oder lueckenHoechstens um ist.
-	luecken := a.luecken(p, k.z)
+	// Fakten offen, bis er einmal vollständig lud oder lueckenHoechstens um ist. Schließt er gerade erst, wartet er auf die nächste Runde.
+	geschlossen, luecken := a.zustand(p, k.z)
 	if luecken {
 		defer func() {
 			if err == nil {
@@ -398,8 +401,7 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 			}
 		}()
 	}
-	geschlossen := k.z.Abgeschlossen() && !luecken
-	if !geschlossen {
+	if geschlossen = geschlossen && !luecken; !geschlossen {
 		// Endgültig wird eine Fahrt nur, wenn der Tag nach ihrem Ende und dem Puffer am Stück geladen ist (Auskunft.ladeFaellige):
 		// Nachgeladen fehlte ihr vielleicht eine Meldung, die später mit älterer Zeit kam. Die übrigen bleiben bis dahin vorläufig.
 		// Die mit der letzten Ankunft warten, bis er geschlossen ist: So schließen die Fakten nie einen Tag, der noch nachlädt.
@@ -445,7 +447,7 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 		return err
 	}
 	if delete(fs.gezeigt, tag); fertig && !k.z.endgueltig.Load() {
-		a.log.Warn("Die Fakten eines Tages sind fertig, aber vielleicht mit Lücken: Seine Echtzeit lud drei Tage lang nie ganz. Ist der Grund behoben, schreibt fakten-neu ihn neu", "tag", tag.String())
+		a.log.Warn("Die Fakten eines Tages sind fertig, aber vielleicht mit Lücken: Drei Tage lang lud seine Echtzeit nie, ohne dass etwas dazukam. Ist der Grund behoben, schreibt fakten-neu ihn neu", "tag", tag.String())
 	}
 	if n > 0 || fertig {
 		a.log.Info("Faktentabelle geschrieben", "tag", tag.String(), "zeilen", n, "abgeschlossen", fertig)
@@ -548,7 +550,7 @@ type fruehererVersuch struct {
 //
 // Der Tag bleibt nicht im Speicher. Wann der erste Versuch war und wann der nächste dran ist, steht darum hier (fruehere), auch wenn
 // sonst kein Tag gelingt: Jeder Versuch hält die Reisen und das Laden am Stück an. auskunft.echtzeit_abschluss_frist gilt wie sonst,
-// ebenso lueckenHoechstens: Gelingt danach auch das Nachholen nicht, bleibt der Tag offen und versucht es noch einige Male am Tag.
+// ebenso lueckenHoechstens: Bis dahin bleibt der Tag nach der Frist offen und versucht es noch einige Male am Tag.
 func (fs *Faktenschreiber) fahrplanVon(ctx context.Context, stand FaktenStand, tag Datum, jetzt time.Time) (p *Fahrplan, z *Zeitleiste, frei func(), warten bool, err error) {
 	version, ok := strings.CutPrefix(stand.Fahrplan, fs.a.e.FahrplanQuelle+" ")
 	if !ok {
@@ -580,8 +582,8 @@ func (fs *Faktenschreiber) fahrplanVon(ctx context.Context, stand FaktenStand, t
 			fs.fruehere[tag] = v
 		}
 	}()
-	hinnehmen := !jetzt.Before(vorbei.Add(lueckenHoechstens))
-	if p, z, frei, err = fs.a.ladeFrueheren(ctx, version, tag, frist, hinnehmen); err != nil {
+	hinnehmen := frist && !jetzt.Before(vorbei.Add(lueckenHoechstens))
+	if p, z, frei, err = fs.a.ladeFrueheren(ctx, version, tag, hinnehmen); err != nil {
 		return nil, nil, nil, false, fmt.Errorf("Er begann mit dem Fahrplan %s, der sich nicht laden lässt: %w", stand.Fahrplan, err)
 	}
 	if err := p.deckt(tag); err != nil {

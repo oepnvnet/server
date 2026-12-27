@@ -449,9 +449,8 @@ func (a *Auskunft) bereiteVor(p *Fahrplan) {
 // ladeFrueheren lädt eine frühere Version des Fahrplans und den Tag d dazu, neben dem geltenden und ohne ihn zu ersetzen: für
 // einen Tag, der noch offen ist und im geltenden nicht mehr vorkommt. Bis der Aufrufer frei ruft, rechnet keine Reise und lädt
 // kein Tag am Stück: Zwei Fahrpläne zugleich brauchen rund ein Gigabyte mehr, solange beide da sind. Kam dabei noch etwas an, kommt
-// errUnruhig, nach Ablauf der Frist (frist) der Tag samt dem, was sich danach nachholen ließ. Scheitert auch das, hat er Lücken und kommt
-// nur mit hinnehmen.
-func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum, frist, hinnehmen bool) (p *Fahrplan, z *Zeitleiste, frei func(), err error) {
+// errUnruhig, mit hinnehmen der Tag samt dem, was sich nachholen ließ.
+func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum, hinnehmen bool) (p *Fahrplan, z *Zeitleiste, frei func(), err error) {
 	plaetze, err := a.plaetze.alle(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -475,20 +474,17 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum, f
 	if err = a.ladeEchtzeit(ctx, p, z); err != nil {
 		return nil, nil, nil, err
 	}
-	ganz := true
-	if !unveraendert() { // aus ihm werden gleich endgültige Fakten
-		if !frist {
+	ganz := unveraendert()
+	if !ganz { // aus ihm werden gleich endgültige Fakten
+		if !hinnehmen {
 			return nil, nil, nil, errUnruhig
 		}
-		a.log.Warn("Tag schließt mit dem, was er hat: Bis auskunft.echtzeit_abschluss_frist lud er nicht in Ruhe am Stück", "tag", d.String(), "fahrplan", version)
+		a.log.Warn("Tag schließt mit dem, was er hat: Bis drei Tage nach seinem Ende lud er nicht in Ruhe am Stück", "tag", d.String(), "fahrplan", version)
 		if fehler := a.holeRest(ctx, p, z); fehler != nil {
 			if err = ctx.Err(); err != nil { // der Dienst endet
 				return nil, nil, nil, err
 			}
-			if !hinnehmen {
-				return nil, nil, nil, fmt.Errorf("Auch das letzte Nachholen scheiterte, dem Tag fehlt vielleicht etwas: %w", fehler)
-			}
-			ganz = false
+			a.log.Warn("Auch das letzte Nachholen eines Tages scheiterte; er schließt mit dem, was er am Stück geladen hat", "tag", d.String(), "fehler", fehler)
 		}
 	}
 	z.setzeDoppelte(p, p.doppelteAm(d))
