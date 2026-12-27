@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.45 (27.12.2026)
+
 - Verarbeiter: Ein Neustart oder ein Schreibfehler mitten in einem Bündel verdoppelt keine Zeilen mehr, auch nicht beim Aufholen. Wie
   man ältere doppelte Zeilen findet und entfernt, steht in `docs/betrieb.md` (#212).
 - `/health`: Die Zähler `unpassend`, `gewichen` und `ohne_halt` zählen jede Zeile einmal. Bisher zählten sie nach jedem Laden am Stück die
