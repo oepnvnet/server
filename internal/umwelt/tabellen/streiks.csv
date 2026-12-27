@@ -1,9 +1,11 @@
 # Streiks im Bahn- und Nahverkehr ab 06.10.2026, nach öffentlichen Ankündigungen. Format: docs/betrieb.md, „Tabellen von Hand“.
 # beginn, ende: JJJJ-MM-TT (ganzer Tag) oder JJJJ-MM-TT HH:MM (Ortszeit); gebiet: '00' bundesweit, Land, Kreis oder Gemeinde
 # als AGS-Präfix, mehrere mit Komma; verkehr: bahn, nahverkehr, beides; vollstaendig: ja, wenn Beginn, Ende und Gebiet belegt sind.
-# Unvollständig: gesucht wurden bundesweite, regionale und örtliche Meldungen (Stand 25.12.2026); kleinere örtliche Streiks können fehlen.
+# Unvollständig: gesucht wurden bundesweite, regionale und örtliche Meldungen (Stand 27.12.2026); kleinere örtliche Streiks können fehlen.
+# Kommunaler Nahverkehr in Bayern: Tarifergebnis seit April 2026. Meldungen über Streiks dort am 22.10. und im Dezember ließen sich bei Gewerkschaft
+# und Betrieben nicht belegen und stehen nicht in der Tabelle.
 # Verdi-Streiks im Eisenbahn-Tarifvertrag (SWEG, regiobus, AVG): Einigung am 16.11.2026; der SWEG-Streik am 12. und 13.11. war abgesagt.
-# Saarbahn: Zeiten laut GDL-Seite; „Ende“ ist die angekündigte Pause. SWEG und regiobus: ganze Tage auf Kreisebene, nur einzelne Betriebshöfe.
+# Saarbahn: Zeiten laut GDL-Seite; „Ende“ ist die angekündigte Pause (22.12.: Beginn auf der Seite zum Tarifkonflikt). SWEG und regiobus: ganze Tage auf Kreisebene, nur einzelne Betriebshöfe.
 beginn,ende,gebiet,betreiber,verkehr,name,quelle,vollstaendig
 2026-10-08 15:30,2026-10-08 21:30,10041,Saarbahn,nahverkehr,GDL-Streik bei der Saarbahn,https://www.gdl.de/aktuelles/news/aktuelle-entwicklungen-und-massnahmen-im-tarifkonflikt-mit-der-saarbahn-2026/,ja
 2026-10-09 12:00,2026-10-10 03:15,10041,Saarbahn,nahverkehr,GDL-Streik bei der Saarbahn,https://www.gdl.de/aktuelles/news/aktuelle-entwicklungen-und-massnahmen-im-tarifkonflikt-mit-der-saarbahn-2026/,ja
@@ -48,6 +50,7 @@ beginn,ende,gebiet,betreiber,verkehr,name,quelle,vollstaendig
 2026-12-10 03:20,2026-12-10 09:45,10041,Saarbahn,nahverkehr,GDL-Streik bei der Saarbahn,https://www.gdl.de/aktuelles/news/aktuelle-entwicklungen-und-massnahmen-im-tarifkonflikt-mit-der-saarbahn-2026/,ja
 2026-12-11 18:15,2026-12-14 08:15,10041,Saarbahn,nahverkehr,GDL-Streik bei der Saarbahn,https://www.gdl.de/aktuelles/news/aktuelle-entwicklungen-und-massnahmen-im-tarifkonflikt-mit-der-saarbahn-2026/,ja
 2026-12-15 12:30,2026-12-16 03:20,10041,Saarbahn,nahverkehr,GDL-Streik bei der Saarbahn,https://www.gdl.de/aktuelles/news/aktuelle-entwicklungen-und-massnahmen-im-tarifkonflikt-mit-der-saarbahn-2026/,ja
+2026-12-22 03:20,2026-12-24 03:20,10041,Saarbahn,nahverkehr,GDL-Streik bei der Saarbahn,https://www.gdl.de/aktuelles/news/gdl-ruft-weihnachtsfrieden-bei-der-saarbahn-aus,ja
 2026-11-02,2026-11-04,"08226,08126,08128",SWEG Bus,nahverkehr,Verdi-Warnstreik SWEG Bus (Betriebshöfe Wiesloch Sinsheim Dörzbach Lauda-Königshofen),https://www.sweg.de/de/service/aktuelles/fahrtausfaelle-im-busverkehr-der-sweg-am-5-und-6-november-2026-aufgrund-von-erneutem-verdi-warnstreik/,nein
 2026-11-05,2026-11-06,"08336,08315,08316,08317,08437",SWEG Bus,nahverkehr,Verdi-Warnstreik SWEG Bus (Betriebshöfe Weil am Rhein bis Gammertingen),https://www.sweg.de/de/service/aktuelles/fahrtausfaelle-im-busverkehr-der-sweg-am-5-und-6-november-2026-aufgrund-von-erneutem-verdi-warnstreik/,nein
 2026-11-02,2026-11-02,03241,regiobus,nahverkehr,Verdi-Warnstreik regiobus (Betriebshöfe Neustadt und Wunstorf),https://hannover.citynews-online.de/aktuelles/warnstreiks-bei-regiobus-busverkehr-im-umland-von-hannover-an-drei-tagen-betroffen/,nein

@@ -1,8 +1,11 @@
-# Konzerte und Großveranstaltungen in Stadien und großen Hallen ab 06.10.2026. Format: docs/betrieb.md, „Tabellen von Hand“.
-# Unvollständig: zwischen Oktober und Dezember 2026 gab es keine Stadionkonzerte (Stadionsaison im Sommer). Erfasst sind das NFL-Spiel in München
-# und die Konzerte der Festhalle Frankfurt nach einer Übersicht der Presse; Hallenkonzerte in Berlin, Hamburg, Köln, Düsseldorf und München fehlen noch.
-# Ganze Tage, wo keine Uhrzeit belegt ist. Orte nach Wikidata (Allianz Arena Q127429, Festhalle Q59518).
-# beginn: Einlass oder Beginn laut Veranstalter (Ortszeit), ende: geschätztes Ende; besucher: Fassungsvermögen oder Angabe des Veranstalters.
+# Konzerte und Großveranstaltungen in Stadien und großen Hallen ab 06.10.2026, Stand 27.12.2026. Format: docs/betrieb.md, „Tabellen von Hand“.
+# Je Stadt die größte Halle, nur was ihr Kalender als Konzert führt; ohne Comedy, Shows und Sport. Stadionkonzerte gab es keine.
+# München, Hamburg, Düsseldorf: Seite der Halle je Konzert, abgerufen nach dem Termin; Absagen und Verlegungen stehen dort. Berlin, Köln: Kalender
+# der Halle im Webarchiv vom September und November; eine Absage danach kann fehlen. Frankfurt: Übersicht der Presse.
+# Nicht aufgenommen, weil abgesagt oder verlegt: Placebo (München, 9.11.), RIN (Düsseldorf, Hamburg), NIMO (Köln, 7.12.).
+# beginn: laut Halle (Ortszeit), ganze Tage, wo keine Uhrzeit belegt ist. ende: München laut Halle, sonst geschätzt, drei Stunden nach Beginn.
+# besucher: Angabe des Veranstalters, sonst leer. Orte nach Wikidata (Allianz Arena Q127429, Festhalle Q59518, Uber Arena Q265463, Barclays Arena
+# Q265107, Lanxess Arena Q310525, PSD Bank Dome Q319387, Olympiahalle Q48849).
 beginn,ende,name,ort,lat,lon,besucher,quelle
 2026-11-15 12:30,2026-11-15 19:00,NFL Munich Game Detroit Lions gegen New England Patriots (Anstoß 15:30),Allianz Arena,48.21878,11.62475,,https://www.dazn.com/de-DE/news/american-football/nfl-spiel-in-muenchen-uhrzeit-wann-beginnt-lions-vs-patriots/euy20j4mezgp1welv8f8oealt
 2026-10-17,2026-10-17,Amon Amarth,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
@@ -16,3 +19,121 @@ beginn,ende,name,ort,lat,lon,besucher,quelle
 2026-11-26,2026-11-26,Papa Roach,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
 2026-12-04,2026-12-04,Nimo,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
 2026-12-06,2026-12-06,BAP,Festhalle Frankfurt,50.11167,8.65083,,https://www.wetterauer-zeitung.de/rhein-main/frankfurt-2026-ueberblick-festhalle-jahrhunderthalle-stadion-konzerte-events-zr-93912594.html
+2026-10-07 20:00,2026-10-07 23:00,J. Cole,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-10-08 19:30,2026-10-08 22:30,Niall Horan,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-10-11 19:00,2026-10-11 22:00,SYNTHONY,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-10-15 19:30,2026-10-15 22:30,The Strokes,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-10-17 19:30,2026-10-17 22:30,Chris Norman,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-10-18 19:00,2026-10-18 22:00,K-POP FOREVER!,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-10-24 19:00,2026-10-24 22:00,Beatrice Egli,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-10-26 19:30,2026-10-26 22:30,LE SSERAFIM,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-10-29 19:30,2026-10-29 22:30,The World of Hans Zimmer,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-10-30 20:00,2026-10-30 23:00,Joe Bonamassa,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-11-02 20:00,2026-11-02 23:00,Don Toliver,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-11-03 19:30,2026-11-03 22:30,Disney in Concert,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-11-04 19:30,2026-11-04 22:30,Deep Purple,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-11-07 20:00,2026-11-07 23:00,Tokio Hotel,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20260929201415/https://www.uber-arena.de/events-tickets
+2026-11-08 20:00,2026-11-08 23:00,Jungle,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-11-11 19:15,2026-11-11 22:15,Bloc Party & Interpol,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-11-14 19:30,2026-11-14 22:30,koRn,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-11-16 20:00,2026-11-16 23:00,Placebo,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-11-18 19:30,2026-11-18 22:30,Muse,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-11-21 18:00,2026-11-21 21:00,Die Schlagernacht des Jahres,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-11-25 20:00,2026-11-25 23:00,Konstantinos Argiros,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-12-02 20:00,2026-12-02 23:00,PUR,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-12-04 19:30,2026-12-04 22:30,SDP & The Capital Dance Orchestra,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-12-05 19:30,2026-12-05 22:30,SDP & The Capital Dance Orchestra,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-12-08 19:30,2026-12-08 22:30,BAP,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-12-16 20:00,2026-12-16 23:00,101 Voices - Depeche Mode Special Tribute,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-12-17 20:00,2026-12-17 23:00,Die Fantastischen Vier,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-12-19 19:00,2026-12-19 22:00,Bonez MC & RAF Camora,Uber Arena Berlin,52.50556,13.44333,,https://web.archive.org/web/20261108165925/https://www.uber-arena.de/events-tickets
+2026-10-06 20:00,2026-10-06 23:00,Apache 207,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-08 20:00,2026-10-08 23:00,Duran Duran,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-10 19:00,2026-10-10 22:00,MountainMania,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-13 20:00,2026-10-13 23:00,Niall Horan,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-14 20:00,2026-10-14 23:00,Marteria,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-15 20:00,2026-10-15 23:00,J. Cole,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-16 20:00,2026-10-16 23:00,Kasalla,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-17 20:00,2026-10-17 23:00,Kasalla,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-19 20:00,2026-10-19 23:00,Dardan,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-21 19:00,2026-10-21 22:00,koRn,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-25 20:00,2026-10-25 23:00,Konstantinos Argiros,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-26 20:00,2026-10-26 23:00,Stevie Wonder,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-30 20:00,2026-10-30 23:00,Alexander Marcus,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-31 19:30,2026-10-31 22:30,Nico Santos,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-11-02 20:00,2026-11-02 23:00,Placebo,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20260918045740/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-11-08 19:30,2026-11-08 22:30,The World of Hans Zimmer,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-11-13 19:30,2026-11-13 22:30,André Rieu,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-11-18 20:00,2026-11-18 23:00,Red Bull Setlist,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-11-21 19:00,2026-11-21 22:00,Papa Roach,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-11-22 20:00,2026-11-22 23:00,Milano,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-11-25 19:00,2026-11-25 22:00,Westlife,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-11-26 20:00,2026-11-26 23:00,Noah Kahan,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-11-28 16:00,2026-11-28 19:00,30 Jahre Peter Wackel,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-12-04 20:00,2026-12-04 23:00,Night of the Proms,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-12-05 20:00,2026-12-05 23:00,Night of the Proms,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-12-13 19:00,2026-12-13 22:00,PUR,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-12-16 19:00,2026-12-16 22:00,Bonez MC & RAF Camora,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-12-17 19:15,2026-12-17 22:15,Unheilig & Special Guests,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-12-18 19:30,2026-12-18 22:30,BAP,Lanxess Arena Köln,50.93843,6.98290,,https://web.archive.org/web/20261103123017/https://www.lanxess-arena.de/events-tickets/eventkalender
+2026-10-06,2026-10-06,SYNTHONY,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/synthony
+2026-10-07,2026-10-07,Niall Horan,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/niall-horan
+2026-10-09,2026-10-09,Bryan Adams,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/bryan-adams
+2026-10-11,2026-10-11,Apache 207,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/apache-207
+2026-10-12,2026-10-12,Apache 207,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/apache-207
+2026-10-25,2026-10-25,Beatrice Egli,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/beatrice-egli
+2026-10-26,2026-10-26,Placebo,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/placebo
+2026-10-28,2026-10-28,Chris Norman,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/chris-norman
+2026-10-29,2026-10-29,Nico Santos,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/nico-santos
+2026-10-30,2026-10-30,The World of Hans Zimmer,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/the-world-of-hans-zimmer
+2026-11-01,2026-11-01,Tokio Hotel,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/tokio-hotel
+2026-11-04,2026-11-04,Disney in Concert,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/disney-in-concert
+2026-11-05,2026-11-05,Jungle,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/jungle
+2026-11-06,2026-11-06,Don Toliver,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/don-toliver
+2026-11-08,2026-11-08,J. Cole,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/j-cole
+2026-11-11,2026-11-11,koRn,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/korn
+2026-11-12,2026-11-12,Interpol & Bloc Party,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/interpol---bloc-party
+2026-11-17,2026-11-17,Westlife,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/westlife
+2026-11-20,2026-11-20,Papa Roach,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/papa-roach
+2026-11-27,2026-11-27,BAP,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/bap
+2026-12-06,2026-12-06,PUR,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/pur
+2026-12-11,2026-12-11,Night of the Proms,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/night-of-the-proms
+2026-12-12,2026-12-12,Night of the Proms,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/night-of-the-proms
+2026-12-18,2026-12-18,Bonez MC & RAF Camora,Barclays Arena Hamburg,53.58917,9.89917,,https://www.barclays-arena.de/events/bonez-mc-raf-camora
+2026-10-08 20:00,2026-10-08 23:00,Apache 207,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/apache-207-08-10-2026
+2026-10-09 20:00,2026-10-09 23:00,Apache 207,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/apache-207-09-10-2026
+2026-10-13 19:00,2026-10-13 22:00,The Strokes,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/the-strokes-13-10-2026
+2026-10-15 19:30,2026-10-15 22:30,The World of Hans Zimmer,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/the-world-of-hans-zimmer-15-10-2026
+2026-10-17 18:30,2026-10-17 21:30,Young Thug,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/young-thug-17-10-2026
+2026-11-12 20:00,2026-11-12 23:00,Don Toliver,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/don-toliver-12-11-2026
+2026-11-14 19:00,2026-11-14 22:00,Bloc Party & Interpol,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/bloc-party-interpol-14-11-2026
+2026-11-19 20:00,2026-11-19 23:00,Tokio Hotel,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/tokio-hotel-19-11-2026
+2026-11-20 20:00,2026-11-20 23:00,Hatsune Miku,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/hatsune-miku-20-11-2026
+2026-11-24 19:30,2026-11-24 22:30,Muse,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/muse-24-11-2026
+2026-11-27 20:30,2026-11-27 23:30,Moein,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/moein-27-11-2026
+2026-11-28 19:30,2026-11-28 22:30,BAP,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/bap-28-11-2026
+2026-12-05 19:00,2026-12-05 22:00,Kehlani,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/kehlani-05-12-2026
+2026-12-08 19:30,2026-12-08 22:30,Phoebe Bridgers,PSD Bank Dome Düsseldorf,51.27194,6.81139,,https://www.psd-bank-dome.de/event/phoebe-bridgers-08-12-2026
+2026-10-19 19:30,2026-10-19 23:00,koRn,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/korn-n5616
+2026-10-20 19:30,2026-10-20 23:00,The World of Hans Zimmer,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/the-world-of-hans-zimmer-n4924
+2026-10-29 20:00,2026-10-29 23:00,Don Toliver,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/don-toliver-n6023
+2026-10-30 19:45,2026-10-30 22:30,SYNTHONY,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/synthony-n5674
+2026-10-31 19:00,2026-10-31 22:30,Niall Horan,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/niall-horan-n5638
+2026-11-06 19:30,2026-11-06 22:30,Disney in Concert,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/disney-in-concert-n5009
+2026-11-10 19:00,2026-11-10 22:30,Nico Santos,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/nico-santos-n4733
+2026-11-12 19:45,2026-11-12 23:00,Jungle,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/jungle-n5643
+2026-11-13 19:00,2026-11-13 23:00,Papa Roach,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/papa-roach-n6015
+2026-11-14 17:00,2026-11-14 23:00,90s Super Show,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/90s-super-show-munchen-n5251
+2026-11-15 20:00,2026-11-15 23:00,Bob Dylan,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/bob-dylan-n6063
+2026-11-16 20:00,2026-11-16 23:00,Tokio Hotel,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/tokio-hotel-n4932
+2026-12-01 20:00,2026-12-01 22:30,Sarah Brightman,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/sarah-brightman-christmas-spectacle-n5534
+2026-12-03 19:30,2026-12-03 22:30,BAP,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/bap-n5339
+2026-12-04 19:30,2026-12-04 23:00,Noah Kahan,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/noah-kahan-n5660
+2026-12-11 20:30,2026-12-11 23:00,BLOK3,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/blok3-n6189
+2026-12-12 20:00,2026-12-12 23:00,Rea Garvey,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/rea-garveys-n5488
+2026-12-16 20:00,2026-12-16 23:00,PUR,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/pur-n5240
+2026-12-18 20:00,2026-12-18 23:00,Night of the Proms,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/night-of-the-proms-n5500
+2026-12-19 20:00,2026-12-19 23:00,Night of the Proms,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/night-of-the-proms-n5500
+2026-12-20 15:00,2026-12-20 18:00,Night of the Proms,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/night-of-the-proms-n5500
+2026-12-21 19:30,2026-12-21 22:00,Bonez MC & RAF Camora,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/bonez-mc-raf-camora--n6047
+2026-12-22 19:30,2026-12-22 22:00,Bonez MC & RAF Camora,Olympiahalle München,48.17500,11.55000,,https://www.olympiapark.de/de/veranstaltungen/bonez-mc-raf-camora--n6047
