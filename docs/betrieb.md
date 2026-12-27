@@ -1545,11 +1545,12 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
 - Lädt ein Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, holt er zweimal nach, was seit seiner letzten Fahrt
   ankam, und schließt dann. Scheitert das, bleibt er offen und schließt erst, wenn zusammen zwei gelangen; die Frist oben zählt dann ab
   diesem Laden.
-- Lädt ein offener Tag zum ersten Mal, liest er gleich danach noch einmal, was ab 30 Minuten vor dem Laden abgerufen wurde. So fehlt
-  den Fakten der schon beendeten Fahrten nichts, was währenddessen ankam.
-- Nicht nachgeholt wird eine Zeile, deren Abrufzeit vor der letzten Ankunft des Tages liegt und die erst mehr als
-  `auskunft.verspaetung_puffer` (3 Stunden) nach ihr in die Datenbank kommt, etwa weil der Verarbeiter so weit zurücklag. Sie fehlt
-  ebenso, wenn der Tag gerade schon geschlossen ist. Wann eine Zeile ankam, steht nicht in der Datenbank.
+- Nach jedem Laden am Stück liest der Tag zweimal nach, was währenddessen ankam: je Quelle ab 30 Minuten vor ihrem Stand davor,
+  spätestens ab der letzten Soll-Ankunft des Tages. Der Verarbeiter schreibt die Zeilen einer Quelle in der Reihenfolge ihrer Abrufzeit,
+  auch wenn er nach einem Ausfall oder Neustart aufholt, denn der Sammler holt je Quelle einen Abruf nach dem anderen (auch bei IRIS) und
+  stempelt ihn, wenn die Antwort da ist. Eine ältere Zeile kann einer neueren deshalb höchstens um einen Abruf oder ein Bündel des
+  Verarbeiters (10 Sekunden) folgen; nur eine zurückgestellte Uhr oder ein Ordner `<quelle>.nachtrag` für eine Echtzeitquelle bräche das.
+  Was erst nach dem Schließen eines Tages kommt, fehlt ihm: Wann eine Zeile ankam, steht nicht in der Datenbank.
 - Fehlt einer Tagesdatei wegen geänderter Sollzeiten Echtzeit, ersetzen Fakten, Reisen und Prognosen sie: Der Tag lädt einmal aus
   ClickHouse und schreibt sie neu. Karte und Tafel zeigen ihn bis dahin mit den Lücken.
 - Endgültig werden Fahrten nur zwischen zwei ganzen Abrufen. Scheitert ein Nachladen, während sie entstehen, schreibt die nächste

@@ -620,6 +620,58 @@ func TestSchliesstErstNachMitternacht(t *testing.T) {
 	}
 }
 
+// Eine Berichtigung, die während eines Ladens am Stück ankommt und etwas älter ist als das jüngste schon Gelesene, steht in den
+// Fakten, gleich welches Laden es ist: beim halbstündlichen für eine Fahrt vom Morgen, beim letzten vor dem Schließen und beim ersten,
+// auch wenn alle Fahrten seit Stunden vorbei sind.
+func TestAeltereZeileWaehrendDesLadens(t *testing.T) {
+	for _, f := range []struct {
+		name             string
+		beginn, juengste int32 // erstes Laden, jüngste Meldung davor
+		laden, abruf     int32 // während dieses Ladens am Stück kommt die Berichtigung, mit dieser Abrufzeit
+		fahrt, pos       int32
+		zeile            string
+	}{
+		{"halbstündlich", uhr(11, 30), uhr(11, 28), uhr(12, 0), uhr(11, 58), 1, 1, " F2 1"},
+		{"halbstündlich, 29 Minuten", uhr(11, 30), uhr(11, 28), uhr(12, 0), uhr(11, 30), 1, 1, " F2 1"},
+		{"das letzte", uhr(47, 56), uhr(47, 55), uhr(48, 0), uhr(47, 50), 8, 2, " FB 2"},
+		{"das erste, nach der letzten Fahrt", uhr(47, 56), uhr(47, 55), uhr(47, 56), uhr(47, 20), 7, 2, " N1 2"},
+	} {
+		p, q := einfacheQuelle(t)
+		_, e := p.Positionen(8)
+		p.An[e-1], p.Ab[e-1] = uhr(44, 0), uhr(44, 0) // die letzte Ankunft um 20 Uhr
+		b := neuerBetrieb(t, q, testTag, 0, testTag, nil)
+		b.vor(time.Duration(f.beginn) * time.Second)
+		q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, f.juengste, f.juengste, 1)}
+		if f.laden-f.juengste > 180 { // bis zum Laden kommt weiter jede Minute etwas
+			for m := f.juengste; m < f.laden; m += 60 {
+				q.meldungen = append(q.meldungen, melde(p, testTag, 6, 1, m, m, 1))
+			}
+		}
+		if err := b.a.Aktualisiere(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		da := false
+		q.waehrend = func() {
+			if jetzt := int32(q.jetzt().Unix() - testTag.Basis(p.Zone)); !da && jetzt >= f.laden {
+				da = true
+				q.meldungen = append(q.meldungen, melde(p, testTag, f.fahrt, f.pos, jetzt, f.abruf, 9))
+			}
+		}
+		if _, err := b.a.tag(context.Background(), p, testTag); err != nil {
+			t.Fatal(err)
+		}
+		for !da || b.jetzt.Unix() < testTag.Basis(p.Zone)+int64(f.laden)+300 {
+			b.schritt(time.Minute)
+			if b.jetzt.Unix() > testTag.Basis(p.Zone)+int64(f.laden)+3600 {
+				t.Fatalf("%s: kein Laden am Stück", f.name)
+			}
+		}
+		if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+f.zeile]; !strings.Contains(s, " 540 ") {
+			t.Errorf("%s: Fakten %q", f.name, s)
+		}
+	}
+}
+
 // Steht der Stand der Fakten schon bei der letzten Ankunft, etwa weil der Tag im neuen Fahrplan früher endet, schließen sie ihn trotzdem
 // erst, wenn er nicht mehr nachlädt.
 func TestFaktenWartenAufOffenenTag(t *testing.T) {

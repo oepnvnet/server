@@ -30,8 +30,11 @@ in Konfiguration, Datenformat oder API.
   Dasselbe gilt für die Güte der Prognosen im Arbeitsspeicher.
 - Lädt die Auskunft einen Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, holt sie vor dem Abschließen nach, was
   währenddessen ankam. Bisher fehlte es für immer, auch in den Fakten.
-  Auch beim ersten Laden eines offenen Tages holt sie es gleich nach, bevor daraus Fakten beendeter Fahrten entstehen.
+  Nach jedem Laden am Stück liest sie jetzt 30 Minuten Überlappung, bevor Fakten beendeter Fahrten entstehen: Eine Zeile, die beim Lesen
+  ankam und etwas älter war als die jüngste, fehlte dort für immer.
   Alle Tagesdateien entstehen einmal neu (`auskunft.tag_dateien_stand` 10).
+- Holte der Verarbeiter auf, während die Auskunft Echtzeit las, konnten Zeilen fremder Quellen (gtfs.de, VBB, VBN) und Meldungen aus
+  IRIS bis zum nächsten Laden am Stück fehlen.
 - Endet die letzte Fahrt eines Tages am Folgetag vor 21 Uhr, zählte schon ein Laden vor Mitternacht als das letzte, und die Fakten schlossen
   den Tag vor ihm. Beides wartet jetzt auf Mitternacht.
 - Fehlt einer Tagesdatei wegen geänderter Sollzeiten die Echtzeit einzelner Fahrten, entsteht sie neu, sobald Fakten, eine Reise oder die
