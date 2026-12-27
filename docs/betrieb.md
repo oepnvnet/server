@@ -1586,6 +1586,13 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
 - Geschlossen kommt er in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit
   dem, was er hat. Lud er nach seinem Ende nie ganz, dann ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch
   hängt, bricht dafür ab. Kam der Tag erst nach seinem Ende in den Speicher, etwa nach einem Neustart, zählt die Frist ab da.
+- Lud ein Tag nach seinem Ende bis zur Frist nie ganz, hat er Lücken: Zu einem Ausfall fehlt vielleicht die Rücknahme. Besucher sehen ihn,
+  wie er ist, aber die Fahrten, die noch vorläufig waren, bleiben es, und in `ankunft_lauf` bleibt er offen. Nach den offenen Tagen lädt
+  er weiter am Stück, 1, 2, 4 … Minuten nach dem vorigen Versuch, höchstens alle sechs Stunden: rund zehnmal am ersten Tag, danach viermal
+  am Tag. Lädt er einmal ganz, schließen die Fakten. Gelingt es bis drei Tage nach seinem Ende nicht, schreiben sie ihn, wie er ist, und
+  das Log warnt einmal („vielleicht mit Lücken“). Ist der Grund danach behoben, lädt und schreibt ihn `fakten-neu` neu. Lässt sich ein
+  Tag gar nicht laden, bleibt er offen und behält seine vorläufigen Zeilen. `/health` nennt solche Tage unter `luecken` und antwortet
+  weiter mit 200.
 - Ab dem Ende eines Tages bis zum Schließen wird keine Fahrt mehr endgültig. Was danach noch kommt, einzelne Zeilen von DELFI und IRIS,
   fehlt dem Tag: Wann eine Zeile ankam, steht nicht in der Datenbank.
 - Solange ein Tag offen ist, liest er nach jedem Laden am Stück zweimal nach, was währenddessen ankam: je Quelle ab 30 Minuten vor ihrem
@@ -1607,7 +1614,8 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
 - Der Faktenschreiber schreibt jeden Tag für sich. Scheitert einer, während andere gelingen, kommt er nach ihnen wieder dran,
   höchstens eine Stunde später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt. Auch
   dafür muss der Tag in Ruhe laden; sonst versucht er es 5, 10, 20, 40 und 80 Minuten nach dem ersten Mal wieder, danach jede Stunde.
-  `auskunft.echtzeit_abschluss_frist` nach dem ersten Mal schließt er mit dem, was er hat, auch wenn das letzte Nachholen scheitert.
+  `auskunft.echtzeit_abschluss_frist` nach dem ersten Mal schließt er mit dem, was er am Stück geladen und danach nachgeholt hat. Scheitert
+  auch das Nachholen, hat er Lücken und versucht es höchstens alle sechs Stunden wieder, bis drei Tage nach seinem Ende (`/health`, `luecken`).
   Lässt sich der Fahrplan oder der Tag selbst nicht laden, bleibt er offen.
 
 `TestEigenschaftenStoerungen` lässt Laden und Schreiben im Betrieb über mehrere Tage zufällig scheitern und vergleicht mit einem

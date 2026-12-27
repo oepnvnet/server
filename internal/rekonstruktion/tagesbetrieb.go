@@ -19,6 +19,10 @@ import (
 // Offen ist ein Tag, bis seine letzte Fahrt und auskunft.verspaetung_puffer vorbei sind, mindestens bis zum Ende des Folgetags:
 // Fernbusse fahren bis 68:55. Dann lädt er am Stück, bis dabei keine Zeile für ihn dazukommt, und schließt (beobachte): Mehr sähe auch
 // ein frischer Dienst nicht. Gelingt das bis auskunft.echtzeit_abschluss_frist nicht, schließt er mit dem, was er hat.
+//
+// Lud er bis dahin nie ganz, hat er Lücken (luecken): Zu einem Ausfall fehlt vielleicht die Rücknahme. Besucher sehen ihn so, aber seine
+// Fakten bleiben vorläufig, und er lädt nach den offenen Tagen in wachsenden Abständen weiter am Stück. Nach lueckenHoechstens gilt er,
+// wie er ist.
 
 // versuch zählt, wie oft etwas hintereinander scheiterte, und nennt den nächsten Zeitpunkt dafür.
 type versuch struct {
@@ -41,7 +45,58 @@ const (
 	tagErstesLaden = iota // der Tag kommt neu in den Speicher (tag)
 	tagNachladen
 	tagAmStueck
+	tagLuecken // am Stück, nachdem er mit Lücken schloss
 )
+
+const (
+	// lueckenVersuchHoechstens: So lange wartet ein Tag mit Lücken höchstens auf den nächsten Versuch. Einer liest ihn ganz, 20 bis 40 s.
+	lueckenVersuchHoechstens = 6 * time.Hour
+	// lueckenHoechstens: So lange nach seinem Ende (vorbeiAb) nehmen die Fakten einen Tag hin, der nie ganz lud.
+	lueckenHoechstens = 3 * 24 * time.Hour
+)
+
+// luecken meldet, ob der Tag geschlossen ist, ohne je ganz geladen zu haben, und noch darauf wartet. Fehlt einem Tag aus seiner Datei
+// Echtzeit, zählt das nicht: Den lädt ganzerTag neu.
+func (a *Auskunft) luecken(p *Fahrplan, z *Zeitleiste) bool {
+	return z.Abgeschlossen() && !z.endgueltig.Load() && !z.ohnePlan && z.ohneEchtzeit == 0 && a.jetzt().Before(a.vorbeiAb(p, z.Datum).Add(lueckenHoechstens))
+}
+
+// nenneLuecke merkt für /health, woran ein Tag mit früherem Fahrplan scheitert, der nicht im Speicher bleibt; ohne Fehlversuch: nichts mehr.
+func (a *Auskunft) nenneLuecke(d Datum, v versuch) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if v.fehler == 0 {
+		delete(a.fruehereLuecken, d)
+		return
+	}
+	if a.fruehereLuecken == nil {
+		a.fruehereLuecken = map[Datum]versuch{}
+	}
+	a.fruehereLuecken[d] = v
+}
+
+// tageMitLuecken liefert die Tage im Speicher, die noch einmal ganz laden sollen.
+func (a *Auskunft) tageMitLuecken() []*Zeitleiste {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	var tage []*Zeitleiste
+	for _, z := range a.tage {
+		if a.luecken(a.p, z) {
+			tage = append(tage, z)
+		}
+	}
+	return tage
+}
+
+// vergissLuecken nimmt einen Tag, der mit Lücken schloss, aus dem Speicher; wer ihn braucht, lädt ihn neu.
+func (a *Auskunft) vergissLuecken(d Datum) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if z := a.tage[d]; z != nil && z.Abgeschlossen() && !z.endgueltig.Load() {
+		delete(a.tage, d)
+		delete(a.genutzt, d)
+	}
+}
 
 // erstesLadenHoechstens: So lange wartet ein Tag, der sich mehrmals nicht laden ließ, höchstens auf den nächsten Versuch.
 const erstesLadenHoechstens = 5 * time.Minute
@@ -61,7 +116,7 @@ func (a *Auskunft) stand(d Datum, was int) versuch {
 // scheitert vermerkt einen Fehlversuch. Nachladen läuft je Tag nebeneinander und hält niemanden auf: Es versucht es jede Minute
 // wieder, damit die Tafel gleich nach einer Störung stimmt. Auch ein Tag, der noch ganz fehlt, wartet nicht lange.
 func (a *Auskunft) scheitert(d Datum, was int, err error) {
-	hoechstens := [...]time.Duration{tagErstesLaden: erstesLadenHoechstens, tagNachladen: 0, tagAmStueck: a.e.EchtzeitGanzTakt.D()}[was]
+	hoechstens := [...]time.Duration{tagErstesLaden: erstesLadenHoechstens, tagNachladen: 0, tagAmStueck: a.e.EchtzeitGanzTakt.D(), tagLuecken: lueckenVersuchHoechstens}[was]
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	v := a.versuche[tagSache{d, was}]
@@ -216,7 +271,7 @@ func (a *Auskunft) halteGanzAn() (weiter func()) {
 
 // ladeFaellige lädt höchstens einen offenen Tag am Stück neu: einen, dessen letztes Laden auskunft.echtzeit_ganz_takt her ist, oder
 // einen, der vorbei ist; der schließt damit, wenn dabei nichts dazukam. Tage ohne Fehlversuch gehen vor, dann der älteste Stand.
-// Wessen Frist um ist, der schließt mit dem, was er hat. versucht: Ein Tag war dran.
+// Wessen Frist um ist, der schließt mit dem, was er hat. Nach allen offenen kommen die geschlossenen mit Lücken. versucht: Ein Tag war dran.
 func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) {
 	a.ganzMu.Lock()
 	defer a.ganzMu.Unlock()
@@ -231,6 +286,7 @@ func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) 
 	p, offen := a.offeneTage()
 	type kandidat struct {
 		z      *Zeitleiste
+		was    int
 		fehler int
 	}
 	var dran []kandidat
@@ -243,7 +299,14 @@ func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) 
 			a.log.Warn("Tag schließt mit dem, was er hat: Bis auskunft.echtzeit_abschluss_frist lud er nicht in Ruhe am Stück", "tag", z.Datum.String(), "fehler", v.text)
 			a.schliesse(p, z, !z.geladen.Before(ab))
 		case (zu || jetzt.Sub(z.geladen) >= a.e.EchtzeitGanzTakt.D()) && !jetzt.Before(v.naechster):
-			dran = append(dran, kandidat{z, v.fehler})
+			dran = append(dran, kandidat{z, tagAmStueck, v.fehler})
+		}
+	}
+	if len(dran) == 0 {
+		for _, z := range a.tageMitLuecken() {
+			if v := a.stand(z.Datum, tagLuecken); !jetzt.Before(v.naechster) {
+				dran = append(dran, kandidat{z, tagLuecken, v.fehler})
+			}
 		}
 	}
 	if len(dran) == 0 {
@@ -256,14 +319,19 @@ func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) 
 		if ctx.Err() != nil || errors.Is(context.Cause(lauf), errPause) {
 			return true, ctx.Err()
 		}
-		a.scheitert(x.z.Datum, tagAmStueck, err)
+		a.scheitert(x.z.Datum, x.was, err)
+		if x.was == tagLuecken {
+			a.log.Warn("Ein Tag, der mit Lücken schloss, ließ sich noch nicht ganz laden; seine Fakten bleiben vorläufig", "tag", x.z.Datum.String(),
+				"nächster_versuch", a.stand(x.z.Datum, tagLuecken).naechster, "fehler", err)
+			return true, nil
+		}
 		if errors.Is(err, errUnruhig) {
 			a.log.Info("Ein Tag schließt noch nicht: Während er lud, kam noch Echtzeit für ihn an", "tag", x.z.Datum.String())
 			return true, nil
 		}
 		return true, err
 	}
-	a.gelingt(x.z.Datum, tagAmStueck)
+	a.gelingt(x.z.Datum, x.was)
 	return true, nil
 }
 
@@ -368,9 +436,10 @@ func mitSperre(ctx context.Context, mu *sync.Mutex, hoechstens time.Duration, f 
 // Während er liest, lädt z weiter nach. Was dabei dazukam, holt er nach, bevor er an die Stelle von z tritt; so lange lädt z
 // nicht mehr nach. Sonst ginge es zurück. Was erst beim Tausch kommt, bringt das nächste Nachladen (bestaetigt).
 //
-// Ist der Tag vorbei und kam in der Zeit nichts dazu, schließt er dabei; sonst kommt errUnruhig, und er lädt später noch einmal.
+// Ist der Tag vorbei und kam in der Zeit nichts dazu, schließt er dabei; sonst kommt errUnruhig, und er lädt später noch einmal. Einer, der
+// schon mit Lücken schloss, hat seine Frist hinter sich: Er bleibt geschlossen, sobald auch das Nachholen gelang.
 func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) error {
-	start, beginn := time.Now(), a.jetzt()
+	start, beginn, luecken := time.Now(), a.jetzt(), a.luecken(p, z)
 	ab := nachholAb(p, z, beginn)
 	neu := NeueZeitleisteMit(z.Datum, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
 	vorbei := !beginn.Before(a.vorbeiAb(p, z.Datum))
@@ -394,7 +463,7 @@ func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) err
 		}
 	}
 	neu.Straffe()
-	if zu {
+	if zu = zu || luecken; zu {
 		a.schliesseAb(p, neu, true)
 	}
 	a.mu.Lock()
