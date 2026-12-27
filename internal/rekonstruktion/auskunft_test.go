@@ -274,7 +274,7 @@ func TestReiseAbgeschlossenAusDemSpeicher(t *testing.T) {
 	}
 	a.e.ReiseEinzelnSpeicherMB = 0
 	b, _ := NeueAuskunft(a.e, a.q, a.geo, a.log)
-	if b.reisen.Lege(reiseSchluessel{}, erste, 1); b.reisen.Laenge() != 0 {
+	if b.reisen.Lege(reiseSchluessel{}, gemerkt[*Antwort]{wert: erste}, 1); b.reisen.Laenge() != 0 {
 		t.Fatal("reise_einzeln_speicher_mb = 0 schaltet den Speicher ab")
 	}
 }

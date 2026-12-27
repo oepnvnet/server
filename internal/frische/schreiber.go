@@ -44,7 +44,8 @@ type schreiber struct {
 	abgeschlossen bool   // von Tag (Klasse NachTag)
 	bis           int    // von Bis: so viele Sekunden gilt die Antwort; 0: nach der Klasse
 	streng        bool   // von BisStreng: danach darf sie niemand mehr ausliefern
-	etag          string // von Vorab
+	etag          string // vorab, sobald Tag die Antwort als abgeschlossen meldet
+	vorab         string // von Vorab
 }
 
 func neuerSchreiber(w http.ResponseWriter, r *http.Request, x *Mux) *schreiber {
@@ -305,10 +306,13 @@ func finde(w http.ResponseWriter) *schreiber {
 	}
 }
 
-// Tag meldet, ob die Antwort nur abgeschlossene Tage betrifft (Klasse NachTag). Vor dem ersten Schreiben aufrufen.
+// Tag meldet, ob die Antwort nur abgeschlossene Tage betrifft (Klasse NachTag). Aufruf nach der Rechnung und vor dem ersten Schreiben.
+// Erst mit abgeschlossen gilt auch der ETag von Vorab.
 func Tag(w http.ResponseWriter, abgeschlossen bool) {
 	if s := finde(w); s != nil {
-		s.abgeschlossen = abgeschlossen
+		if s.abgeschlossen, s.etag = abgeschlossen, ""; abgeschlossen {
+			s.etag = s.vorab
+		}
 	}
 }
 
@@ -339,9 +343,10 @@ func Setze(w http.ResponseWriter, k Klasse) {
 	}
 }
 
-// Vorab setzt den ETag aus dem Stand der Daten (version) und der Anfrage, ohne die Antwort zu bauen. Kennt der Browser
-// oder der Proxy diesen Stand schon (If-None-Match), schreibt Vorab 304 und liefert true; der Handler endet dann. version
-// muss alles nennen, wovon die Antwort außer der Adresse abhängt (Fahrplan, Stand der Echtzeit eines Tages).
+// Vorab nennt den ETag einer Antwort, die sich nicht mehr ändert, aus dem Stand der Daten (version) und der Anfrage, ohne sie zu
+// bauen. Kennt der Browser oder der Proxy ihn schon (If-None-Match), schreibt Vorab 304 und liefert true; der Handler endet dann.
+// Sonst trägt ihn die Antwort nur, wenn Tag sie danach als abgeschlossen meldet: Wer ihn hat, hat also etwas Endgültiges. version muss
+// alles nennen, wovon die Antwort außer der Adresse abhängt (Programm, Fahrplan, Regeln).
 func Vorab(w http.ResponseWriter, r *http.Request, version string) bool {
 	s := finde(w)
 	if s == nil {
@@ -350,10 +355,11 @@ func Vorab(w http.ResponseWriter, r *http.Request, version string) bool {
 	h := xxhash.New()
 	h.WriteString(version)
 	h.WriteString("\x00" + r.Method + " " + r.URL.Path + "?" + geordneteAbfrage(r.URL.Query()))
-	s.etag = `"v` + strconv.FormatUint(h.Sum64(), 36) + `"`
-	if !passt(r.Header.Get("If-None-Match"), s.etag) || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+	s.vorab = `"v` + strconv.FormatUint(h.Sum64(), 36) + `"`
+	if !passt(r.Header.Get("If-None-Match"), s.vorab) || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		return false
 	}
+	s.abgeschlossen = true
 	s.cacheControl(http.StatusNotModified)
 	s.w.Header().Set("ETag", strings.TrimSpace(strings.Split(r.Header.Get("If-None-Match"), ",")[0]))
 	s.w.WriteHeader(http.StatusNotModified)

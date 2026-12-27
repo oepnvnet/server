@@ -431,7 +431,7 @@ func (d *Dienst) vorschauHTTP(w http.ResponseWriter, r *http.Request, z string) 
 	// ohne eigenen Zeitraum im Link hängt das Bild am Tag, den die Anwendung gerade zeigt
 	schluessel := z + "|" + t.Von + "|" + t.Bis
 	// Bilder abgeschlossener Zeiträume ändern sich nicht mehr; mit dem laufenden Tag gelten sie bis zum nächsten Bild
-	laufend := t.Bis >= d.jetzt().In(mustZone(d.e.Zeitzone)).Format(time.DateOnly)
+	laufend := !d.istFest(t.Bis)
 	frische.Tag(w, !laufend)
 	alter := 24 * time.Hour
 	if laufend {

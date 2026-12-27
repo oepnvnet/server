@@ -38,8 +38,6 @@ type Prognosen struct {
 	Gesamt  []PrognoseStufe  `json:"gesamt"`
 	Quellen []PrognoseGruppe `json:"quellen"`
 	Verkehr []PrognoseGruppe `json:"verkehr"`
-
-	endgueltig bool // der Tag ändert sich nicht mehr
 }
 
 type prognoseSumme struct {
@@ -73,10 +71,10 @@ func (s prognoseSumme) stufe(vor int) PrognoseStufe {
 
 type prognoseSpeicher struct {
 	mu sync.Mutex
-	m  map[string]*Prognosen
+	m  map[string]gemerkt[*Prognosen]
 }
 
-// Prognosen wertet einen Tag (JJJJ-MM-TT) aus; Ergebnisse endgültiger Tage bleiben im Speicher.
+// Prognosen wertet einen Tag (JJJJ-MM-TT) aus.
 func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error) {
 	t, err := time.Parse(time.DateOnly, tag)
 	if err != nil {
@@ -92,18 +90,27 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 	if err := p.Gueltig(d); err != nil {
 		return nil, EingabeFehler{err}
 	}
-	schluessel := fmt.Sprintf("%s|%v|%d", tag, a.e.PrognoseStufenMin, a.e.PrognoseStichprobe)
-	a.prognose.mu.Lock()
-	if x, ok := a.prognose.m[schluessel]; ok {
-		a.prognose.mu.Unlock()
-		return x, nil
-	}
-	a.prognose.mu.Unlock()
+	schluessel := fmt.Sprintf("%s|%s|%v|%d", p.kennung(), tag, a.e.PrognoseStufenMin, a.e.PrognoseStichprobe)
+	return merke(ctx, a, p, false, func() (gemerkt[*Prognosen], bool) {
+		a.prognose.mu.Lock()
+		defer a.prognose.mu.Unlock()
+		x, ok := a.prognose.m[schluessel]
+		return x, ok
+	}, func(x gemerkt[*Prognosen]) {
+		a.prognose.mu.Lock()
+		defer a.prognose.mu.Unlock()
+		if a.prognose.m == nil {
+			a.prognose.m = map[string]gemerkt[*Prognosen]{}
+		}
+		a.prognose.m[schluessel] = x
+	}, func(ctx context.Context) (*Prognosen, error) { return a.rechnePrognosen(ctx, p, d) })
+}
+
+func (a *Auskunft) rechnePrognosen(ctx context.Context, p *Fahrplan, d Datum) (*Prognosen, error) {
 	z, err := a.ganzerTag(ctx, p, d)
 	if err != nil {
 		return nil, err
 	}
-	endgueltig := z.endgueltig.Load() // vor der Rechnung
 	basis := d.Basis(p.Zone)
 	var mit []int32
 	for _, f := range p.Aktiv(d) {
@@ -149,7 +156,7 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 			}
 		}
 	}
-	aus := &Prognosen{Tag: tag, Fahrten: fahrten, Quellen: []PrognoseGruppe{}, Verkehr: []PrognoseGruppe{}, endgueltig: endgueltig}
+	aus := &Prognosen{Tag: d.String(), Fahrten: fahrten, Quellen: []PrognoseGruppe{}, Verkehr: []PrognoseGruppe{}}
 	for j, vor := range stufen {
 		aus.Gesamt = append(aus.Gesamt, gesamt[j].stufe(vor))
 	}
@@ -170,13 +177,5 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 		return g
 	}
 	aus.Quellen, aus.Verkehr = gruppen(jeQuelle), gruppen(jeVerkehr)
-	if endgueltig {
-		a.prognose.mu.Lock()
-		if a.prognose.m == nil {
-			a.prognose.m = map[string]*Prognosen{}
-		}
-		a.prognose.m[schluessel] = aus
-		a.prognose.mu.Unlock()
-	}
 	return aus, nil
 }
