@@ -25,7 +25,8 @@ type Quelle interface {
 	NeuesteVersion(ctx context.Context, quelle string) (string, error)
 	LadeFahrplan(ctx context.Context, quelle, version string, zone *time.Location) (*Fahrplan, error)
 	LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, plan Echtzeitplan) error
-	// EchtzeitUmfang beschreibt die Zeilen, aus denen LadeEchtzeit den Tag d baut. Gleicher Text: Es kam keine dazu.
+	// EchtzeitUmfang beschreibt, woraus LadeEchtzeit den Tag d baut: Zeilen und Fassungen fremder Fahrpläne. Gleicher Text: Es kam
+	// nichts dazu.
 	EchtzeitUmfang(ctx context.Context, p *Fahrplan, d Datum, plan Echtzeitplan) (string, error)
 	Meldungen(ctx context.Context, quellen, fahrten, linien []string, von, bis time.Time) ([]Meldung, error)
 }
@@ -423,9 +424,13 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 var abfrageEchtzeitUmfang = datenbank.Benenne("echtzeit_umfang")
 
 // EchtzeitUmfang zählt je Quelle und Tabelle die Zeilen des Tages und nennt die letzte Abrufzeit. Die Tabellen sind nach Quelle und
-// Tag sortiert, das kostet rund 0,3 s. IRIS führt einen Halt unter seinem Kalendertag, darum liest ladeIRIS auch den Folgetag. Dessen
-// eigene Züge melden noch, wenn der Tag schließen soll; es zählen nur Läufe, die vor der letzten Ankunft eines Zugs des Tages begannen
-// (der Beginn steht in der iris_id). iris_plan zählt mit FINAL: Sonst änderte schon das Zusammenlegen alter Zeilen die Zahl.
+// Tag sortiert, das kostet rund 0,3 s. Der Betriebstag in IRIS ist der Kalendertag, an dem der Lauf beginnt; ladeIRIS liest auch den
+// Folgetag, denn dort beginnen die Fahrten nach 24 Uhr. Dessen übrige Züge melden noch, wenn der Tag schließen soll; es zählen nur
+// Läufe, die vor der letzten Ankunft eines Zugs des Tages begannen (der Beginn steht in der iris_id). iris_plan zählt mit FINAL: Sonst
+// änderte schon das Zusammenlegen alter Zeilen die Zahl.
+//
+// Dazu kommen die Fassungen der Fahrpläne, mit denen das Laden zuordnet: Holt der Verarbeiter auf, kommt eine vielleicht erst nach der
+// Echtzeit. Er trägt sie ein, wenn ihr Inhalt da ist.
 func (q CHQuelle) EchtzeitUmfang(ctx context.Context, p *Fahrplan, d Datum, plan Echtzeitplan) (string, error) {
 	var teile []string
 	var quellen, direkte []string
@@ -467,7 +472,61 @@ func (q CHQuelle) EchtzeitUmfang(ctx context.Context, p *Fahrplan, d Datum, plan
 		return "", fehler(err)
 	}
 	slices.Sort(zeilen) // UNION ALL liefert in beliebiger Folge
-	return strings.Join(zeilen, "\n"), nil
+	fassungen, err := q.echtzeitFassungen(ctx, p, d, plan)
+	if err != nil {
+		return "", fehler(err)
+	}
+	return strings.Join(append(zeilen, fassungen...), "\n"), nil
+}
+
+var abfrageEchtzeitFassungen = datenbank.Benenne("echtzeit_fassungen")
+
+// echtzeitFassungen nennt die Fassungen, die ladeFremd für Halte und Fahrten und ladeNachfolger für alte Kennungen am Tag d nehmen.
+func (q CHQuelle) echtzeitFassungen(ctx context.Context, p *Fahrplan, d Datum, plan Echtzeitplan) ([]string, error) {
+	stichtag := time.Unix(d.Basis(p.Zone), 0).Add(plan.Regeln.Fassung)
+	var aus []string
+	for _, eq := range plan.Quellen {
+		if eq.IRIS {
+			continue
+		}
+		if eq.Direkt {
+			v, err := q.fassungAm(ctx, p.Quelle, stichtag.UTC())
+			if err != nil {
+				return nil, err
+			}
+			aus = append(aus, eq.Name+" "+v)
+			continue
+		}
+		for _, x := range [][2]string{{eq.Halte, ""}, {eq.Fahrten, eq.Strom}} { // wie in ordneZu
+			if x[0] == "" {
+				continue
+			}
+			v, err := q.fassungenAm(ctx, x[0], x[1], stichtag)
+			if err != nil {
+				return nil, err
+			}
+			aus = append(aus, fmt.Sprintf("%s %s %q %q", eq.Name, x[0], x[1], v))
+		}
+	}
+	return aus, nil
+}
+
+// fassungenAm liefert die Fassungen aus fassungenSQL.
+func (q CHQuelle) fassungenAm(ctx context.Context, quelle, strom string, stichtag time.Time) (aus []string, err error) {
+	rows, err := q.CH.Zeilen(ctx, abfrageEchtzeitFassungen, "WITH "+fassungenSQL+" SELECT * FROM versionen", clickhouse.Named("quelle", quelle), clickhouse.Named("strom", strom), q.stichtagParam(stichtag))
+	if err != nil {
+		return nil, fmt.Errorf("Fassungen von %s lassen sich nicht lesen: %w", quelle, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		aus = append(aus, v)
+	}
+	slices.Sort(aus)
+	return aus, rows.Err()
 }
 
 var abfrageLadeFremd = datenbank.Benenne("lade_fremd")
