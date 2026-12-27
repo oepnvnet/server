@@ -49,7 +49,6 @@ func (f *testFahrplan) Datenstand(context.Context) (map[string]time.Time, error)
 	return map[string]time.Time{"iris": f.Jetzt()}, nil
 }
 func (f *testFahrplan) TageImSpeicher(_, _ time.Time) bool { return f.imSpeicher }
-func (f *testFahrplan) TagAbgeschlossen(tag string) bool   { return tag < "2026-12-15" }
 func (f *testFahrplan) SucheHalte(text string, n int) ([]vertrag.Treffer, error) {
 	var aus []vertrag.Treffer
 	for i := range min(n, 7) {
@@ -72,7 +71,7 @@ func (f *testFahrplan) LoeseHalt(name string) (*vertrag.Halt, []string, error) {
 	}
 	return &vertrag.Halt{Name: name, Ort: "Köln", Lat: z(50.9), Lon: z(6.9)}, []string{"Köln (Bayern)"}, f.fehler
 }
-func (f *testFahrplan) APIAbfahrten(_ context.Context, _ string, t time.Time, _ time.Duration, _ bool, _ string) ([]vertrag.Abfahrt, []string, error) {
+func (f *testFahrplan) APIAbfahrten(_ context.Context, _ string, t time.Time, dauer time.Duration, _ bool, _ string) ([]vertrag.Abfahrt, []string, bool, error) {
 	var aus []vertrag.Abfahrt
 	for i := range 30 {
 		x := vertrag.Abfahrt{Geplant: t.Add(time.Duration(i) * time.Minute), Status: "unbekannt", Zug: "RE5", Linie: "RE5 · National Express", Verkehrsmittel: "zug", Ziel: "Koblenz Hbf", Ueber: []string{}, Fahrt: fmt.Sprint("20261216-", i)}
@@ -81,15 +80,15 @@ func (f *testFahrplan) APIAbfahrten(_ context.Context, _ string, t time.Time, _ 
 		}
 		aus = append(aus, x)
 	}
-	return aus, nil, nil
+	return aus, nil, t.Add(dauer).Format(time.DateOnly) < "2026-12-15", nil
 }
-func (f *testFahrplan) APIFahrt(_ context.Context, kennung, zug, tag string) (*vertrag.Fahrt, error) {
+func (f *testFahrplan) APIFahrt(_ context.Context, kennung, zug, tag string) (*vertrag.Fahrt, bool, error) {
 	if zug == "ICE 9" {
-		return nil, nil
+		return nil, false, nil
 	}
 	t := f.Jetzt()
 	return &vertrag.Fahrt{Fahrt: "20261216-x", Tag: tag, Zug: zug, Linie: "ICE 42 · DB", Verkehrsmittel: "zug", Von: "A", Nach: "B", Echtzeit: true, Weitere: []string{},
-		Halte: []vertrag.Fahrhalt{{Name: "A", Abfahrt: &vertrag.Zeiten{Geplant: t, Tatsaechlich: &t, VerspaetungMin: z(0)}}, {Name: "B", Ankunft: &vertrag.Zeiten{Geplant: t}, HaeltNicht: true}}}, nil
+		Halte: []vertrag.Fahrhalt{{Name: "A", Abfahrt: &vertrag.Zeiten{Geplant: t, Tatsaechlich: &t, VerspaetungMin: z(0)}}, {Name: "B", Ankunft: &vertrag.Zeiten{Geplant: t}, HaeltNicht: true}}}, tag < "2026-12-15", nil
 }
 func (f *testFahrplan) APIReise(ctx context.Context, von, nach string, _, _ int, _ string, g rekonstruktion.APIReisegrenzen) (*vertrag.Reise, time.Time, error) {
 	if nach == "Nirgendwo" {

@@ -82,11 +82,11 @@ type Dienst struct {
 	platz         chan struct{}
 	teilBilder    teilSpeicher // Vorschaubilder der Teilen-Links
 	mu            sync.Mutex
-	allgemein     map[string]gemerkt // Antworten von Frage, /erkunden und /muster
-	belegt        int                // Größe aller Antworten in allgemein als JSON
-	fertig        map[string]bool    // feste Tage (ankunft_lauf), siehe istFest
-	fertigBis     time.Time          // bis dahin gilt fertig, danach neu lesen
-	leih          leihStand          // Leihfahrzeuge der Karte (/karte/leihen)
+	allgemein     map[string]gemerkt   // Antworten von Frage, /erkunden und /muster
+	belegt        int                  // Größe aller Antworten in allgemein als JSON
+	fertig        map[string]time.Time // feste Tage (ankunft_lauf) und seit wann, siehe istFest
+	fertigBis     time.Time            // bis dahin gilt fertig, danach neu lesen
+	leih          leihStand            // Leihfahrzeuge der Karte (/karte/leihen)
 	u             *Ursachen
 	gleis         *gleisWege // Wege auf den Gleisen für die Karte (MitGleisen), nil: ohne Streckendatei
 	strasse       *gleisWege // Wege der Busse auf Straßen (MitStrassen), nil: ohne Datei

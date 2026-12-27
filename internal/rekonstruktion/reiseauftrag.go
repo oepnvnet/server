@@ -200,7 +200,7 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 	if x, ok := s.m[k]; ok {
 		x.mu.Lock()
 		gescheitert := x.fertig && x.err != nil
-		abgelaufen := x.ant != nil && !x.ant.bis.IsZero() && !jetzt.Before(x.ant.bis)
+		abgelaufen := x.ant != nil && x.ant.abgelaufen(a, jetzt)
 		seine := auftrag == x.id
 		holtAb := (seine || api != nil) && jetzt.Sub(x.ende) < reiseAbholen // Programme nennen der API keine Nummer
 		if (seine || !gescheitert) && (!abgelaufen || holtAb) && !x.abgebrochen {
