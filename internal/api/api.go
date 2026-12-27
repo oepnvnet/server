@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/oepnvnet/server/internal/abfrage"
 	"github.com/oepnvnet/server/internal/api/vertrag"
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/frische"
 	"github.com/oepnvnet/server/internal/rekonstruktion"
@@ -61,8 +63,9 @@ type API struct {
 	z        Zahlen
 	log      *slog.Logger
 	zaehler  *zaehler
-	alle     plaetze
-	teure    plaetze
+	alle     *plaetze
+	teure    *plaetze
+	eigene   jeBesucher // je Besucher eine teure Frage zugleich
 	speicher *zwischenspeicher.Speicher[string, gemerkt]
 	antwort  map[string]antworter
 
@@ -75,10 +78,12 @@ type API struct {
 	zeitBis  time.Time
 }
 
-// gilt sagt, wie lange eine Antwort gilt; fest: ihre Zahlen ändern sich nicht mehr.
+// gilt sagt, wie lange eine Antwort gilt; fest: ihre Zahlen ändern sich nicht mehr. ende: Die Frage meint heute, gestern oder jetzt;
+// ab Mitternacht des Tages, an dem sie begann, steht unter ihrer Adresse ein anderer Tag.
 type gilt struct {
 	dauer time.Duration
 	fest  bool
+	ende  time.Time
 }
 
 type gemerkt struct {
@@ -93,7 +98,7 @@ var speicherAPI = zwischenspeicher.Neu("api")
 
 // Neu legt die API an. adresse ist die öffentliche Adresse der Instanz.
 func Neu(e einstellungen.API, adresse string, f Fahrplan, z Zahlen, log *slog.Logger) *API {
-	a := &API{e: e, adresse: adresse, f: f, z: z, log: log, zaehler: neuerZaehler(e), alle: make(plaetze, e.Gleichzeitig), teure: make(plaetze, e.TeuerGleichzeitig),
+	a := &API{e: e, adresse: adresse, f: f, z: z, log: log, zaehler: neuerZaehler(e), alle: neuePlaetze(e.Gleichzeitig), teure: neuePlaetze(e.TeuerGleichzeitig),
 		speicher: zwischenspeicher.NeuerSpeicher[string, gemerkt](speicherAPI, int64(e.SpeicherMB)<<20),
 		abgewiesen: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "fahrtenschreiber_api_abgewiesen_gesamt",
 			Help: "Fragen an die API, mit 429 abgewiesen: besucher (seine Grenze), platz (zu viele zugleich) oder reise (schon api.reisen_gleichzeitig Rechnungen)"}, []string{"grund"})}
@@ -111,8 +116,9 @@ func (a *API) Metriken() prometheus.Collector { return a.abgewiesen }
 
 // GrenzenText nennt die Grenzen je Besucher in einem Satz.
 func (a *API) GrenzenText() string {
-	return fmt.Sprintf("Erlaubt sind %d Fragen je Minute, davon %d an die Pünktlichkeit und an ältere Tage, und %d neue Reisen je Stunde; danach kommt Status 429 mit Retry-After.",
-		a.e.JeMinute, a.e.TeuerJeMinute, a.e.ReisenJeStunde)
+	return fmt.Sprintf("Erlaubt sind %d Fragen je Minute, davon %d an die Pünktlichkeit und an ältere Tage, und %d neue Reisen je Stunde; danach kommt Status 429 mit Retry-After. "+
+		"Mehrere Auswertungen laufen nacheinander, zwischen zwei Reisen liegen mindestens %d Sekunden.",
+		a.e.JeMinute, a.e.TeuerJeMinute, a.e.ReisenJeStunde, int(reisePauseMindestens.Seconds()))
 }
 
 // Ergebnis ist eine Antwort, bevor sie über HTTP oder MCP geht.
@@ -140,14 +146,17 @@ func fehlerErgebnis(f *vertrag.Fehler) Ergebnis {
 // zuViele ist der Fehler 429; grund zählt in der Metrik.
 func (a *API) zuViele(grund string, warten time.Duration, text, hilfe string) *vertrag.Fehler {
 	a.abgewiesen.WithLabelValues(grund).Inc()
-	s := max(1, int(warten.Round(time.Second).Seconds()))
+	s := max(1, int(math.Ceil(warten.Seconds())))
 	return &vertrag.Fehler{Fehler: text, Hilfe: fmt.Sprintf(hilfe, s), Art: "zu_viele", Warten: s}
 }
 
 const hilfeWarten = "Warte %d Sekunden und frag dann noch einmal (Retry-After nennt die Zeit)."
 
-// zahle zieht eine Marke des Besuchers.
-func (a *API) zahle(b besucher, klasse int) error {
+// zahle zieht eine Marke des Besuchers, außer seine Anfrage ist schon abgebrochen.
+func (a *API) zahle(ctx context.Context, b besucher, klasse int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	warte, ok := a.zaehler.nimm(b, klasse, time.Now())
 	if ok {
 		return nil
@@ -161,20 +170,40 @@ func (a *API) zahle(b besucher, klasse int) error {
 }
 
 // teuer zahlt eine teure Frage und tauscht ihren Platz gegen einen teuren: Wer darauf wartet, hält leichte Fragen nicht auf.
+// Je Besucher läuft eine zugleich. Seine nächste reiht sich erst ein, wenn der Platz der vorigen ausgeruht hat; bis dahin ist
+// dran, wer sonst wartet. Wer keinen Platz bekommt, bekommt seine Marke zurück.
 func (a *API) teuer(ctx context.Context, b besucher) (frei func(), err error) {
-	if err := a.zahle(b, klasseTeuer); err != nil {
+	if err := a.zahle(ctx, b, klasseTeuer); err != nil {
 		return nil, err
 	}
 	gibPlatzFrei(ctx)
-	frei, ok := a.teure.belege(ctx, a.e.Warten.D())
+	ende := time.Now().Add(a.e.Warten.D())
+	eigenerFrei, ok := a.eigene.belege(ctx, b, a.e.Warten.D())
 	if !ok {
-		return nil, a.belegt()
+		a.zaehler.gibZurueck(b, klasseTeuer)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, a.zuViele("besucher", a.wieder(a.teure), "Deine vorigen Auswertungen laufen noch, sie kommen nacheinander dran.", hilfeWarten)
 	}
-	return ruhend(frei), nil
+	p, ok := a.teure.belege(ctx, time.Until(ende))
+	if !ok {
+		eigenerFrei()
+		a.zaehler.gibZurueck(b, klasseTeuer)
+		return nil, a.belegt(ctx, a.teure)
+	}
+	return func() { p.gibFrei(eigenerFrei) }, nil
 }
 
-func (a *API) belegt() error {
-	return a.zuViele("platz", 5*time.Second, "Gerade fragen viele Programme zugleich.", hilfeWarten)
+// wieder sagt einem Besucher ohne Platz, wann er wiederkommen soll: kurz bevor einer frei wird. Dann steht er schon in der
+// Schlange. Käme er genau dann, wäre jedes Mal schon dran, wer ohne Pause fragt.
+func (a *API) wieder(p *plaetze) time.Duration { return p.rest() - min(2*time.Second, a.e.Warten.D()) }
+
+func (a *API) belegt(ctx context.Context, p *plaetze) error {
+	if err := ctx.Err(); err != nil { // er bekam keinen, weil er nicht mehr fragt
+		return err
+	}
+	return a.zuViele("platz", a.wieder(p), "Gerade fragen viele Programme zugleich.", hilfeWarten)
 }
 
 // Besucher bestimmt, wessen Grenzen für die Anfrage gelten.
@@ -182,28 +211,42 @@ func (a *API) Besucher(r *http.Request) besucher { return a.zaehler.besucher(r) 
 
 // Frage beantwortet eine Frage an den Endpunkt e im Namen des Besuchers b, mit allen Grenzen.
 func (a *API) Frage(ctx context.Context, b besucher, e *vertrag.Endpunkt, q url.Values) Ergebnis {
-	if err := a.zahle(b, klasseAlle); err != nil {
+	if err := a.zahle(ctx, b, klasseAlle); err != nil {
 		return a.ausFehler(ctx, e, err)
 	}
+	return a.beantworte(ctx, b, e, q, func() { a.zaehler.gibZurueck(b, klasseAlle) })
+}
+
+// beantworte ist Frage, wenn die Marke für eine Frage schon bezahlt ist. ohnePlatz läuft, wenn alle Plätze belegt blieben.
+func (a *API) beantworte(ctx context.Context, b besucher, e *vertrag.Endpunkt, q url.Values, ohnePlatz func()) Ergebnis {
 	angaben, f := e.Lies(q)
 	if f != nil {
 		return fehlerErgebnis(f)
 	}
-	schluessel := angaben.Schluessel() + "|" + a.f.Jetzt().Format(time.DateOnly) // heute und gestern wechseln um Mitternacht
+	beginn := a.f.Jetzt()
+	schluessel := angaben.Schluessel() + "|" + beginn.Format(time.DateOnly) // heute und gestern wechseln um Mitternacht
 	if m, ok := a.speicher.Hole(schluessel); ok {
 		if rest := time.Until(m.bis); rest > 0 {
-			return Ergebnis{Status: http.StatusOK, Roh: m.roh, gilt: gilt{rest, m.g.fest}}
+			return Ergebnis{Status: http.StatusOK, Roh: m.roh, gilt: gilt{rest, m.g.fest, m.g.ende}}
 		}
 	}
-	frei, ok := a.alle.belege(ctx, a.e.Warten.D())
+	p, ok := a.alle.belege(ctx, a.e.Warten.D())
 	if !ok {
-		return a.ausFehler(ctx, e, a.belegt())
+		ohnePlatz()
+		return a.ausFehler(ctx, e, a.belegt(ctx, a.alle))
 	}
-	platzFrei := ruhend(frei)
+	platzFrei := func() { p.gibFrei(func() {}) }
 	defer platzFrei()
-	wert, g, err := a.antwort[e.Name](context.WithValue(abfrage.MitKernen(ctx, a.e.Kerne), platzSchluessel{}, platzFrei), b, angaben)
+	wert, g, err := a.antwort[e.Name](context.WithValue(datenbank.MitKernen(ctx, a.e.Kerne), platzSchluessel{}, platzFrei), b, angaben)
 	if err != nil {
 		return a.ausFehler(ctx, e, err)
+	}
+	if angaben.Relativ() { // unter derselben Adresse steht nach Mitternacht ein anderer Tag
+		g.fest, g.ende = false, mitternachtNach(beginn)
+		g.dauer = min(g.dauer, g.ende.Sub(a.f.Jetzt()))
+	}
+	if h, ok := wert.(interface{ Nenne(string) }); ok {
+		h.Nenne(a.kurzeNennung())
 	}
 	roh, err := alsJSON(wert)
 	if err != nil {
@@ -227,23 +270,9 @@ func gibPlatzFrei(ctx context.Context) {
 	}
 }
 
-// Ein Platz, der eine Antwort gerechnet hat, ruht ebenso lange: Auch wenn Programme ohne Pause fragen, bleibt der Seite je
-// Platz die halbe Zeit. Kurze Antworten zählen nicht.
-const (
-	ruheAb         = 20 * time.Millisecond
-	ruheHoechstens = 2 * time.Second
-)
-
-// ruhend gibt einen Platz erst frei, wenn er geruht hat. Wer gefragt hat, wartet darauf nicht.
-func ruhend(frei func()) func() {
-	beginn := time.Now()
-	return sync.OnceFunc(func() {
-		if d := time.Since(beginn); d > ruheAb {
-			time.AfterFunc(min(d, ruheHoechstens), frei)
-			return
-		}
-		frei()
-	})
+func mitternachtNach(t time.Time) time.Time {
+	j, m, d := t.Date()
+	return time.Date(j, m, d+1, 0, 0, 0, 0, t.Location())
 }
 
 // ausFehler macht aus jedem Fehler eine Antwort, die sagt, was nicht stimmt und was hilft.
@@ -268,7 +297,7 @@ func (a *API) ausFehler(ctx context.Context, e *vertrag.Endpunkt, err error) Erg
 	case errors.As(err, &eingabe):
 		return fehlerErgebnis(&vertrag.Fehler{Fehler: err.Error(), Hilfe: beispiel, Art: "eingabe"})
 	case errors.As(err, &zahlen) && zahlen.Art == "belegt":
-		return a.ausFehler(ctx, e, a.belegt())
+		return a.ausFehler(ctx, e, a.belegt(ctx, a.teure))
 	case errors.As(err, &zahlen) && zahlen.Art == "grenze":
 		return fehlerErgebnis(&vertrag.Fehler{Fehler: "Das sind zu viele Daten auf einmal.", Hilfe: "Nimm einen kürzeren Zeitraum oder grenze die Frage ein, etwa mit linie oder halt.", Art: "eingabe"})
 	case errors.As(err, &zahlen) && zahlen.Art == "eingabe":
@@ -294,6 +323,13 @@ func (a *API) schreibe(w http.ResponseWriter, x Ergebnis) {
 	switch {
 	case x.Status == http.StatusAccepted:
 		frische.Setze(w, frische.Nie)
+	case !x.gilt.ende.IsZero():
+		jetzt := a.f.Jetzt()
+		ende := jetzt.Add(x.gilt.dauer)
+		if x.gilt.ende.Before(ende) {
+			ende = x.gilt.ende
+		}
+		frische.BisStreng(w, ende, jetzt)
 	case x.gilt.fest:
 		frische.Tag(w, true)
 	case x.gilt.dauer > 0:
@@ -304,7 +340,8 @@ func (a *API) schreibe(w http.ResponseWriter, x Ergebnis) {
 		w.Header().Set("Retry-After", strconv.Itoa(x.Warten))
 	}
 	w.WriteHeader(x.Status)
-	w.Write(append(x.Roh, '\n'))
+	w.Write(x.Roh) // ohne append: Mehrere Anfragen teilen sich die Antwort aus dem Zwischenspeicher
+	w.Write([]byte{'\n'})
 }
 
 // Routen hängt /api/v1 an.

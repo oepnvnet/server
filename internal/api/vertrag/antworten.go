@@ -13,6 +13,7 @@ import "time"
 type Suche struct {
 	Treffer []Treffer `json:"treffer" doc:"Die besten Treffer zuerst"`
 	Weiter  *string   `json:"weiter" doc:"Adresse der nächsten Seite, null auf der letzten"`
+	Herkunft
 }
 
 // Treffer ist ein Ort, ein Halt, eine Linie oder ein Zug.
@@ -47,6 +48,7 @@ type Abfahrten struct {
 	Abfahrten []Abfahrt `json:"abfahrten" doc:"Nach der geplanten Zeit sortiert"`
 	Weiter    *string   `json:"weiter" doc:"Adresse der nächsten Seite, null auf der letzten"`
 	Hinweise  []string  `json:"hinweise" doc:"Etwa andere Halte, die auch gemeint sein können"`
+	Herkunft
 }
 
 // Abfahrt ist eine Abfahrt oder Ankunft an einem Halt.
@@ -86,6 +88,7 @@ type Puenktlichkeit struct {
 	Je               string     `json:"je" doc:"Wonach werte aufgeteilt ist, leer ohne Aufteilung" enum:",stunde,wochentag,tag"`
 	Werte            []Teil     `json:"werte" doc:"Je Stunde, Wochentag oder Tag, in der Reihenfolge der Zeit"`
 	Hinweise         []string   `json:"hinweise" doc:"Was man beim Lesen der Zahlen wissen muss"`
+	Herkunft
 }
 
 // Auswahl nennt, wofür Zahlen gelten.
@@ -116,6 +119,7 @@ type Fahrt struct {
 	Echtzeit       bool       `json:"echtzeit" doc:"Ob es Echtzeit zu dieser Fahrt gibt"`
 	Halte          []Fahrhalt `json:"halte" doc:"Alle Halte in der Reihenfolge der Fahrt"`
 	Weitere        []string   `json:"weitere" doc:"Kennungen anderer Fahrten desselben Zugs an diesem Tag"`
+	Herkunft
 }
 
 // Fahrhalt ist ein Halt einer Fahrt.
@@ -147,6 +151,7 @@ type Reise struct {
 	Tage         []string     `json:"tage" doc:"Tage, an denen wir die Reise nachgefahren sind"`
 	Verbindungen []Verbindung `json:"verbindungen" doc:"Nach der Abfahrt sortiert"`
 	Hinweise     []string     `json:"hinweise" doc:"Was man beim Lesen der Zahlen wissen muss"`
+	Herkunft
 }
 
 // Verbindung ist eine Abfahrt über alle Tage.
@@ -172,6 +177,7 @@ type Aufzuege struct {
 	AusserBetrieb int       `json:"ausser_betrieb" doc:"Davon stehen gerade still"`
 	Anlagen       []Anlage  `json:"anlagen" doc:"Am Bahnhof alle, für ganz Deutschland nur die, die stillstehen"`
 	Weiter        *string   `json:"weiter" doc:"Adresse der nächsten Seite, null auf der letzten"`
+	Herkunft
 }
 
 // Anlage ist ein Aufzug oder eine Rolltreppe.
@@ -188,7 +194,7 @@ type Anlage struct {
 type Daten struct {
 	Von            string      `json:"von" doc:"Erster Tag mit Echtzeit" format:"date"`
 	Bis            string      `json:"bis" doc:"Letzter Tag" format:"date"`
-	Nennung        string      `json:"nennung" doc:"Diesen Text nennen, wenn du die Daten zeigst oder weitergibst"`
+	Nennung        string      `json:"nennung" doc:"Diesen Text nennen, wenn du die Daten zeigst oder weitergibst; er nennt auch die Lizenz und alle Quellen"`
 	Quellen        []Quelle    `json:"quellen" doc:"Woher die Daten kommen und unter welcher Lizenz"`
 	Verkehrsmittel []Abdeckung `json:"verkehrsmittel" doc:"Für wie viele Halte es in den letzten sieben Tagen Echtzeit gab, je Verkehrsmittel"`
 	Laender        []Abdeckung `json:"laender" doc:"Dasselbe je Bundesland"`

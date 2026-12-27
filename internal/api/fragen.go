@@ -236,7 +236,7 @@ func (a *API) abfahrten(ctx context.Context, b besucher, g vertrag.Angaben) (any
 	aus := &vertrag.Abfahrten{Halt: *h, Richtung: g.Text("richtung"), Ab: ab, Bis: ab.Add(dauer), Hinweise: append(hinweise, mehr...)}
 	aus.Abfahrten, aus.Weiter = blaettere(alle, g, "zeit", ab.Format(time.RFC3339))
 	if a.f.TagAbgeschlossen(aus.Bis.Format(time.DateOnly)) {
-		return aus, gilt{time.Hour, true}, nil
+		return aus, gilt{dauer: time.Hour, fest: true}, nil
 	}
 	return aus, gilt{dauer: 15 * time.Second}, nil
 }
@@ -271,7 +271,7 @@ func (a *API) fahrt(ctx context.Context, b besucher, g vertrag.Angaben) (any, gi
 		return nil, gilt{}, nichtGefunden("zug", fmt.Sprintf("Einen Zug „%s“ gibt es am %s nicht.", zug, t.Format("02.01.2006")), "Schreib ihn wie auf der Anzeige, mit Nummer: ICE 618. "+a.hilfeSuche(nil, zug, "zug"))
 	}
 	if a.f.TagAbgeschlossen(tag) {
-		return f, gilt{time.Hour, true}, nil
+		return f, gilt{dauer: time.Hour, fest: true}, nil
 	}
 	return f, gilt{dauer: 15 * time.Second}, nil
 }
@@ -360,7 +360,7 @@ func (a *API) puenktlichkeit(ctx context.Context, b besucher, g vertrag.Angaben)
 		aus.Hinweise = append(aus.Hinweise, fmt.Sprintf("Nur für %d %% der Halte gab es Echtzeit. Die Anteile gelten für diesen Teil.", p))
 	}
 	if a.z.TagFest(aus.Bis) {
-		return aus, gilt{time.Hour, true}, nil
+		return aus, gilt{dauer: time.Hour, fest: true}, nil
 	}
 	return aus, gilt{dauer: 2 * time.Minute}, nil
 }
@@ -477,7 +477,24 @@ func (a *API) reise(ctx context.Context, b besucher, g vertrag.Angaben) (any, gi
 		return nil, gilt{}, &vertrag.Fehler{Fehler: fmt.Sprintf("ab_stunde (%d) muss vor bis_stunde (%d) liegen.", ab, bis), Hilfe: "Für Abfahrten zwischen 7 und 9 Uhr: ab_stunde=7&bis_stunde=9.", Art: "eingabe", Parameter: "ab_stunde"}
 	}
 	r, err := a.f.APIReise(ctx, g.Text("von"), g.Text("nach"), ab, bis, g.Text("tage"), rekonstruktion.APIReisegrenzen{
-		Hoechstens: a.e.ReisenGleichzeitig, Warten: a.e.ReiseWarten.D(), Darf: func() error { return a.zahle(b, klasseReise) }, Wartet: func() { gibPlatzFrei(ctx) }})
+		Hoechstens: a.e.ReisenGleichzeitig, Warten: a.e.ReiseWarten.D(), Frist: a.e.ReiseFrist.D(), Wartet: func() { gibPlatzFrei(ctx) },
+		Darf: func() error {
+			jetzt := time.Now()
+			if pause := a.zaehler.reisePause(b, jetzt); pause > 0 {
+				return a.zuViele("besucher", pause, "Nach einer Reise macht die API eine Pause, so lange wie die Rechnung, damit auch andere drankommen. Fertige Tage bleiben gespeichert.", hilfeWarten)
+			}
+			if err := a.zahle(ctx, b, klasseReise); err != nil {
+				return err
+			}
+			a.zaehler.reiseBeginnt(b, jetzt, a.e.ReiseFrist.D())
+			return nil
+		},
+		Fertig: func(dauer time.Duration) { a.zaehler.reiseEndet(b, time.Now(), dauer) }})
+	if errors.Is(err, rekonstruktion.ErrReiseFrist) {
+		s := max(1, int(math.Ceil(a.zaehler.reisePause(b, time.Now()).Seconds())))
+		return nil, gilt{}, &vertrag.Fehler{Fehler: fmt.Sprintf("Diese Reise zu rechnen dauert länger als %.0f Minuten.", a.e.ReiseFrist.D().Minutes()),
+			Hilfe: fmt.Sprintf("Die fertigen Tage bleiben gespeichert. Frag in %d Sekunden noch einmal, dann geht es dort weiter.", s), Art: "nicht_bereit", Warten: s}
+	}
 	if err != nil {
 		return nil, gilt{}, err
 	}

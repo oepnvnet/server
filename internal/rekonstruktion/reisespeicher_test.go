@@ -83,18 +83,36 @@ func (q *absturzQuelle) SchreibeReisezeiten(context.Context, Reiseschluessel, Da
 	panic("Absturz beim Schreiben")
 }
 
+// sicheresLog darf man lesen, während ein Tag im Hintergrund noch lädt und schreibt.
+type sicheresLog struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *sicheresLog) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(b)
+}
+
+func (l *sicheresLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
 // Ein Absturz in einer Rechnung beendet nur sie: Wer wartet, bekommt einen Fehler, der Stapel steht im Log, und der Platz ist frei.
 func TestReiseAbsturz(t *testing.T) {
 	for _, beimLesen := range []bool{true, false} {
 		p := testPlan(t)
 		q := &absturzQuelle{&speicherQuelle{testQuelle: &testQuelle{p: p}, zeiten: map[string][]ReiseFahrt{}}, beimLesen}
-		var log bytes.Buffer
+		var log sicheresLog
 		a, _ := NeueAuskunft(testEinstellungen(), q, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.NewTextHandler(&log, nil)))
 		a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
 		if err := a.Aktualisiere(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		x, err := a.reiseAuftragFuer("halt:A", "halt:D", 7, 8, "alle", false, "")
+		x, _, err := a.reiseAuftragFuer("halt:A", "halt:D", 7, 8, "alle", false, "")
 		if err != nil {
 			t.Fatal(err)
 		}

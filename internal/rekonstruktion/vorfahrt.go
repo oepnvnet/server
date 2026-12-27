@@ -20,14 +20,12 @@ type vorfahrt struct {
 
 // apiTag ist ein Tag, den die API gerade rechnet.
 type apiTag struct {
-	n     *nachrang
 	stopp func()
 }
 
-// nachrang kennzeichnet eine Rechnung der API. gehoben: Ein Besucher der Seite wartet inzwischen auf dieselbe Rechnung.
+// nachrang kennzeichnet eine Rechnung der API.
 type nachrang struct {
-	gehoben atomic.Bool
-	pause   atomic.Int64 // Rechenzeit des vorigen Tags in Nanosekunden, so lange ruht sie vor dem nächsten
+	pause atomic.Int64 // Rechenzeit des vorigen Tags in Nanosekunden, so lange ruht sie vor dem nächsten
 }
 
 type nachrangSchluessel struct{}
@@ -49,9 +47,7 @@ func (v *vorfahrt) seite() func() {
 		v.frei = make(chan struct{})
 	}
 	for t := range v.laufend {
-		if !t.n.gehoben.Load() {
-			t.stopp()
-		}
+		t.stopp()
 	}
 	return func() {
 		v.mu.Lock()
@@ -69,33 +65,21 @@ func (v *vorfahrt) weiter() {
 	}
 }
 
-// hebe gibt einer Rechnung der API denselben Rang wie denen der Seite.
-func (v *vorfahrt) hebe(n *nachrang) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if !n.gehoben.Swap(true) && v.frei != nil {
-		v.weiter() // wer wartet, prüft neu
-		v.frei = make(chan struct{})
-	}
-}
-
 // mitNachrang führt rechne aus: sofort, wenn ctx zu einer Rechnung der Seite gehört, sonst nur, solange die Seite nicht
 // rechnet, und von vorn, wenn sie dazwischenkam.
 func (v *vorfahrt) mitNachrang(ctx context.Context, rechne func(context.Context) ([]ReiseFahrt, error)) ([]ReiseFahrt, error) {
 	n := nachrangAus(ctx)
-	if n != nil && !n.gehoben.Load() {
-		select {
-		case <-time.After(time.Duration(n.pause.Swap(0))):
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+	if n == nil {
+		return rechne(ctx)
+	}
+	select {
+	case <-time.After(time.Duration(n.pause.Swap(0))):
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 	for {
-		if n == nil || n.gehoben.Load() {
-			return rechne(ctx)
-		}
 		v.mu.Lock()
-		if v.amRechnen > 0 && !n.gehoben.Load() {
+		if v.amRechnen > 0 {
 			warte := v.frei
 			v.mu.Unlock()
 			select {
@@ -106,7 +90,7 @@ func (v *vorfahrt) mitNachrang(ctx context.Context, rechne func(context.Context)
 			}
 		}
 		eigen, stopp := context.WithCancel(ctx)
-		tag := &apiTag{n, stopp}
+		tag := &apiTag{stopp}
 		if v.laufend == nil {
 			v.laufend = map[*apiTag]bool{}
 		}

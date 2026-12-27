@@ -43,6 +43,7 @@ type schreiber struct {
 	klasse        Klasse // von Setze; 0: die der Route
 	abgeschlossen bool   // von Tag (Klasse NachTag)
 	bis           int    // von Bis: so viele Sekunden gilt die Antwort; 0: nach der Klasse
+	streng        bool   // von BisStreng: danach darf sie niemand mehr ausliefern
 	etag          string // von Vorab
 }
 
@@ -137,6 +138,10 @@ func (s *schreiber) cacheControl(status int) Klasse {
 		if s.bis > 0 && k != Nie && k != Privat {
 			// fester Ablauf (Bis): alle Zwischenspeicher halten die Antwort genau bis zum nächsten Stand
 			cc = fmt.Sprintf("public, max-age=%d, stale-while-revalidate=%d", s.bis, min(s.bis, 5))
+			if s.streng {
+				cc = fmt.Sprintf("public, max-age=%d, must-revalidate", s.bis)
+				s.w.Header().Set("X-Accel-Expires", "0")
+			}
 		}
 		s.w.Header().Set("Cache-Control", cc)
 	} else {
@@ -313,6 +318,17 @@ func Tag(w http.ResponseWriter, abgeschlossen bool) {
 func Bis(w http.ResponseWriter, ende, jetzt time.Time) {
 	if s := finde(w); s != nil {
 		s.bis = max(1, int(ende.Sub(jetzt).Seconds()))
+	}
+}
+
+// BisStreng ist Bis für eine Antwort, die nach ende falsch ist: Kein Zwischenspeicher darf sie danach noch ausliefern, auch nicht,
+// während er eine neue holt. Bleibt keine ganze Sekunde, speichert sie niemand. Der Eingang (deploy/proxy/cache) speichert sie nie:
+// Er liefert abgelaufene Antworten beim Erneuern und bei Fehlern weiter aus, gleich was Cache-Control sagt.
+func BisStreng(w http.ResponseWriter, ende, jetzt time.Time) {
+	if s := finde(w); s != nil {
+		if s.bis, s.streng = int(ende.Sub(jetzt)/time.Second), true; s.bis < 1 {
+			s.klasse = Nie
+		}
 	}
 }
 

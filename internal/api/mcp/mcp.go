@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -33,6 +34,7 @@ const (
 	falscheAngaben    = -32602
 	kopfPasstNicht    = -32020
 	fremdeFassung     = -32022
+	abgewiesen        = -32000
 	metaVersion       = "io.modelcontextprotocol/protocolVersion"
 	metaFaehigkeiten  = "io.modelcontextprotocol/clientCapabilities"
 	metaServer        = "io.modelcontextprotocol/serverInfo"
@@ -50,12 +52,16 @@ type Ergebnis struct {
 type Server struct {
 	Frage  func(ctx context.Context, e *vertrag.Endpunkt, q url.Values) Ergebnis
 	Geduld time.Duration // so lange wartet ein Werkzeug auf eine Reise, die noch rechnet
+
+	// nur über HTTP
+	Einlass   func() *vertrag.Fehler // fragt vor dem Lesen einer Nachricht, ob der Besucher noch eine schicken darf; nil: immer
+	Lesefrist time.Duration          // so lange darf das Senden einer Nachricht dauern; 0: ohne Grenze
 }
 
-const anweisung = "Daten zu Bus und Bahn in Deutschland von oepnv.net: Abfahrten jetzt und früher, Pünktlichkeit, einzelne Fahrten, wie verlässlich eine Reise ist, Aufzüge. " +
+var anweisung = "Daten zu Bus und Bahn in Deutschland von oepnv.net: Abfahrten jetzt und früher, Pünktlichkeit, einzelne Fahrten, wie verlässlich eine Reise ist, Aufzüge. " +
 	"Zeiten sind deutsche Zeit. Ist ein Name nicht sicher, zuerst suche aufrufen und den Namen von dort übernehmen. " +
 	"tatsaechlich ist, was wirklich geschah, bei Zeiten in der Zukunft die Vorhersage; fehlt es, gab es keine Echtzeit. " +
-	"Fahrpläne für morgen oder Fahrkarten gibt es hier nicht. Wer Zahlen weitergibt, nennt oepnv.net; die vollständige Nennung liefert daten."
+	"Fahrpläne für morgen oder Fahrkarten gibt es hier nicht. " + vertrag.LizenzText("daten")
 
 type nachricht struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -123,7 +129,7 @@ func lies(roh []byte) (n nachricht, a angaben, f *fehler) {
 	}
 	if len(n.Params) > 0 {
 		if err := json.Unmarshal(n.Params, &a); err != nil {
-			return n, a, &fehler{falscheAngaben, "params passt nicht: " + err.Error(), nil, 400}
+			return n, a, &fehler{falscheAngaben, "params passt nicht: name ist ein Text, arguments und _meta sind Objekte.", nil, 400}
 		}
 	}
 	return n, a, nil
@@ -198,6 +204,10 @@ func serverInfo() objekt {
 	return objekt{"name": "oepnv", "title": "oepnv.net", "version": version.Version, "websiteUrl": vertrag.Seite}
 }
 
+// zugabe: So viel länger als Geduld darf ein Werkzeug insgesamt dauern. Viele Programme brechen einen Aufruf nach 60 Sekunden ab,
+// und dann liest niemand, was hilft.
+const zugabe = 10 * time.Second
+
 // jeSeite: So viele Einträge bekommt ein KI-Programm ohne eigene Angabe, weniger als über die API.
 const jeSeite = "10"
 
@@ -249,28 +259,39 @@ func (s *Server) rufe(ctx context.Context, a angaben) (text string, istFehler bo
 		q.Set("anzahl", jeSeite)
 	}
 	ende := time.Now().Add(s.Geduld)
+	ctx, stopp := context.WithTimeout(ctx, s.Geduld+zugabe)
+	defer stopp()
+	unterwegs := ""
 	for {
 		x := s.Frage(ctx, e, q)
-		switch {
-		case x.Status == 200:
+		if x.Status == 200 {
 			return knapp(x.Roh), false, nil
-		case x.Status == 202 && time.Now().Before(ende):
-			select {
-			case <-time.After(time.Duration(max(1, x.Warten)) * time.Second):
-				continue
-			case <-ctx.Done():
-				return "Abgebrochen.", true, nil
-			}
-		case x.Status == 202:
+		}
+		if x.Status == 202 {
 			var r vertrag.Reise
 			json.Unmarshal(x.Roh, &r)
-			return fmt.Sprintf("Die Reise ist zu %.0f %% nachgefahren. Ruf dasselbe Werkzeug mit denselben Angaben gleich noch einmal auf, dann geht es weiter.", 100*r.Anteil), false, nil
+			unterwegs = fmt.Sprintf("Die Reise ist zu %.0f %% nachgefahren. Ruf dasselbe Werkzeug mit denselben Angaben gleich noch einmal auf, dann geht es weiter.", 100*r.Anteil)
+			if time.Now().Before(ende) {
+				select {
+				case <-time.After(time.Duration(max(1, x.Warten)) * time.Second):
+					continue
+				case <-ctx.Done():
+				}
+			}
+		}
+		switch {
+		case unterwegs != "" && (x.Status == 202 && ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded)):
+			return unterwegs, false, nil
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			return "Die Antwort braucht gerade länger. Ruf dasselbe Werkzeug mit denselben Angaben gleich noch einmal auf; was schon geladen ist, bleibt.", true, nil
+		case ctx.Err() != nil:
+			return "Abgebrochen.", true, nil
 		}
 		var fe vertrag.Fehler
 		if json.Unmarshal(x.Roh, &fe) != nil || fe.Fehler == "" {
 			return fmt.Sprintf("oepnv.net antwortet mit Status %d. Später noch einmal versuchen.", x.Status), true, nil
 		}
-		return fe.Fehler + " " + fe.Hilfe, true, nil
+		return vertrag.Sauber(fe.Fehler + " " + fe.Hilfe), true, nil
 	}
 }
 
@@ -344,7 +365,10 @@ func schreibeKnapp(b *bytes.Buffer, d *json.Decoder, mehr *string) error {
 		b.WriteByte('}')
 		return err
 	}
-	if s, ok := t.(string); ok { // die Sekunden einer Uhrzeit sagen nichts: 2026-12-15T08:00+01:00
+	if s, ok := t.(string); ok {
+		s = vertrag.Sauber(s)
+		t = s
+		// die Sekunden einer Uhrzeit sagen nichts: 2026-12-15T08:00+01:00
 		if z, err := time.Parse(time.RFC3339, s); err == nil && z.Second() == 0 {
 			t = z.Format("2006-01-02T15:04Z07:00")
 		}

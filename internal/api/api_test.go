@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,10 +32,18 @@ type testFahrplan struct {
 	imSpeicher bool
 	laeuft     bool          // die Reise rechnet noch
 	wartet     chan struct{} // hält eine Reise an, die auf ihre Rechnung wartet
+	begonnen   sync.Map      // Reisen, für die schon eine Rechnung lief
+	dauer      time.Duration // so lange rechnet sie
 	fehler     error
+	uhr        func() time.Time // nil: immer 16.12.2026, 12 Uhr
 }
 
-func (f *testFahrplan) Jetzt() time.Time { return time.Date(2026, 12, 16, 12, 0, 0, 0, berlin) }
+func (f *testFahrplan) Jetzt() time.Time {
+	if f.uhr != nil {
+		return f.uhr()
+	}
+	return time.Date(2026, 12, 16, 12, 0, 0, 0, berlin)
+}
 func (f *testFahrplan) Datenstand(context.Context) (map[string]time.Time, error) {
 	return map[string]time.Time{"iris": f.Jetzt()}, nil
 }
@@ -80,17 +90,24 @@ func (f *testFahrplan) APIFahrt(_ context.Context, kennung, zug, tag string) (*v
 	return &vertrag.Fahrt{Fahrt: "20261216-x", Tag: tag, Zug: zug, Linie: "ICE 42 · DB", Verkehrsmittel: "zug", Von: "A", Nach: "B", Echtzeit: true, Weitere: []string{},
 		Halte: []vertrag.Fahrhalt{{Name: "A", Abfahrt: &vertrag.Zeiten{Geplant: t, Tatsaechlich: &t, VerspaetungMin: z(0)}}, {Name: "B", Ankunft: &vertrag.Zeiten{Geplant: t}, HaeltNicht: true}}}, nil
 }
-func (f *testFahrplan) APIReise(_ context.Context, von, nach string, _, _ int, _ string, g rekonstruktion.APIReisegrenzen) (*vertrag.Reise, error) {
+func (f *testFahrplan) APIReise(ctx context.Context, von, nach string, _, _ int, _ string, g rekonstruktion.APIReisegrenzen) (*vertrag.Reise, error) {
 	if nach == "Nirgendwo" {
 		return nil, rekonstruktion.UnbekannterHalt{Rolle: "Ziel", Name: nach}
 	}
-	if err := g.Darf(); err != nil {
-		return nil, err
+	if _, da := f.begonnen.Load(von + nach); !da {
+		if err := g.Darf(); err != nil {
+			return nil, err
+		}
+		f.begonnen.Store(von+nach, true)
+		defer g.Fertig(f.dauer)
 	}
 	g.Wartet()
 	if f.wartet != nil {
 		f.wartet <- struct{}{} // meldet: wartet jetzt
 		<-f.wartet
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 	r := &vertrag.Reise{Von: von, Nach: nach, Fertig: !f.laeuft, Anteil: 0.4, Tage: []string{}, Verbindungen: []vertrag.Verbindung{}, Hinweise: []string{}}
 	if r.Fertig {
@@ -127,7 +144,7 @@ func (t *testZahlen) Puenktlichkeit(_ context.Context, f abfrage.Pfrage) (abfrag
 	}
 	return g, teile, t.fehler
 }
-func (t *testZahlen) TagFest(tag string) bool { return tag < "2026-12-15" }
+func (t *testZahlen) TagFest(tag string) bool { return tag < "2026-12-16" } // gestern steht schon fest
 func (t *testZahlen) AufzuegeAm(context.Context, string) ([]abfrage.Aufzug, error) {
 	return []abfrage.Aufzug{{ID: "1", Typ: "Aufzug", Bahnhof: "Köln Hbf", Laeuft: z(false), AusSeit: z(time.Unix(1_797_000_000, 0))}, {ID: "2", Typ: "Rolltreppe", Bahnhof: "Köln Hbf"}}, nil
 }
@@ -240,9 +257,13 @@ func TestAntwortenPassenZurBeschreibung(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil {
 		t.Fatal(err)
 	}
+	n := 0
 	pruefe := func(pfad string, status int) {
 		t.Helper()
-		w := frage(h, pfad)
+		r, w := httptest.NewRequest("GET", pfad, nil), httptest.NewRecorder()
+		n++
+		r.Header.Set("X-Forwarded-For", fmt.Sprint("203.0.113.", n)) // nach einer Reise hätte derselbe Besucher Pause
+		h.ServeHTTP(w, r)
 		if w.Code != status || w.Header().Get("Access-Control-Allow-Origin") != "*" {
 			t.Errorf("%s: Status %d statt %d, CORS %q: %s", pfad, w.Code, status, w.Header().Get("Access-Control-Allow-Origin"), w.Body)
 			return
@@ -407,6 +428,9 @@ func TestKoepfe(t *testing.T) {
 		"/api/v1/puenktlichkeit?bis=heute":               "public, max-age=1",
 		"/api/v1/abfahrten?halt=x&zeit=2026-12-14T08:00": "public, max-age=86400",
 		"/api/v1/reise?von=A&nach=B":                     "no-store",
+		"/api/v1/puenktlichkeit?bis=2026-12-15":          "public, max-age=86400",
+		"/api/v1/puenktlichkeit":                         "public, max-age=3", // ohne bis: gestern, morgen ein anderer Tag
+		"/api/v1/puenktlichkeit?bis=gestern":             "public, max-age=3",
 	} {
 		if w := frage(h, pfad); !strings.HasPrefix(w.Header().Get("Cache-Control"), soll) {
 			t.Errorf("%s: %q, erwartet %q", pfad, w.Header().Get("Cache-Control"), soll)
@@ -415,6 +439,57 @@ func TestKoepfe(t *testing.T) {
 	if w := frage(h, "/api/v1/reise?von=A&nach=B"); w.Header().Get("Retry-After") != "2" {
 		t.Errorf("laufende Reise ohne Retry-After: %v", w.Header())
 	}
+}
+
+// Über Mitternacht liefert kein Zwischenspeicher eine Antwort zu heute, gestern oder jetzt aus: Sie gilt längstens bis dahin, ohne
+// Nachfrist, und wird sie erst danach fertig, speichert sie niemand. Fragen mit festem Tag betrifft das nicht.
+func TestUeberMitternacht(t *testing.T) {
+	mitternacht := time.Date(2026, 12, 17, 0, 0, 0, 0, berlin)
+	for name, x := range map[string]struct {
+		beginn, danach time.Duration // erste Zeit, die jemand abliest, und alle weiteren, bis Mitternacht
+		soll           string
+	}{
+		"fertig nach Mitternacht": {time.Second, -time.Second, "no-store"},
+		"kurz davor":              {4500 * time.Millisecond, 3500 * time.Millisecond, "public, max-age=3, must-revalidate"},
+		"im letzten Augenblick":   {time.Second, 500 * time.Millisecond, "no-store"},
+	} {
+		for _, pfad := range []string{"puenktlichkeit?ort=K%C3%B6ln", "puenktlichkeit?bis=gestern", "fahrt?zug=ICE%20618&tag=heute", "abfahrten?halt=x", "puenktlichkeit?bis=2026-12-14"} {
+			e := testGrenzen()
+			f, _, h := testAPI(e)
+			abgelesen := 0
+			f.uhr = func() time.Time {
+				if abgelesen++; abgelesen == 1 {
+					return mitternacht.Add(-x.beginn)
+				}
+				return mitternacht.Add(-x.danach)
+			}
+			w := frage(h, "/api/v1/"+pfad)
+			soll := x.soll
+			if strings.HasSuffix(pfad, "-14") {
+				soll = "public, max-age=86400"
+			}
+			if cc := w.Header().Get("Cache-Control"); w.Code != 200 || !strings.HasPrefix(cc, soll) || strings.HasSuffix(soll, "must-revalidate") && w.Header().Get("X-Accel-Expires") != "0" {
+				t.Errorf("%s, %s: %d %q, erwartet %q", name, pfad, w.Code, cc, soll)
+			}
+		}
+	}
+}
+
+// Dieselbe Antwort aus dem Zwischenspeicher geht an viele zugleich, ohne dass einer in den Speicher des anderen schreibt (mit -race).
+func TestGleicheAntwortZugleich(t *testing.T) {
+	e := testGrenzen()
+	e.JeMinute = 100
+	_, _, h := testAPI(e)
+	erste := frage(h, "/api/v1/puenktlichkeit?bis=2026-12-14").Body.String()
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			if s := frage(h, "/api/v1/puenktlichkeit?bis=2026-12-14").Body.String(); s != erste || !strings.HasSuffix(s, "}\n") {
+				t.Errorf("andere Antwort: %q", s)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // /mcp stellt dieselben Fragen im Namen desselben Besuchers: Es zahlt aus demselben Topf wie /api/v1.
@@ -431,8 +506,17 @@ func TestMCPTeiltDieGrenzen(t *testing.T) {
 	if a := ruf(); !strings.Contains(a, "Köln Halt 0") || !strings.Contains(a, `"isError":false`) {
 		t.Errorf("sechste Frage: %s", a)
 	}
-	if a := ruf(); !strings.Contains(a, `"isError":true`) || !strings.Contains(a, "mehr als 6 Fragen") {
+	if a := ruf(); !strings.Contains(a, "mehr als 6 Fragen") {
 		t.Errorf("siebte Frage: %s", a)
+	}
+	// auch was kein Werkzeug ruft, kostet den Server Arbeit und zählt; eine lange Nachricht liest er dann nicht mehr
+	gelesen := false
+	r := httptest.NewRequest("POST", "/mcp", leser(func(b []byte) (int, error) { gelesen = true; return 0, io.EOF }))
+	r.ContentLength = 5000
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 429 || w.Header().Get("Retry-After") != "10" || gelesen {
+		t.Errorf("ohne freie Frage: %d %v, gelesen %v", w.Code, w.Header(), gelesen)
 	}
 }
 
@@ -445,6 +529,35 @@ func TestMCPNebenDerSeite(t *testing.T) {
 	if w := frage(h, "/api"); w.Code != 200 || w.Body.String() != "Seite" {
 		t.Errorf("GET /api: %d %s", w.Code, w.Body)
 	}
+}
+
+// Jede Antwort und jede Beschreibung nennt die Lizenz der Daten und nimmt IRIS davon aus; die Beispiele tun es genauso.
+func TestLizenzUeberall(t *testing.T) {
+	e := testGrenzen()
+	e.JeMinute, e.TeuerJeMinute = 1000, 1000
+	_, _, h := testAPI(e)
+	pruefe := func(wo, text string) {
+		t.Helper()
+		if !strings.Contains(text, vertrag.Lizenz) || !strings.Contains(text, vertrag.OhneLizenz) {
+			t.Errorf("%s ohne Lizenz oder Ausnahme: %s", wo, text)
+		}
+	}
+	for _, x := range vertrag.Endpunkte {
+		var ist, beispiel struct{ Nennung string }
+		json.Unmarshal(frage(h, x.BeispielPfad()).Body.Bytes(), &ist)
+		json.Unmarshal(x.BeispielAntwort(), &beispiel)
+		pruefe(x.Name, ist.Nennung)
+		if soll := strings.ReplaceAll(ist.Nennung, "oepnv.example", "oepnv.net"); beispiel.Nennung != soll {
+			t.Errorf("beispiele/%s.json nennt %q statt %q", x.Name, beispiel.Nennung, soll)
+		}
+	}
+	var d struct{ Info struct{ Description string } }
+	json.Unmarshal(frage(h, "/api/v1/openapi.json").Body.Bytes(), &d)
+	pruefe("OpenAPI", d.Info.Description)
+	pruefe("llms.txt", frage(h, "/llms.txt").Body.String())
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)))
+	pruefe("MCP", w.Body.String())
 }
 
 // llms.txt nennt jede Frage mit einem Aufruf, der gilt, auf der Adresse dieser Instanz.
@@ -467,5 +580,79 @@ func TestInternerFehler(t *testing.T) {
 	zahlen.fehler = errors.New("dial tcp 10.0.0.5:9000")
 	if w := frage(h, "/api/v1/puenktlichkeit"); w.Code != 500 || strings.Contains(w.Body.String(), "10.0.0.5") || !strings.Contains(w.Body.String(), `"art":"intern"`) {
 		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}
+
+type leser func([]byte) (int, error)
+
+func (l leser) Read(b []byte) (int, error) { return l(b) }
+
+// Wer seine Nachricht nicht zu Ende schickt, verliert die Verbindung nach der Frist, auch wenn er schon abgewiesen ist. Eine
+// Antwort darf länger dauern als die Frist.
+func TestMCPLesefrist(t *testing.T) {
+	davor := mcpLesefrist
+	mcpLesefrist = 100 * time.Millisecond
+	defer func() { mcpLesefrist = davor }()
+	f, _, h := testAPI(testGrenzen())
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	f.wartet = make(chan struct{})
+	fertig := make(chan string)
+	go func() {
+		a, err := http.Post(srv.URL+"/mcp", "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"reise","arguments":{"von":"A","nach":"B"}}}`))
+		if err != nil {
+			fertig <- err.Error()
+			return
+		}
+		defer a.Body.Close()
+		b, _ := io.ReadAll(a.Body)
+		fertig <- string(b)
+	}()
+	<-f.wartet
+	time.Sleep(3 * mcpLesefrist)
+	f.wartet <- struct{}{}
+	if a := <-fertig; !strings.Contains(a, "07:01") {
+		t.Errorf("Antwort nach der Frist: %s", a)
+	}
+
+	for i, status := range []string{"408", "408", "408", "408", "408", "408"} { // eine von sechs Fragen ist verbraucht, die letzte hat keine frei
+		c, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprint(c, "POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n{\"json")
+		c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		b, err := io.ReadAll(c) // endet erst, wenn der Server schließt
+		if err != nil || !strings.HasPrefix(string(b), "HTTP/1.1 "+status) {
+			t.Errorf("angefangene Nachricht %d: %v %.60s, erwartet %s", i+1, err, b, status)
+		}
+		c.Close()
+	}
+}
+
+// Nach einer Reise wartet derselbe Besucher so lange, wie sie rechnete, mindestens 20 Sekunden, höchstens
+// 5 Minuten. Ein anderer ist gleich dran.
+func TestPauseNachReise(t *testing.T) {
+	for dauer, soll := range map[time.Duration]string{time.Second: "20", 90 * time.Second: "90", time.Hour: "300"} {
+		e := testGrenzen()
+		e.ReisenJeStunde, e.ReiseFrist = 10, einstellungen.Dauer(time.Hour) // die Pause hat ihre eigene Grenze
+		f, _, h := testAPI(e)
+		f.dauer = dauer
+		reise := func(ziel, von string) *httptest.ResponseRecorder {
+			r, w := httptest.NewRequest("GET", "/api/v1/reise?von=A&nach="+ziel, nil), httptest.NewRecorder()
+			r.Header.Set("X-Forwarded-For", von)
+			h.ServeHTTP(w, r)
+			return w
+		}
+		if w := reise("B", "203.0.113.1"); w.Code != 200 {
+			t.Fatalf("erste Reise: %d %s", w.Code, w.Body)
+		}
+		if w := reise("C", "203.0.113.1"); w.Code != 429 || w.Header().Get("Retry-After") != soll {
+			t.Errorf("nach %v: %d, Retry-After %q statt %q", dauer, w.Code, w.Header().Get("Retry-After"), soll)
+		}
+		if w := reise("C", "203.0.113.2"); w.Code != 200 {
+			t.Errorf("anderer Besucher: %d %s", w.Code, w.Body)
+		}
 	}
 }

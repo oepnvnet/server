@@ -33,9 +33,11 @@ type reiseAuftrag struct {
 	ende   time.Time
 	neu    chan struct{} // wird bei jeder neuen Zeile geschlossen und ersetzt
 
-	hoerer    int         // Anfragen, die gerade auf den Auftrag warten
-	verlassen *time.Timer // läuft, solange niemand wartet, und beendet dann die Rechnung
-	abbruch   func()      // beendet die Rechnung
+	hoerer      int                     // Anfragen, die gerade auf den Auftrag warten
+	verlassen   *time.Timer             // läuft, solange niemand wartet, und beendet dann die Rechnung
+	verlassenAb time.Time               // frühestens dann
+	brich       context.CancelCauseFunc // beendet die Rechnung, nur über brichAb
+	abgebrochen bool                    // sie endet vor der Zeit; wer ab dann fragt, bekommt eine neue
 
 	nachrang *nachrang // Rechnung der API, nil: der Seite
 	anteil   float64   // so viel ist gerechnet, 0 bis 1
@@ -45,13 +47,16 @@ type reiseAuftrag struct {
 type apiReise struct {
 	hoechstens int          // so viele Reisen der API rechnen zugleich
 	darf       func() error // fragt vor einer neuen Rechnung, ob der Besucher noch eine darf
+	frist      time.Duration
+	fertig     func(dauer time.Duration) // läuft, wenn die Rechnung endet, bevor jemand ihr Ergebnis bekommt
 }
 
+// ErrReiseFrist: Eine Rechnung der API lief länger als api.reise_frist. Ihre fertigen Tage bleiben, die nächste setzt dort fort.
+var ErrReiseFrist = errors.New("Die Reise zu rechnen dauert länger, als die API am Stück rechnet. Die fertigen Tage bleiben, die nächste Frage setzt dort fort.")
+
 // hoere meldet eine Anfrage an, die auf den Auftrag wartet; die Rückgabe meldet sie ab. Wartet danach frist lang niemand,
-// endet die Rechnung (frist 0: nie).
+// endet die Rechnung (frist 0: nie). Aufruf mit gehaltenem x.mu.
 func (x *reiseAuftrag) hoere(frist time.Duration) func() {
-	x.mu.Lock()
-	defer x.mu.Unlock()
 	x.hoerer++
 	if x.verlassen != nil {
 		x.verlassen.Stop()
@@ -60,7 +65,8 @@ func (x *reiseAuftrag) hoere(frist time.Duration) func() {
 		x.mu.Lock()
 		defer x.mu.Unlock()
 		x.hoerer--
-		if x.hoerer == 0 && frist > 0 && !x.fertig && x.abbruch != nil {
+		if x.hoerer == 0 && frist > 0 && !x.fertig {
+			x.verlassenAb = time.Now().Add(frist)
 			x.verlassen = time.AfterFunc(frist, x.beendeVerlassen)
 		}
 	}
@@ -69,8 +75,17 @@ func (x *reiseAuftrag) hoere(frist time.Duration) func() {
 func (x *reiseAuftrag) beendeVerlassen() {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.hoerer == 0 && !x.fertig {
-		x.abbruch()
+	if x.hoerer == 0 && !time.Now().Before(x.verlassenAb) { // sonst kam noch jemand, und eine jüngere Uhr läuft
+		x.brichAb(context.Canceled)
+	}
+}
+
+// brichAb beendet die Rechnung vor der Zeit. Unter demselben Schloss wie das Anmelden: Eine Anfrage bekommt nie eine Rechnung, die
+// gerade endet. Aufruf mit gehaltenem x.mu.
+func (x *reiseAuftrag) brichAb(grund error) {
+	if !x.fertig && !x.abgebrochen && x.brich != nil {
+		x.abgebrochen = true
+		x.brich(grund)
 	}
 }
 
@@ -120,6 +135,9 @@ func (x *reiseAuftrag) beende(ant *Reisezeiten, err error, f *fehlerAntwort, jet
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	x.fertig, x.ant, x.err, x.ende = true, ant, err, jetzt
+	if x.verlassen != nil {
+		x.verlassen.Stop()
+	}
 	close(x.neu)
 	x.neu = make(chan struct{})
 }
@@ -142,15 +160,19 @@ func (x *reiseAuftrag) warte(ctx context.Context) (*Reisezeiten, error) {
 }
 
 // reiseAuftragFuer findet den laufenden oder kürzlich fertigen Auftrag der Anfrage oder startet einen neuen.
-// neu verlangt einen frischen Auftrag, falls der vorhandene mit einem Fehler endete.
-func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string, neu bool, besucher string) (*reiseAuftrag, error) {
+// neu verlangt einen frischen Auftrag, falls der vorhandene mit einem Fehler endete. Die Anfrage ist damit angemeldet; geh meldet sie ab.
+func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string, neu bool, besucher string) (x *reiseAuftrag, geh func(), err error) {
 	return a.reiseAuftragMit(von, nach, vonH, bisH, art, neu, besucher, nil)
 }
 
-// reiseAuftragMit ist reiseAuftragFuer auch für die API: Ihre Rechnungen zählen getrennt von denen der Seite, machen ihnen
-// Platz (vorfahrt) und merken die Strecke nicht für das nächtliche Ergänzen.
-func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string, neu bool, besucher string, api *apiReise) (*reiseAuftrag, error) {
+// reiseAuftragMit ist reiseAuftragFuer auch für die API. Seite und API haben eigene Aufträge, auch für dieselbe Reise: Die der API
+// zählen getrennt, haben ihre eigene Frist, machen denen der Seite Platz (vorfahrt) und merken die Strecke nicht für das nächtliche
+// Ergänzen. Fertige Tage teilen sich beide über die Speicher.
+func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string, neu bool, besucher string, api *apiReise) (x *reiseAuftrag, geh func(), err error) {
 	k := strings.ToLower(strings.TrimSpace(von)) + "|" + strings.ToLower(strings.TrimSpace(nach)) + "|" + strconv.Itoa(vonH) + "|" + strconv.Itoa(bisH) + "|" + art
+	if api != nil {
+		k = "api|" + k
+	}
 	s := &a.auftraege
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -161,7 +183,7 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 	for schl, x := range s.m {
 		x.mu.Lock()
 		weg := x.fertig && jetzt.Sub(x.ende) > a.e.ReiseZeitenNachlauf.D()
-		if !x.fertig && (x.nachrang != nil) == (api != nil) {
+		if !x.fertig && !x.abgebrochen && (x.nachrang != nil) == (api != nil) {
 			laufend++
 		}
 		x.mu.Unlock()
@@ -169,17 +191,15 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 			delete(s.m, schl)
 		}
 	}
+	verlassen := a.e.ReiseZeitenVerlassen.D()
 	if x, ok := s.m[k]; ok {
 		x.mu.Lock()
 		gescheitert := x.fertig && x.err != nil
-		beendet := x.fertig && errors.Is(x.err, context.Canceled) // niemand hat mehr gefragt; wer jetzt fragt, braucht eine neue Rechnung
-		x.mu.Unlock()
-		if !(neu && gescheitert) && !beendet {
-			if api == nil && x.nachrang != nil {
-				a.vorfahrt.hebe(x.nachrang)
-			}
-			return x, nil
+		if !(neu && gescheitert) && !x.abgebrochen {
+			defer x.mu.Unlock()
+			return x, x.hoere(verlassen), nil
 		}
+		x.mu.Unlock()
 	}
 	hoechstens := a.e.ReiseZeitenAuftraege
 	if api != nil {
@@ -187,28 +207,48 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 	}
 	if laufend >= hoechstens {
 		metrikReiseAbgewiesen.Inc()
-		return nil, ErrAusgelastet
+		return nil, nil, ErrAusgelastet
 	}
 	if api != nil {
 		if err := api.darf(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	s.n++
-	ctx, stop := context.WithTimeout(context.Background(), a.e.ReiseZeitenFrist.D())
-	x := &reiseAuftrag{id: auftragVorsatz + strconv.Itoa(s.n), neu: make(chan struct{}), abbruch: stop}
+	ctx, brich := context.WithCancelCause(context.Background())
+	x = &reiseAuftrag{id: auftragVorsatz + strconv.Itoa(s.n), neu: make(chan struct{}), brich: brich}
 	s.m[k] = x
+	frist, grund := a.e.ReiseZeitenFrist.D(), context.DeadlineExceeded
 	if api != nil {
 		x.nachrang = &nachrang{}
 		ctx = mitNachrang(ctx, x.nachrang)
+		if api.frist < frist {
+			frist, grund = api.frist, ErrReiseFrist
+		}
 	}
+	uhr := time.AfterFunc(frist, func() {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		x.brichAb(grund)
+	})
+	x.mu.Lock()
+	geh = x.hoere(verlassen)
+	x.mu.Unlock()
+	beginn := time.Now()
 	go func() {
-		defer stop()
+		defer brich(nil)
+		defer uhr.Stop()
 		ctx = nutzung.MitBesucher(ctx, besucher) // zählt die Verbindung unter dem Besucher, der sie fragte
 		ant, err := func() (ant *Reisezeiten, err error) {
 			defer a.fange("Reisezeiten", &err)
 			return a.reisezeiten(ctx, von, nach, vonH, bisH, art, func(s ReiseSchritt) { x.schritt(s) }, api == nil)
 		}()
+		if grund := context.Cause(ctx); grund != nil { // auch ohne Fehler: die letzten Suchen können fehlen
+			ant, err = nil, grund
+		}
+		if api != nil {
+			api.fertig(time.Since(beginn))
+		}
 		var f *fehlerAntwort
 		if err != nil {
 			_, fa := a.reiseFehler(err, von, nach)
@@ -216,7 +256,7 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 		}
 		x.beende(ant, err, f, a.jetzt())
 	}()
-	return x, nil
+	return x, geh, nil
 }
 
 // fange macht aus einem Absturz den Fehler err. Eine Rechnung läuft ohne Anfrage in eigenen Goroutinen; dort beendete ein
@@ -238,7 +278,7 @@ func (a *Auskunft) reiseFehler(err error, von, nach string) (int, fehlerAntwort)
 		return 503, fehlerAntwort{err.Error(), "nicht_bereit"}
 	case errors.Is(err, ErrAusgelastet):
 		return 503, fehlerAntwort{"Gerade rechnen wir viele Reisen gleichzeitig. Versuch es in einer Minute noch einmal.", "ausgelastet"}
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, ErrReiseFrist):
 		return 503, fehlerAntwort{"Diese Reise zu rechnen hat zu lange gedauert. Versuch es noch einmal oder wähl weniger Stunden.", "frist"}
 	case errors.Is(err, context.Canceled):
 		return 503, fehlerAntwort{"Die Rechnung wurde beendet, bevor alle Tage fertig waren. Frag noch einmal, dann geht es weiter.", "beendet"}
