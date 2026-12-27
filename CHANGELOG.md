@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.41 (27.12.2026)
+
 - Die Fakten schließen einen Tag erst, wenn seine Echtzeit nach seinem Ende einmal am Stück lud, ohne dass dabei etwas dazukam. Bisher
   schlossen sie nach sechs Stunden auch ohne das, etwa wenn die Datenbank so lange nicht antwortete oder noch aufholte. Ein Zug, dessen
   Ausfall zurückgenommen war, konnte dort für immer als ausgefallen stehen. Gelingt es drei Tage lang nicht, gelten sie, wie sie sind,
