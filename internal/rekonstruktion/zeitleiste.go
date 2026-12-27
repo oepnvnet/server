@@ -255,7 +255,9 @@ type Zeitleiste struct {
 	bestaetigt  atomic.Bool
 	nochNach    int          // so viele Nachladen müssen nach dem nächsten noch gelingen, bis der Tag bestätigt ist (holeRest); unter laden
 	gescheitert atomic.Int64 // so oft brach das Nachladen ab; ein Teil kam dabei vielleicht an
-	// endgueltig: abgeschlossen, nichts fehlt, und der Fahrplan hat an dem Tag Fahrten. Nur was aus solchen Tagen entsteht, bleibt für immer (reisezeiten, Prognosen).
+	nr          uint64       // je Zeitleiste eine andere
+	fassung     atomic.Int64 // steigt mit jeder Änderung und beim Schließen (herkunft.go)
+	// endgueltig: abgeschlossen, und nichts fehlt.
 	endgueltig atomic.Bool
 	// ohneEchtzeit: So viele Fahrten verloren ihre Echtzeit, weil sich ihr Soll änderte, seit die Tagesdatei entstand (ganzerTag).
 	ohneEchtzeit int
@@ -446,7 +448,7 @@ func NeueZeitleiste(d Datum) *Zeitleiste { return NeueZeitleisteMit(d, VorgabeAb
 // NeueZeitleisteMit legt die Zeitleiste mit raster Sekunden je Schritt der Abrufzeit an (auskunft.echtzeit_abruf_raster).
 func NeueZeitleisteMit(d Datum, raster int) *Zeitleiste {
 	r := uint32(max(raster, 1))
-	return &Zeitleiste{Datum: d, jeFahrt: map[int32][]aenderung{}, quelleVon: map[int32]string{}, stand: map[string]uint32{},
+	return &Zeitleiste{nr: zaehlerZeitleisten.Add(1), Datum: d, jeFahrt: map[int32][]aenderung{}, quelleVon: map[int32]string{}, stand: map[string]uint32{},
 		verdraengt: map[string]int{}, ohneHaltJe: map[string]int{}, fremd: map[string]*fremdStand{},
 		raster: r, t0: uint32(max(d.Zeit().Unix()-int64(r)*vorTag, 0))}
 }
@@ -682,6 +684,7 @@ func (z *Zeitleiste) nimm(quelle string, f int32, neu []aenderung, daneben bool)
 	}
 	bisher, ok := z.quelleVon[f]
 	alt := z.jeFahrt[f]
+	zuvor := len(alt)
 	ohneHalte := ok && !slices.ContainsFunc(alt, zuHalten)
 	if ok && bisher != quelle && !daneben && !ohneHalte {
 		if z.rangVon(quelle) > z.rangVon(bisher) {
@@ -703,6 +706,9 @@ func (z *Zeitleiste) nimm(quelle string, f int32, neu []aenderung, daneben bool)
 	alt = slices.Compact(alt) // gleiche Zeilen aus überlappendem Nachladen
 	z.jeFahrt[f] = alt
 	z.zeilen += len(alt) - vorher
+	if len(alt) != zuvor || vorher != zuvor || z.quelleVon[f] != bisher {
+		z.fassung.Add(1)
+	}
 }
 
 // MerkeStand hält fest, bis wohin eine Quelle geladen ist, auch wenn keine Zeilen kamen.
@@ -1354,6 +1360,7 @@ func (z *Zeitleiste) Abschliessen() {
 	fl.werte = slices.Clip(fl.werte)
 	z.flach, z.jeFahrt, z.quelleVon = fl, nil, nil
 	z.zeilen = len(fl.werte)
+	z.fassung.Add(1)
 }
 
 // Abgeschlossen meldet, ob Abschliessen schon lief.

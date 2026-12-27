@@ -89,7 +89,7 @@ type Auskunft struct {
 	live        liveSpeicher             // Livezahlen der Sicht „Zahlen“ (/start/live)
 	fahrzeuge   fahrzeugSpeicher         // Stände der Fahrzeugkarte (/karte/fahrzeuge)
 	// Antworten von Reise über abgeschlossene Tage (auskunft.reise_einzeln_speicher_mb)
-	reisen           *zwischenspeicher.Speicher[reiseSchluessel, *Antwort]
+	reisen           *zwischenspeicher.Speicher[reiseSchluessel, gemerkt[*Antwort]]
 	betreiber        *betreiberRegeln // Namen der Unternehmen (MitBetreibern), nil: wie im Fahrplan
 	planAbdruck      uint64           // Abdruck des Echtzeitplans für die Tagesdateien
 	tagDateienMu     sync.Mutex       // je ein Schreiben einer Tagesdatei zugleich
@@ -127,8 +127,8 @@ func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger
 	}
 	return &Auskunft{geladen: make(chan struct{}), e: e, q: q, geo: geo, log: log, zone: zone, jetzt: time.Now, gattungen: g, echtzeit: plan, tage: map[Datum]*Zeitleiste{}, genutzt: map[Datum]time.Time{},
 		ladungen: map[Datum]*tagLadung{}, versuche: map[tagSache]versuch{}, planAbdruck: planAbdruck(plan), plaetze: neueRechenplaetze(e),
-		reisen: zwischenspeicher.NeuerSpeicher[reiseSchluessel, *Antwort](speicherReiseEinzeln, int64(e.ReiseEinzelnSpeicherMB)<<20),
-		karte:  kartenSpeicher{lagen: zwischenspeicher.NeuerSpeicher[kartenSchluessel, *Kartenlage](speicherKarte, int64(e.KarteZwischenspeicherMB)<<20)},
+		reisen: zwischenspeicher.NeuerSpeicher[reiseSchluessel, gemerkt[*Antwort]](speicherReiseEinzeln, int64(e.ReiseEinzelnSpeicherMB)<<20),
+		karte:  kartenSpeicher{lagen: zwischenspeicher.NeuerSpeicher[kartenSchluessel, gemerkt[*Kartenlage]](speicherKarte, int64(e.KarteZwischenspeicherMB)<<20)},
 		nina:   NeueNina(e.NinaURL, e.NinaQuellen, e.NinaAbstand.D(), e.NinaMax, nutzeragent, e.GeoZeitlimit.D())}, nil
 }
 
@@ -493,7 +493,7 @@ func (a *Auskunft) ladeFahrplan(ctx context.Context, v string) (*Fahrplan, error
 func (a *Auskunft) schliesseAb(p *Fahrplan, z *Zeitleiste, vollstaendig bool) {
 	start := time.Now()
 	z.Abschliessen()
-	z.endgueltig.Store(vollstaendig && p.deckt(z.Datum) == nil)
+	z.endgueltig.Store(vollstaendig)
 	aenderungen, _ := z.Umfang()
 	if a.e.SpeicherZurueckgeben {
 		debug.FreeOSMemory()
@@ -516,6 +516,15 @@ type tagLadung struct {
 // Endet die Anfrage vorher, kehrt nur sie zurück; der Tag lädt bis auskunft.tag_laden_zeitlimit weiter
 // und kommt in den Speicher. Weitere Anfragen nach demselben Tag warten auf dieses eine Laden.
 func (a *Auskunft) tag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, error) {
+	z, err := a.holeTag(ctx, p, d)
+	if err == nil {
+		notiere(ctx, z)
+	}
+	return z, err
+}
+
+// holeTag ist tag, ohne die Zeitleiste in der Herkunft zu nennen: für Aufrufer, die sie vielleicht nicht nehmen.
+func (a *Auskunft) holeTag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, error) {
 	a.mu.Lock()
 	if z := a.tage[d]; z != nil && a.p == p {
 		if nachrangAus(ctx) == nil { // Fragen der API halten keinen Tag im Speicher
@@ -599,6 +608,7 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	if p.Gueltig(d) != nil { // der Fahrplan kennt an dem Tag keine Fahrt, etwa am Vortag seines ersten Tages: nichts zu laden (#19)
 		z = NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
 		z.Abschliessen()
+		z.endgueltig.Store(true) // für diesen Fahrplan; ein anderer kennt den Tag vielleicht (bleibt)
 		return z, nil
 	}
 	grenze := a.e.TagLadenZeitlimit.D()
@@ -764,15 +774,14 @@ func (a *Auskunft) Reise(ctx context.Context, von, nach string, ab time.Time) (*
 		return a.berechneReise(ctx, von, nach, ab)
 	}
 	k := reiseSchluessel{p.kennung(), von, nach, ab.Unix() / 60}
-	if ant, ok := a.reisen.Hole(k); ok {
-		return ant, nil
-	}
-	ant, err := a.berechneReise(ctx, von, nach, ab.Truncate(time.Minute))
-	if err == nil {
-		b, _ := json.Marshal(ant)
-		a.legeFuer(p, func() { a.reisen.Lege(k, ant, int64(len(b))) })
-	}
-	return ant, err
+	return merke(ctx, a, p, false, func() (gemerkt[*Antwort], bool) { return a.reisen.Hole(k) },
+		func(x gemerkt[*Antwort]) {
+			b, _ := json.Marshal(x.wert)
+			a.reisen.Lege(k, x, int64(len(b)))
+		},
+		func(ctx context.Context) (*Antwort, error) {
+			return a.berechneReise(ctx, von, nach, ab.Truncate(time.Minute))
+		})
 }
 
 func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.Time) (*Antwort, error) {

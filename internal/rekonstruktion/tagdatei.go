@@ -472,7 +472,7 @@ func (a *Auskunft) ladeTagDatei(p *Fahrplan, d Datum) (*Zeitleiste, bool) {
 	a.log.Info("Echtzeit eines Tages aus der Tagesdatei geladen", "tag", d.String(), "aenderungen", len(z.flach.werte),
 		"fahrten_ohne_echtzeit_wegen_geaenderter_sollzeiten", abweichend, "millisekunden", time.Since(start).Milliseconds())
 	z.ohneEchtzeit = abweichend
-	z.endgueltig.Store(abweichend == 0 && p.deckt(d) == nil)
+	z.endgueltig.Store(abweichend == 0)
 	return z, true
 }
 
@@ -480,15 +480,20 @@ func (a *Auskunft) ladeTagDatei(p *Fahrplan, d Datum) (*Zeitleiste, bool) {
 // (ohneEchtzeit), weicht die Datei: Er lädt aus ClickHouse und schreibt sie neu. Sonst bliebe er für immer vorläufig, und jede Frage
 // rechnete ihn neu. Lässt sich die Datei nicht löschen, bleibt es dabei.
 func (a *Auskunft) ganzerTag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, error) {
-	z, err := a.tag(ctx, p, d)
-	if err != nil || z.ohneEchtzeit == 0 {
-		return z, err
+	z, err := a.holeTag(ctx, p, d)
+	if err != nil {
+		return nil, err
+	}
+	if z.ohneEchtzeit == 0 {
+		notiere(ctx, z)
+		return z, nil
 	}
 	a.mu.Lock()
 	if a.p == p && a.tage[d] == z { // sonst ersetzt ihn gerade schon ein anderer
 		if err := os.Remove(a.tagDateiPfad(d)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			a.mu.Unlock()
 			a.log.Warn("Der Tagesdatei fehlt Echtzeit, und sie lässt sich nicht löschen. Rechte im Verzeichnis auskunft.tag_dateien prüfen", "tag", d.String(), "fehler", err)
+			notiere(ctx, z)
 			return z, nil
 		}
 		delete(a.tage, d)

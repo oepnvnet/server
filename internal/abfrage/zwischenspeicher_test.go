@@ -18,7 +18,7 @@ func TestZwischenspeicherFestUndGrenze(t *testing.T) {
 	e.ZwischenspeicherFest = einstellungen.Dauer(6 * time.Hour) // andere Werte als die Vorgabe
 	e.ZwischenspeicherMaxMB = 1
 	e.ZwischenspeicherNachlauf = einstellungen.Dauer(90 * time.Minute)
-	d, l := anlagenDienst(t, e, regel{"HAVING argMax(abgeschlossen", [][]any{{"2026-10-07"}}})
+	d, l := anlagenDienst(t, e, regel{"HAVING argMax(abgeschlossen", [][]any{{"2026-10-07", time.Date(2026, 10, 8, 9, 0, 0, 0, time.UTC)}}})
 	jetzt := time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC)
 	d.jetzt = func() time.Time { return jetzt }
 
@@ -46,9 +46,18 @@ func TestZwischenspeicherFestUndGrenze(t *testing.T) {
 	if d.ausSpeicher("gestern") != nil || d.allgemein["waehrenddessen"].fest {
 		t.Fatalf("nach gelöschtem Tag: alt %v, neu fest %v", d.ausSpeicher("gestern"), d.allgemein["waehrenddessen"].fest)
 	}
-	// neu geschrieben: wieder fest
-	l.regeln[0].zeilen = [][]any{{"2026-10-07"}}
+	// neu geschrieben: Schloss der Tag eben erst, rechnete die Antwort vielleicht noch mit dem Stand davor. Danach ist er wieder fest
 	jetzt = jetzt.Add(11 * time.Minute) // der Stand gilt editor.zwischenspeicher lang
+	l.regeln[0].zeilen = [][]any{{"2026-10-07", jetzt.Add(-time.Minute)}}
+	d.inSpeicher("eben", "offen", "2026-10-07")
+	if d.allgemein["eben"].fest || d.istFest("2026-10-07") {
+		t.Fatal("eine Minute nach dem Abschluss gilt die Antwort schon als fest")
+	}
+	jetzt = jetzt.Add(11 * time.Minute) // sie bleibt 10 Minuten im Speicher und bekommt bis dahin keine lange Lebensdauer
+	if d.istFest("2026-10-07") {
+		t.Fatal("fest, solange eine Antwort von davor noch im Speicher liegen kann")
+	}
+	jetzt = jetzt.Add(5 * time.Minute)
 	d.inSpeicher("andere", "fest", "2026-10-07")
 	if !d.allgemein["andere"].fest {
 		t.Fatal("neu geschriebener Tag soll wieder fest gelten")
@@ -60,7 +69,7 @@ func TestZwischenspeicherFestUndGrenze(t *testing.T) {
 	if d.ausSpeicher("andere") != nil || d.allgemein["noch"].fest {
 		t.Fatalf("Tag nicht mehr fest: alt %v, neu fest %v", d.ausSpeicher("andere"), d.allgemein["noch"].fest)
 	}
-	l.regeln[0].zeilen = [][]any{{"2026-10-07"}}
+	l.regeln[0].zeilen = [][]any{{"2026-10-07", jetzt}}
 	jetzt = jetzt.Add(11 * time.Minute)
 
 	// Grenze 1 MB: vier Antworten zu je 400 kB, die ältesten fallen heraus
@@ -76,7 +85,7 @@ func TestZwischenspeicherFestUndGrenze(t *testing.T) {
 
 // Nach einer Runde des Faktenschreibers gilt keine Antwort zu einem offenen Tag weiter, feste bleiben (#41).
 func TestZwischenspeicherNeueFakten(t *testing.T) {
-	d, _ := anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"HAVING argMax(abgeschlossen", [][]any{{"2026-10-07"}}})
+	d, _ := anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"HAVING argMax(abgeschlossen", [][]any{{"2026-10-07", time.Date(2026, 10, 8, 9, 0, 0, 0, time.UTC)}}})
 	d.jetzt = func() time.Time { return time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC) }
 	d.inSpeicher("gestern", "fest", "2026-10-07")
 	fest := d.belegt

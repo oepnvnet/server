@@ -292,13 +292,13 @@ func TestEndgueltig(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(e.TagDateien, "tag-"+(testTag-5).String()+tagDateiEndung)); (err == nil) != ausDatei {
 			t.Fatalf("Datei: %v", err)
 		}
-		if z := tag(luecke, testTag-5); z.endgueltig.Load() || !z.Abgeschlossen() {
-			t.Errorf("ein Tag ohne Fahrt im Fahrplan ist nicht endgültig (aus der Datei: %v)", ausDatei)
+		if z := tag(luecke, testTag-5); bleibt(luecke, z) || !z.endgueltig.Load() {
+			t.Errorf("ein Tag ohne Fahrt im Fahrplan bleibt nur für diesen Fahrplan (aus der Datei: %v)", ausDatei)
 		}
 	}
 	p.Kalender[0].Von = testTag
-	if z := tag(p, testTag-1); z.endgueltig.Load() || !z.Abgeschlossen() {
-		t.Error("ein Tag vor dem Fahrplan ist nicht endgültig: Ein anderer Fahrplan kennt ihn vielleicht")
+	if z := tag(p, testTag-1); bleibt(p, z) || !z.endgueltig.Load() {
+		t.Error("ein Tag vor dem Fahrplan bleibt nur für diesen: Ein anderer kennt ihn vielleicht")
 	}
 }
 
