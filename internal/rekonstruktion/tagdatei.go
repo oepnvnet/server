@@ -19,6 +19,7 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/klauspost/compress/zstd"
+	"github.com/oepnvnet/server/internal/absturz"
 )
 
 // Tagesdateien: Die Echtzeit eines abgeschlossenen Tags (flacherTag) liegt zusätzlich in auskunft.tag_dateien, je
@@ -518,7 +519,11 @@ func (a *Auskunft) speichereTag(p *Fahrplan, z *Zeitleiste) {
 		defer a.tagDateienMu.Unlock()
 		start := time.Now()
 		pfad := a.tagDateiPfad(z.Datum)
-		groesse, err := a.schreibeTagDateiNach(pfad, p, z, ab)
+		var groesse int64
+		err := absturz.Sicher(a.log, "Schreiben einer Tagesdatei", func() (err error) {
+			groesse, err = a.schreibeTagDateiNach(pfad, p, z, ab)
+			return err
+		})
 		if err != nil {
 			a.log.Warn("Tagesdatei nicht geschrieben; nach einem Neustart kommt der Tag aus ClickHouse. Platz und Rechte im Verzeichnis auskunft.tag_dateien prüfen",
 				"tag", z.Datum.String(), "fehler", err)

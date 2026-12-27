@@ -3,12 +3,16 @@ package rekonstruktion
 import (
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oepnvnet/server/internal/absturz"
 )
 
 // Länge jeder Fahrt laut Plan: je Paar aufeinanderfolgender Halte der Weg auf den Gleisen (Streckendatei des Dienstes
@@ -76,7 +80,7 @@ func liesStreckenMeter(pfad string) (*streckenDatei, error) {
 
 // berechneFahrtStrecken rechnet die Längen aller Fahrten von p. dateien sind Streckendateien (erst Gleise, dann
 // Straßen; ein Paar aus der ersten gilt); fehlt eine, bleibt es dort bei der Luftlinie.
-func berechneFahrtStrecken(p *Fahrplan, dateien [2]string, log func(msg string, args ...any)) *fahrtStrecken {
+func berechneFahrtStrecken(p *Fahrplan, dateien [2]string, log *slog.Logger) (*fahrtStrecken, error) {
 	fs := &fahrtStrecken{p: p, meter: make([]float32, len(p.Fahrten)), wegM: make([]float32, len(p.Fahrten))}
 	weg := map[[2]int32]float32{} // je Paar von Stationen (kleinere zuerst)
 	for i, pfad := range dateien {
@@ -86,7 +90,7 @@ func berechneFahrtStrecken(p *Fahrplan, dateien [2]string, log func(msg string, 
 		fs.stand[i] = dateiStandVon(pfad)
 		d, err := liesStreckenMeter(pfad)
 		if err != nil {
-			log("Streckendatei für die Längen der Fahrten nicht lesbar; dort gilt die Luftlinie", "datei", pfad, "fehler", err)
+			log.Warn("Streckendatei für die Längen der Fahrten nicht lesbar; dort gilt die Luftlinie", "datei", pfad, "fehler", err)
 			fs.unlesbar = fs.unlesbar || fs.stand[i] != dateiStand{}
 			continue
 		}
@@ -107,8 +111,10 @@ func berechneFahrtStrecken(p *Fahrplan, dateien [2]string, log func(msg string, 
 	teile := runtime.GOMAXPROCS(0)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
+	fehler := make([]error, teile)
 	for t := range teile {
 		wg.Go(func() {
+			defer absturz.Fange(log, "Rechnen der Längen", &fehler[t])
 			paare, wegPaar := 0, 0
 			for f := t * n / teile; f < (t+1)*n/teile; f++ {
 				a, e := p.Positionen(int32(f))
@@ -137,13 +143,20 @@ func berechneFahrtStrecken(p *Fahrplan, dateien [2]string, log func(msg string, 
 		})
 	}
 	wg.Wait()
-	return fs
+	if err := errors.Join(fehler...); err != nil {
+		return nil, err
+	}
+	return fs, nil
 }
 
 // rechneFahrtStrecken rechnet die Längen zum Fahrplan p (StreckenBereit startet es im Hintergrund).
-func (a *Auskunft) rechneFahrtStrecken(p *Fahrplan) {
+func (a *Auskunft) rechneFahrtStrecken(p *Fahrplan) (err error) {
+	defer a.fange("Rechnen der Längen", &err)
 	start := time.Now()
-	fs := berechneFahrtStrecken(p, a.wegeDateien(), a.log.Warn)
+	fs, err := berechneFahrtStrecken(p, a.wegeDateien(), a.log)
+	if err != nil {
+		return err
+	}
 	if alt := a.strecken.Load(); fs.unlesbar && alt != nil && alt.p == p { // etwa halb kopiert: Die Längen von davor gelten bis zur nächsten
 		kopie := *alt
 		kopie.stand = fs.stand
@@ -153,6 +166,7 @@ func (a *Auskunft) rechneFahrtStrecken(p *Fahrplan) {
 	a.BeiwerkNeu()
 	a.log.Info("Längen der Fahrten gerechnet", "fahrten", len(fs.meter), "paare", fs.paare, "paare_mit_weg", fs.wegPaar,
 		"sekunden", time.Since(start).Seconds())
+	return nil
 }
 
 // FahrtStrecke liefert die Länge der Fahrt mit diesem Hash der trip_id (cityHash64, wie ankunft.fahrt in ClickHouse)
@@ -182,10 +196,13 @@ func (a *Auskunft) StreckenBereit() bool {
 	if fs := a.strecken.Load(); fs != nil && fs.p == p && !fs.veraltet(a.wegeDateien()) {
 		return true
 	}
-	if a.streckenLaufen.CompareAndSwap(false, true) {
+	if time.Now().UnixNano() >= a.streckenErst.Load() && a.streckenLaufen.CompareAndSwap(false, true) {
 		go func() {
 			defer a.streckenLaufen.Store(false)
-			a.rechneFahrtStrecken(p)
+			if err := a.rechneFahrtStrecken(p); err != nil { // sonst begänne jede Frage die Rechnung von vorn
+				a.streckenErst.Store(time.Now().Add(max(a.e.KarteGleisePruefen.D(), time.Minute)).UnixNano())
+				a.log.Warn("Längen der Fahrten nicht gerechnet; die Zahlen kommen bis zum nächsten Versuch ohne Kilometer", "fehler", err)
+			}
 		}()
 	}
 	return false

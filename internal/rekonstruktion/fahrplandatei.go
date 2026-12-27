@@ -17,6 +17,7 @@ import (
 
 	"github.com/cespare/xxhash/v2"
 	"github.com/klauspost/compress/zstd"
+	"github.com/oepnvnet/server/internal/absturz"
 )
 
 // Fahrplandatei: Der fertig vorbereitete Fahrplan (Sollzeiten ersetzt, Gattungen aus IRIS, Typen der Linien ohne Gleis)
@@ -459,8 +460,12 @@ func (a *Auskunft) speichereFahrplan(p *Fahrplan) {
 		defer a.tagDateienLaufen.Done()
 		start := time.Now()
 		pfad := a.fahrplanDateiPfad()
-		groesse, err := schreibeDateiSicher(pfad, func(w io.Writer) error {
-			return schreibeFahrplanDatei(w, p, abdruck, a.e.TagDateienKompression)
+		var groesse int64
+		err := absturz.Sicher(a.log, "Schreiben der Fahrplandatei", func() (err error) {
+			groesse, err = schreibeDateiSicher(pfad, func(w io.Writer) error {
+				return schreibeFahrplanDatei(w, p, abdruck, a.e.TagDateienKompression)
+			})
+			return err
 		})
 		if err != nil {
 			a.log.Warn("Fahrplandatei nicht geschrieben; nach einem Neustart kommt der Fahrplan aus ClickHouse. Platz und Rechte im Verzeichnis auskunft.tag_dateien prüfen",

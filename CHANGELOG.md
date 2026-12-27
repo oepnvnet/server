@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Ein Absturz im Hintergrund beendet nicht mehr die ganze Auskunft: Wege der Karte, Längen der Fahrten, NINA, Zahlen der Startseite,
+  Livezahlen, ein neuer Fahrplan, Fahrplan- und Tagesdatei, nächtliche Reisen, Nachfüllen, Nutzungszahlen, Länder-Sperre und Grenzen. Es
+  gilt weiter, was vorher galt, der Stapel steht im Log, und der nächste Durchlauf versucht es wieder. Beim Laden eines Tages und beim
+  Schreiben der Fakten bleibt es beim Neustart (#205).
+
 ## 0.18.42 (27.12.2026)
 
 - Der Beginn der Aufzeichnung ist in 0,2 statt bis zu 4 Sekunden gelesen. Auf ihn wartete einmal in der Stunde, wer die Karte öffnete.

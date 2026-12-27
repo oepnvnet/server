@@ -9,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/oepnvnet/server/internal/zwischenspeicher"
@@ -247,7 +248,11 @@ func (a *Auskunft) messeDatenstand(ctx context.Context) {
 	t := time.NewTicker(a.e.DatenstandTakt.D())
 	defer t.Stop()
 	for {
-		stand, err := q.Datenstand(ctx)
+		var stand map[string]time.Time
+		err := absturz.Sicher(a.log, "Lesen des Datenstands", func() (err error) {
+			stand, err = q.Datenstand(ctx)
+			return err
+		})
 		if err != nil && ctx.Err() == nil {
 			a.log.Warn("Datenstand je Quelle nicht gelesen; die Metrik behält den letzten Wert", "fehler", err)
 		}

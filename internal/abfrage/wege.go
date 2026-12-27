@@ -90,9 +90,12 @@ func (d *Dienst) MitStrassen(pfad string, pruefen time.Duration) {
 func (d *Dienst) LadeWege() {
 	for _, g := range []*gleisWege{d.gleis, d.strasse} {
 		if g != nil {
-			g.mu.Lock()
-			g.lade()
-			g.mu.Unlock()
+			sicher(func() error {
+				g.mu.Lock()
+				defer g.mu.Unlock()
+				g.lade()
+				return nil
+			})
 		}
 	}
 }
@@ -115,18 +118,18 @@ func (g *gleisWege) lade() {
 	g.geprueft = time.Now()
 	if info, err := os.Stat(g.pfad); err == nil && !info.ModTime().Equal(g.geaendert) {
 		if je, err := liesGleisWege(g.pfad, g.stufe); err == nil {
-			g.je, g.geaendert = je, info.ModTime()
-			g.netz, g.lage = map[string][]gleisNachbar{}, map[string][2]float64{}
+			netz, lage := map[string][]gleisNachbar{}, map[string][2]float64{}
 			for k, x := range je {
 				if g.suche <= 0 { // Netz und Lage braucht nur die Suche über durchfahrene Bahnhöfe (durch)
 					break
 				}
 				w := x.punkte()
 				m := laenge(w)
-				g.netz[k[0]] = append(g.netz[k[0]], gleisNachbar{k[1], m})
-				g.netz[k[1]] = append(g.netz[k[1]], gleisNachbar{k[0], m})
-				g.lage[k[0]], g.lage[k[1]] = w[0], w[len(w)-1]
+				netz[k[0]] = append(netz[k[0]], gleisNachbar{k[1], m})
+				netz[k[1]] = append(netz[k[1]], gleisNachbar{k[0], m})
+				lage[k[0]], lage[k[1]] = w[0], w[len(w)-1]
 			}
+			g.je, g.netz, g.lage, g.geaendert = je, netz, lage, info.ModTime() // erst hier: nach einem Absturz gilt das Bisherige ganz
 		}
 	}
 }

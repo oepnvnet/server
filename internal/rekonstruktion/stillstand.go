@@ -3,6 +3,7 @@ package rekonstruktion
 import (
 	"context"
 	"fmt"
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/datenbank"
 	"log/slog"
 	"math"
@@ -50,7 +51,7 @@ func (w *Stillstandswaechter) Lauf(ctx context.Context) {
 	t := time.NewTicker(w.Abstand)
 	defer t.Stop()
 	for {
-		w.Pruefe(ctx)
+		absturz.Sicher(w.Log, "Wächter für stille Quellen", func() error { w.Pruefe(ctx); return nil })
 		select {
 		case <-ctx.Done():
 			return

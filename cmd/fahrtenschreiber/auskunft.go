@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/cespare/xxhash/v2"
+	"github.com/oepnvnet/server/internal/absturz"
 
 	"github.com/oepnvnet/server/internal/abfrage"
 	"github.com/oepnvnet/server/internal/api"
@@ -148,6 +149,8 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 				brichAb(err)
 				return
 			}
+			// Ein Absturz ab hier beendet mit Absicht den Dienst: Die Fakten bleiben für immer, und nach dem Neustart prüft der
+			// Faktenschreiber alles, was er halb geschrieben hat.
 			if g.MitGemeinden() {
 				ak.MitGemeinden(func(lat, lon float64) string { return g.Bestimme(lat, lon).Gemeinde })
 				ak.BenenneStationen()
@@ -212,7 +215,7 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 	}
 	go func() { // die ersten Besucher nach dem Start sollen nicht auf die teuersten Zahlen warten
 		for _, f := range vorab {
-			if err := f(ctx); err != nil && ctx.Err() == nil {
+			if err := absturz.Sicher(log, "Rechnen vorab", func() error { return f(ctx) }); err != nil && ctx.Err() == nil {
 				log.Warn("Zahlen nicht vorab gerechnet; sie entstehen bei der ersten Anfrage", "fehler", err)
 			}
 		}
@@ -277,9 +280,13 @@ func fuelleNach(ctx context.Context, ch *datenbank.ClickHouse, zone string, fakt
 	var ganz time.Time // letzter Lauf, der gleis_tag über alle Tage prüfte
 	for {
 		beginn, alle := time.Now(), time.Since(ganz) >= 24*time.Hour
-		n, err := ch.FuelleNach(ctx, zone, alle, func(s datenbank.Nachschritt) error {
-			log.Debug("Tag nachgefüllt", "tabelle", s.Tabelle, "tag", s.Tag.Format(time.DateOnly), "sekunden", s.Dauer.Seconds())
-			return warte(min(s.Dauer, 10*time.Second), nil)
+		n := 0
+		err := absturz.Sicher(log, "Nachfüllen", func() (err error) {
+			n, err = ch.FuelleNach(ctx, zone, alle, func(s datenbank.Nachschritt) error {
+				log.Debug("Tag nachgefüllt", "tabelle", s.Tabelle, "tag", s.Tag.Format(time.DateOnly), "sekunden", s.Dauer.Seconds())
+				return warte(min(s.Dauer, 10*time.Second), nil)
+			})
+			return err
 		})
 		if ctx.Err() != nil {
 			return
@@ -313,7 +320,7 @@ func raeumeNutzungAuf(ctx context.Context, ch *datenbank.ClickHouse, tage int, l
 	defer t.Stop()
 	for {
 		grenze := time.Now().UTC().AddDate(0, 0, -tage).Truncate(24 * time.Hour)
-		if err := ch.Loesche(ctx, "nutzung", "tag < ?", grenze); err != nil && ctx.Err() == nil {
+		if err := absturz.Sicher(log, "Löschen alter Nutzungszahlen", func() error { return ch.Loesche(ctx, "nutzung", "tag < ?", grenze) }); err != nil && ctx.Err() == nil {
 			log.Warn("Alte Nutzungszahlen nicht gelöscht; neuer Versuch morgen", "fehler", err)
 		}
 		select {
@@ -445,7 +452,12 @@ func befehlReise(e einstellungen.Einstellungen, von, nach, ab string, alsJSON bo
 func warteAufGebiete(ctx context.Context, ed einstellungen.Editor, nutzeragent, ordner string, log *slog.Logger) (*grenzen.Gebiete, error) {
 	warte := max(10*ed.GrenzenPause.D(), time.Second)
 	for {
-		g, fehlt := ladeGebiete(ctx, ed, nutzeragent, ordner, log)
+		var g *grenzen.Gebiete
+		fehlt := []string{"Grenzen"} // nach einem Absturz: noch einmal
+		absturz.Sicher(log, "Laden der Grenzen", func() error {
+			g, fehlt = ladeGebiete(ctx, ed, nutzeragent, ordner, log)
+			return nil
+		})
 		if len(fehlt) == 0 || ctx.Err() != nil {
 			return g, ctx.Err()
 		}

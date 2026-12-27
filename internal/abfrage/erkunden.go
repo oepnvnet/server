@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"math"
-	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/frische"
 	"github.com/oepnvnet/server/internal/zwischenspeicher"
@@ -441,15 +441,7 @@ func (d *Dienst) nebeneinander(ctx context.Context, aufgaben []func(context.Cont
 }
 
 // sicher ruft f in einer eigenen Goroutine auf: Ein Absturz dort wird ein Fehler dieser Frage, statt den Dienst zu beenden.
-func sicher(f func() error) (err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Error("Abfrage abgestürzt", "fehler", r, "stapel", string(debug.Stack()))
-			err = fmt.Errorf("Absturz: %v", r)
-		}
-	}()
-	return f()
-}
+func sicher(f func() error) error { return absturz.Sicher(slog.Default(), "Abfrage", f) }
 
 func cmpFehler(alt, neu error) error {
 	if alt != nil {

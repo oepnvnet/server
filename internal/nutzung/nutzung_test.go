@@ -15,11 +15,15 @@ import (
 type merkSchreiber struct {
 	zeilen [][]any
 	fehler error
+	kaputt bool // stürzt ab
 }
 
 func (m *merkSchreiber) Schreibe(_ context.Context, tabelle string, z [][]any) error {
 	if tabelle != "nutzung" {
 		return errors.New("falsche Tabelle " + tabelle)
+	}
+	if m.kaputt {
+		panic("kaputt")
 	}
 	if m.fehler != nil {
 		return m.fehler
@@ -133,7 +137,11 @@ func TestSchreibenMitDelta(t *testing.T) {
 	if err := z.Leere(context.Background()); err == nil {
 		t.Fatal("Fehler erwartet")
 	}
-	s.fehler = nil
+	s.fehler, s.kaputt = nil, true
+	if err := z.Leere(context.Background()); err == nil {
+		t.Fatal("Fehler nach dem Absturz erwartet")
+	}
+	s.kaputt = false
 	if err := z.Leere(context.Background()); err != nil {
 		t.Fatal(err)
 	}

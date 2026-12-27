@@ -187,3 +187,15 @@ func TestGleistagFolgtBerichtigtemPlanEcht(t *testing.T) {
 		}
 	}
 }
+
+// Ein Absturz beim Nachfüllen gibt die Sperre frei, auf die der Faktenschreiber sonst für immer wartete.
+func TestAlleinNachAbsturz(t *testing.T) {
+	c := &ClickHouse{}
+	func() {
+		defer func() { recover() }()
+		c.allein(func() error { panic("kaputt") })
+	}()
+	if !c.bauMu.TryLock() {
+		t.Fatal("die Sperre bleibt")
+	}
+}

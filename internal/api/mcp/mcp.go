@@ -32,6 +32,7 @@ const (
 	keineAnfrage      = -32600
 	keineMethode      = -32601
 	falscheAngaben    = -32602
+	internerFehler    = -32603
 	kopfPasstNicht    = -32020
 	fremdeFassung     = -32022
 	abgewiesen        = -32000

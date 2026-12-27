@@ -229,3 +229,34 @@ func TestMehrereLaender(t *testing.T) {
 		t.Fatal("ohne Land keine Sperre")
 	}
 }
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Stürzt das Laden einer Liste ab, lädt der nächste Durchlauf sie, und Anfragen kommen durch.
+func TestLaufNachAbsturz(t *testing.T) {
+	var abrufe atomic.Int32
+	s := optionen(t, func(o *Optionen) {
+		o.QuelleV4, o.QuelleV6, o.Wiederholen = "http://liste.test/4", "http://liste.test/6", time.Millisecond
+		o.Client = &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
+			if abrufe.Add(1) <= 2 {
+				panic("kaputt")
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("1.0.1.0/24\n"))}, nil
+		})}
+	})
+	ctx, stop := context.WithCancel(context.Background())
+	fertig := make(chan struct{})
+	go func() { defer close(fertig); s.Lauf(ctx) }()
+	for ende := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if _, ok := s.Gesperrt("1.0.1.7"); ok {
+			break
+		}
+		if time.Now().After(ende) {
+			t.Fatal("die Liste kommt nie an")
+		}
+	}
+	stop()
+	<-fertig
+}

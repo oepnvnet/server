@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -361,14 +362,26 @@ func (s *Sperre) Aktualisiere(ctx context.Context) time.Duration {
 					s.log.Warn("Sperrliste nicht zwischengespeichert; sie gilt bis zum Neustart", "datei", pfad, "fehler", err)
 				}
 			}
-			s.mu.Lock()
-			s.listen[land+"/"+fam] = &liste{netze: netze, stand: time.Now()}
-			s.baue()
-			s.mu.Unlock()
+			s.setze(land+"/"+fam, &liste{netze: netze, stand: time.Now()})
 			s.log.Info("Sperrliste geladen", "land", land, "familie", "IPv"+fam, "netze", len(netze))
 		}
 	}
 	return max(warte, time.Millisecond) // Schutz vor einer Schleife ohne Pause
+}
+
+// setze nimmt eine Liste auf. Stürzt der Bau ab, gilt die bisherige weiter, und der nächste Aufruf holt sie noch einmal.
+func (s *Sperre) setze(name string, neu *liste) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	alt, gebaut := s.listen[name], false
+	defer func() {
+		if !gebaut {
+			s.listen[name] = alt
+		}
+	}()
+	s.listen[name] = neu
+	s.baue()
+	gebaut = true
 }
 
 func schreibe(pfad string, inhalt []byte) error {
@@ -384,9 +397,10 @@ func schreibe(pfad string, inhalt []byte) error {
 
 // Lauf lädt den Zwischenspeicher, holt fehlende oder alte Listen und wiederholt das bis zum Ende des Kontexts.
 func (s *Sperre) Lauf(ctx context.Context) {
-	s.LadeZwischenspeicher()
+	absturz.Sicher(s.log, "Lesen der Sperrlisten", func() error { s.LadeZwischenspeicher(); return nil })
 	for {
-		warte := s.Aktualisiere(ctx)
+		warte := s.o.Wiederholen
+		absturz.Sicher(s.log, "Laden der Sperrlisten", func() error { warte = s.Aktualisiere(ctx); return nil })
 		select {
 		case <-ctx.Done():
 			return

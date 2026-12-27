@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/datenbank"
 	"time"
 )
@@ -129,7 +130,7 @@ func (a *Auskunft) reiseNachts(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		a.reiseNachrechnen(ctx)
+		absturz.Sicher(a.log, "Nächtliches Rechnen der Reisen", func() error { a.reiseNachrechnen(ctx); return nil })
 	}
 }
 
@@ -157,7 +158,10 @@ func (a *Auskunft) reiseNachrechnen(ctx context.Context) {
 		if r.Raster != a.e.ReiseZeitenRasterMin {
 			continue // anderes Raster als heute eingestellt: wird bei der nächsten Anfrage neu gerechnet
 		}
-		if _, err := a.reisezeiten(ctx, r.Von, r.Nach, r.VonH, r.BisH, "alle", nil, false, true); err != nil {
+		if err := absturz.Sicher(a.log, "Reisezeiten", func() error {
+			_, err := a.reisezeiten(ctx, r.Von, r.Nach, r.VonH, r.BisH, "alle", nil, false, true)
+			return err
+		}); err != nil {
 			a.log.Warn("Reisezeiten einer gefragten Strecke nicht ergänzt", "von", r.Von, "nach", r.Nach, "fehler", err)
 			continue
 		}

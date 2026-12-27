@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oepnvnet/server/internal/absturz"
 )
 
 // Nina holt die aktuellen Warnungen der Warn-App NINA (bund.dev) samt Fläche je Warnung.
@@ -140,23 +143,28 @@ func (n *Nina) Stand(ctx context.Context, jetzt time.Time) (*NinaStand, error) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			var fc struct {
-				Features []struct {
-					Geometry json.RawMessage `json:"geometry"`
-				} `json:"features"`
-			}
-			err := n.hole(ctx, n.URL+"/warnings/"+e.ID+".geojson", &fc)
+			f := ninaFlaeche{version: e.Version}
+			err := absturz.Sicher(slog.Default(), "Laden einer Warnung von NINA", func() error { // sonst fehlt nur diese, wie wenn NINA nicht antwortet
+				var fc struct {
+					Features []struct {
+						Geometry json.RawMessage `json:"geometry"`
+					} `json:"features"`
+				}
+				if err := n.hole(ctx, n.URL+"/warnings/"+e.ID+".geojson", &fc); err != nil {
+					return err
+				}
+				for _, ft := range fc.Features {
+					if len(ft.Geometry) > 0 && string(ft.Geometry) != "null" {
+						f.geometry = append(f.geometry, ft.Geometry)
+					}
+				}
+				return nil
+			})
 			fmu.Lock()
 			defer fmu.Unlock()
 			if err != nil {
 				fehlend++
 				return
-			}
-			f := ninaFlaeche{version: e.Version}
-			for _, ft := range fc.Features {
-				if len(ft.Geometry) > 0 && string(ft.Geometry) != "null" {
-					f.geometry = append(f.geometry, ft.Geometry)
-				}
 			}
 			neu[e.ID] = f
 		}(w.e)
