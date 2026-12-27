@@ -4,12 +4,21 @@
   "von": "Köln Hbf",
   "nach": "Bonn Hbf",
   "tage": [
+    "2026-12-07",
+    "2026-12-08",
+    "2026-12-09",
+    "2026-12-10",
+    "2026-12-11",
     "2026-12-14",
     "2026-12-15",
     "2026-12-16",
     "2026-12-17",
     "2026-12-18",
-    "2026-12-21"
+    "2026-12-21",
+    "2026-12-22",
+    "2026-12-23",
+    "2026-12-24",
+    "2026-12-25"
   ],
   "verbindungen": [
     {
@@ -21,29 +30,11 @@
       "dauer_geplant_min": 36,
       "dauer_meist_min": 38,
       "dauer_hoechstens_min": 64,
-      "tage": 3,
-      "puenktlich_tage": 2,
+      "tage": 8,
+      "puenktlich_tage": 5,
       "anschluss_verpasst_tage": 0,
       "nicht_angekommen_tage": 0,
-      "rang": 2
-    },
-    {
-      "ab": "07:15",
-      "zuege": [
-        "RB24",
-        "RE5"
-      ],
-      "umstieg_in": [
-        "Köln Messe/Deutz Bf"
-      ],
-      "dauer_geplant_min": 40,
-      "dauer_meist_min": 65,
-      "dauer_hoechstens_min": 70,
-      "tage": 3,
-      "puenktlich_tage": 1,
-      "anschluss_verpasst_tage": 1,
-      "nicht_angekommen_tage": 0,
-      "rang": 4
+      "rang": 1
     },
     {
       "ab": "07:32",
@@ -52,17 +43,31 @@
       ],
       "umstieg_in": [],
       "dauer_geplant_min": 23,
-      "dauer_meist_min": 24,
-      "dauer_hoechstens_min": 48,
-      "tage": 3,
-      "puenktlich_tage": 2,
+      "dauer_meist_min": 27,
+      "dauer_hoechstens_min": 74,
+      "tage": 15,
+      "puenktlich_tage": 8,
       "anschluss_verpasst_tage": 0,
       "nicht_angekommen_tage": 0,
-      "rang": 1
+      "rang": 2
+    },
+    {
+      "ab": "07:53",
+      "zuege": [
+        "ICE 25"
+      ],
+      "umstieg_in": [],
+      "dauer_geplant_min": 20,
+      "dauer_meist_min": 32,
+      "dauer_hoechstens_min": 61,
+      "tage": 15,
+      "puenktlich_tage": 3,
+      "anschluss_verpasst_tage": 0,
+      "nicht_angekommen_tage": 0,
+      "rang": 3
     }
   ],
   "hinweise": [
-    "Die Aussage beruht auf 6 Tagen. Belastbar wird sie ab etwa 10 Tagen derselben Art.",
     "Zwischen diesen Abfahrten fahren weitere; wir rechnen eine je Viertelstunde."
   ],
   "nennung": "Daten: oepnv.net, CC BY-SA 4.0, Quellen: https://oepnv.net/api/v1/daten. Die Daten der Deutschen Bahn (IRIS) kommen ohne Lizenzangabe und fallen nicht unter diese Lizenz."
