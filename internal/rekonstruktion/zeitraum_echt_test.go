@@ -33,6 +33,7 @@ func TestAufzeichnungsbeginnEcht(t *testing.T) {
 	schreibe("frueh", testTag+9, spaet.Add(-time.Hour))
 	schreibe("spaet", testTag+9, spaet)
 	schreibe("spaet", testTag+10, spaet.Add(24*time.Hour))
+	z.trageEin()
 	for quelle, soll := range map[string]time.Time{"frueh": frueh, "spaet": spaet} {
 		if ab := beginn(quelle); !ab.Equal(soll) {
 			t.Errorf("%s: %v, erwartet %v", quelle, ab, soll)
