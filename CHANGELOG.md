@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.36 (27.12.2026)
+
 - Reisen: In die Datenbank kommen nur noch Ergebnisse von Tagen, die sich nicht mehr ändern. Bisher blieb gestern für immer so stehen,
   wie er am nächsten Morgen aussah, ohne spätere Berichtigungen. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 17,
   derselbe Stand wie in 0.18.35).
