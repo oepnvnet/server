@@ -140,7 +140,7 @@ func (a *Auskunft) kachel(x *fahrzeugStand, z, kx, ky int) ([]byte, error) {
 	if kx < 0 || ky < 0 || kx >= 1<<z || ky >= 1<<z {
 		return nil, EingabeFehler{fmt.Errorf("Kachel %d/%d/%d gibt es nicht: x und y liegen in Zoomstufe %d zwischen 0 und %d.", z, kx, ky, z, 1<<z-1)}
 	}
-	sch := kachelSchluessel{x.p.kennung(), a.beiwerk.Load(), x.stand, x.nr, z, kx, ky}
+	sch := kachelSchluessel{x.nr, z, kx, ky}
 	if b, ok := a.fahrzeuge.kacheln.Hole(sch); ok {
 		return b, nil
 	}

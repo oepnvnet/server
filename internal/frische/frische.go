@@ -10,6 +10,11 @@ import (
 	"time"
 )
 
+// Hoechstens ist die harte Grenze für alles, was aus Tagen oder Fakten gerechnet ist: Älter gibt es kein Speicher im Dienst heraus, und
+// kein ETag aus dem Stand der Daten (Vorab) bestätigt es. Es zählt die Zeit der Rechnung, nicht die der letzten Anfrage. Ändert sich etwas
+// und niemand meldet es, ist es nach dieser Zeit trotzdem weg.
+const Hoechstens = time.Hour
+
 // Klasse sagt, wie lange eine Antwort gilt.
 type Klasse uint8
 

@@ -4,6 +4,9 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"time"
+
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // Was aus Betriebstagen entsteht, ist vorläufig, solange sich einer davon noch ändern kann. Ob das so ist, entscheidet der Augenblick,
@@ -17,6 +20,9 @@ import (
 //     Fahrten, zurückgesetzte Fakten. Wer davon etwas lädt oder ersetzt, ruft danach BeiwerkNeu. Die Zahl steht in jedem ETag aus dem
 //     Stand der Daten und neben jedem Ergebnis im Speicher. Keine Rechnung muss wissen, welches Beiwerk sie braucht.
 //   - Lange Lebensdauer und ein ETag aus dem Stand der Daten kommen nur aus Auskunft.fest (kopf), nie aus dem Datum.
+//
+//   - Was hier trotzdem durchrutscht, etwa eine Änderung, die niemand meldet, hält höchstens eine Stunde (frische.Hoechstens): Jedes
+//     Ergebnis im Speicher kennt den Beginn seiner ältesten Rechnung, und der ETag wechselt jede Stunde.
 //
 // Für immer in der Datenbank bleibt nur, was außerdem im Fahrplan steht (bleibt).
 
@@ -32,10 +38,14 @@ type tagHerkunft struct {
 	tage  int        // so viele
 	offen []tagStand // die davon noch nicht endgültig waren
 	fehlt bool       // eine Angabe nebenbei war gerade nicht zu haben (vermisst)
+	// ohneWege: Eine eingestellte Datei mit Wegen war noch nie lesbar. Anders als mit fehlt bleibt das Ergebnis im Speicher: Kommt die
+	// Datei, steigt der Zähler des Beiwerks
+	ohneWege bool
+	seit     time.Time // Beginn der ältesten Rechnung darin
 }
 
 // fest meldet, dass sich das Ergebnis nicht mehr ändert. Ein Ergebnis ohne Betriebstage ist es nicht: Dafür gibt es andere Regeln.
-func (h tagHerkunft) fest() bool { return h.tage > 0 && len(h.offen) == 0 && !h.fehlt }
+func (h tagHerkunft) fest() bool { return h.tage > 0 && len(h.offen) == 0 && !h.fehlt && !h.ohneWege }
 
 // sammler schreibt mit, was eine Rechnung liest, auch aus mehreren Goroutinen. ueber: Sie ist ein Teil einer größeren.
 type sammler struct {
@@ -52,20 +62,22 @@ type sammlerSchluessel struct{}
 // mitHerkunft liefert einen Kontext, der ab hier mitschreibt.
 func (a *Auskunft) mitHerkunft(ctx context.Context) (context.Context, *sammler) {
 	ueber, _ := ctx.Value(sammlerSchluessel{}).(*sammler)
-	s := &sammler{nrn: map[uint64]bool{}, ueber: ueber, beiwerk: a.beiwerk.Load()}
+	s := &sammler{h: tagHerkunft{seit: a.jetzt()}, nrn: map[uint64]bool{}, ueber: ueber, beiwerk: a.beiwerk.Load()}
 	return context.WithValue(ctx, sammlerSchluessel{}, s), s
 }
 
 func (s *sammler) herkunft() tagHerkunft {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return tagHerkunft{s.h.tage, append([]tagStand(nil), s.h.offen...), s.h.fehlt}
+	h := s.h
+	h.offen = append([]tagStand(nil), h.offen...)
+	return h
 }
 
 // fest meldet, dass sich die Antwort nicht mehr ändert: Alle Tage waren endgültig, das Beiwerk ist vollständig und noch dasselbe wie zu
 // Beginn.
 func (a *Auskunft) fest(s *sammler) bool {
-	return s.herkunft().fest() && s.beiwerk == a.beiwerk.Load() && a.NamenStehen() && !a.wegeFehlen.Load() && !a.gleiseFehlen.Load()
+	return s.herkunft().fest() && s.beiwerk == a.beiwerk.Load() && a.NamenStehen()
 }
 
 // BeiwerkNeu gehört hinter jede Stelle, die Beiwerk ablegt oder ersetzt: erst ablegen, dann rufen. Eine Rechnung, die danach beginnt,
@@ -98,14 +110,23 @@ func notiere(ctx context.Context, z *Zeitleiste) {
 // vermisst hält fest, dass dem Ergebnis gerade eine Angabe fehlt, die später wieder da sein kann.
 func vermisst(ctx context.Context) { uebernimm(ctx, tagHerkunft{fehlt: true}) }
 
-// uebernimm rechnet die Herkunft eines gemerkten Ergebnisses der laufenden Rechnung zu.
+// brauchtWege hält fest, dass das Ergebnis Wege zeigen soll, und ob ihre Datei fehlt.
+func brauchtWege(ctx context.Context, fehlen bool) {
+	if fehlen {
+		uebernimm(ctx, tagHerkunft{ohneWege: true})
+	}
+}
+
+// uebernimm rechnet die Herkunft eines gemerkten Ergebnisses der laufenden Rechnung zu, auch sein Alter: Was aus ihm entsteht, gilt
+// nicht länger als es selbst.
 func uebernimm(ctx context.Context, h tagHerkunft) {
 	s, _ := ctx.Value(sammlerSchluessel{}).(*sammler)
 	for ; s != nil; s = s.ueber {
 		s.mu.Lock()
 		s.h.tage += h.tage
 		s.h.offen = append(s.h.offen, h.offen...)
-		s.h.fehlt = s.h.fehlt || h.fehlt
+		s.h.fehlt, s.h.ohneWege = s.h.fehlt || h.fehlt, s.h.ohneWege || h.ohneWege
+		s.h.seit = frueher(s.h.seit, h.seit)
 		s.mu.Unlock()
 	}
 }
@@ -146,9 +167,9 @@ type gemerkt[V any] struct {
 	beiwerk uint64 // Zähler zu Beginn der Rechnung
 }
 
-// nimm prüft ein gemerktes Ergebnis und rechnet seine Herkunft der laufenden Rechnung zu.
+// nimm prüft ein gemerktes Ergebnis und rechnet seine Herkunft der laufenden Rechnung zu. Älter als frische.Hoechstens gilt keines.
 func (x gemerkt[V]) nimm(ctx context.Context, a *Auskunft) bool {
-	if x.beiwerk != a.beiwerk.Load() || !x.kurz && !a.giltNoch(x.aus) {
+	if a.jetzt().Sub(x.aus.seit) >= frische.Hoechstens || x.beiwerk != a.beiwerk.Load() || !x.kurz && !a.giltNoch(x.aus) {
 		return false
 	}
 	uebernimm(ctx, x.aus)

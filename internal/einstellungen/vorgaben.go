@@ -726,7 +726,6 @@ func Vorgaben() Einstellungen {
 			MaxSpeicher:              2 << 30,
 			Gleichzeitig:             4,
 			Zwischenspeicher:         Dauer(10 * time.Minute),
-			ZwischenspeicherFest:     Dauer(24 * time.Hour),
 			ZwischenspeicherNachlauf: Dauer(6 * time.Hour),
 			ZwischenspeicherMaxMB:    512,
 			MaxZeitraumTage:          366,

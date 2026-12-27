@@ -88,7 +88,7 @@ type fahrzeugStand struct {
 	dauer     time.Duration  // Rechenzeit
 	aus       tagHerkunft
 	beiwerk   uint64 // wie in gemerkt
-	nr        uint64 // in den Schlüsseln der Kacheln: 0, wenn sich der Stand nicht mehr ändert, sonst je Rechnung eine andere
+	nr        uint64 // je Rechnung eine andere, in den Schlüsseln der Kacheln
 }
 
 // fahrzeugSpeicher hält die jüngsten Stände, vergangene Zeitpunkte und fertige Kacheln.
@@ -105,10 +105,9 @@ type fahrzeugSpeicher struct {
 	stufenErr error
 }
 
+// kachelSchluessel nennt mit der Rechnung des Stands auch Fahrplan, Zeit, Beiwerk und Alter: Gilt der Stand nicht mehr, fragt niemand
+// mehr nach seinen Kacheln.
 type kachelSchluessel struct {
-	plan    string // Fahrplan.kennung
-	beiwerk uint64
-	stand   int64
 	nr      uint64 // fahrzeugStand.nr
 	z, x, y int
 }
@@ -185,10 +184,7 @@ func (a *Auskunft) fahrzeugStand(ctx context.Context, t time.Time) (*fahrzeugSta
 		return nil, err
 	}
 	x := g.wert
-	x.beiwerk = g.beiwerk
-	if x.aus = g.aus; !x.aus.fest() {
-		x.nr = zaehlerStaende.Add(1)
-	}
+	x.aus, x.beiwerk, x.nr = g.aus, g.beiwerk, zaehlerStaende.Add(1)
 	a.legeFuer(p, func() { a.legeFahrzeugStand(x, laufend, jetzt) })
 	return x, nil
 }
@@ -268,6 +264,7 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 	}
 	takt := a.fahrzeugTakt()
 	wege := a.fahrzeugWegeVon(p)
+	brauchtWege(ctx, wege.fehlen(a.e))
 	puffer := int64(a.e.VerspaetungPuffer.D().Seconds())
 	von, bis := stand, stand+takt
 	type kandidat struct {
