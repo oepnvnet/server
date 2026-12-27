@@ -1525,7 +1525,7 @@ Minuten) noch einmal am Stück und tritt an die Stelle des alten; ein solcher Fe
 schreibt der Faktenschreiber eine Fahrt erst, wenn der Tag nach ihrem Ende und `auskunft.verspaetung_puffer` am Stück
 geladen ist, sonst bleibt sie vorläufig. So gleichen die Fakten des Betriebs denen eines Neuaufbaus. Log „Echtzeit eines
 Tages am Stück neu geladen“. Was das Nachladen in der Zeit bringt, in der ein Tag am Stück lädt, holt er nach, bevor er den
-bisherigen ablöst oder schließt. Ein voller Tag braucht auf dem Server 21 bis 40 s und so lange rund 200 MB mehr
+bisherigen ablöst. Ein voller Tag braucht auf dem Server 21 bis 40 s und so lange rund 200 MB mehr
 Arbeitsspeicher; es lädt immer nur ein Tag, das Nachladen jede Minute läuft daneben weiter.
 
 **Jeder Tag für sich.** Seit Version 0.18.12 hält ein Tag, der sich nicht laden lässt, leer ist oder keinen Fahrplan hat, keinen
@@ -1536,19 +1536,24 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
 - Ein Tag, dessen Laden am Stück scheitert, behält seinen Stand, lädt weiter jede Minute nach und versucht es erst gleich, dann nach
   1, 2, 4 … Minuten wieder, höchstens alle `auskunft.echtzeit_ganz_takt`. Tage ohne Fehler gehen vor.
 - Offen bleibt ein Tag, bis seine letzte Fahrt und `auskunft.verspaetung_puffer` vorbei sind, mindestens bis zum Ende des Folgetags. An
-  Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er ein letztes Mal am Stück (ein Laden, das
-  vorher begann, zählt dafür nicht), schließt und
-  kommt in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit dem, was
-  er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch hängt, bricht dafür ab.
-- Lädt ein Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, holt er zweimal nach, was seit seiner letzten Fahrt
-  ankam, und schließt dann. Scheitert das, bleibt er offen und schließt erst, wenn zusammen zwei gelangen; die Frist oben zählt dann ab
-  diesem Laden.
-- Nach jedem Laden am Stück liest der Tag zweimal nach, was währenddessen ankam: je Quelle ab 30 Minuten vor ihrem Stand davor,
-  spätestens ab der letzten Soll-Ankunft des Tages. Der Verarbeiter schreibt die Zeilen einer Quelle in der Reihenfolge ihrer Abrufzeit,
-  auch wenn er nach einem Ausfall oder Neustart aufholt, denn der Sammler holt je Quelle einen Abruf nach dem anderen (auch bei IRIS) und
-  stempelt ihn, wenn die Antwort da ist. Eine ältere Zeile kann einer neueren deshalb höchstens um einen Abruf oder ein Bündel des
-  Verarbeiters (10 Sekunden) folgen; nur eine zurückgestellte Uhr oder ein Ordner `<quelle>.nachtrag` für eine Echtzeitquelle bräche das.
-  Was erst nach dem Schließen eines Tages kommt, fehlt ihm: Wann eine Zeile ankam, steht nicht in der Datenbank.
+  Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er am Stück und schließt, wenn dabei nichts für ihn
+  ankam. Dafür zählt er vor und nach dem Laden die Zeilen je Quelle und Tabelle und vergleicht die letzte Abrufzeit (gemessen am
+  27.12.2026: 0,3 s). Sind es dieselben, sähe auch ein frischer Dienst nichts anderes. Kam etwas, lädt er noch einmal, erst gleich, dann
+  nach 1, 2, 4 … Minuten. Er kommt schnell zur Ruhe: VBB und VBN schicken ab etwa 6:30 Uhr am Folgetag nichts mehr, DELFI noch 4 bis
+  7 Zeilen in den letzten Stunden vor dem Schließen. Aus IRIS zählen am Folgetag nur Züge, die zum Tag gehören können; dessen eigene
+  melden noch bis mittags.
+- Geschlossen kommt er in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit
+  dem, was er hat. Lud er nach seinem Ende nie ganz, dann ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch
+  hängt, bricht dafür ab. Kam der Tag erst nach seinem Ende in den Speicher, etwa nach einem Neustart, zählt die Frist ab da.
+- Ab dem Ende eines Tages bis zum Schließen wird keine Fahrt mehr endgültig. Was danach noch kommt, einzelne Zeilen von DELFI und IRIS,
+  fehlt dem Tag: Wann eine Zeile ankam, steht nicht in der Datenbank.
+- Solange ein Tag offen ist, liest er nach jedem Laden am Stück zweimal nach, was währenddessen ankam: je Quelle ab 30 Minuten vor ihrem
+  Stand davor, spätestens ab der letzten Soll-Ankunft des Tages. Erst dann werden Fahrten endgültig. Der Verarbeiter schreibt die Zeilen
+  einer Quelle in der Reihenfolge ihrer Abrufzeit, auch wenn er aufholt, denn der Sammler holt je Quelle einen Abruf nach dem anderen
+  (auch bei IRIS) und stempelt ihn, wenn die Antwort da ist. Bricht er zwischen zwei Tabellen eines Bündels ab, schreibt er nach dem
+  Neustart ab der letzten gemerkten Stelle noch einmal; beim Aufholen deckt ein Bündel mehr als 30 Minuten ab, und dann folgen ältere
+  Zeilen auf neuere. Auch eine zurückgestellte Uhr oder ein Ordner `<quelle>.nachtrag` für eine Echtzeitquelle bricht die Reihenfolge.
+  In der Zeitleiste holt das nächste Laden am Stück solche Zeilen, in den Fakten schon endgültiger Fahrten fehlen sie.
 - Fehlt einer Tagesdatei wegen geänderter Sollzeiten Echtzeit, ersetzen Fakten, Reisen und Prognosen sie: Der Tag lädt einmal aus
   ClickHouse und schreibt sie neu. Karte und Tafel zeigen ihn bis dahin mit den Lücken.
 - Endgültig werden Fahrten nur zwischen zwei ganzen Abrufen. Scheitert ein Nachladen, während sie entstehen, schreibt die nächste

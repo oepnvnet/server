@@ -42,7 +42,7 @@ type betriebsQuelle struct {
 	plaene     map[string]*Fahrplan
 	versionen  []string // die neueste zuletzt
 	meldungen  []betriebsMeldung
-	stoere     func(was string, d Datum) error // was: „laden“ (am Stück oder zum ersten Mal), „nachladen“, „fahrplan“
+	stoere     func(was string, d Datum) error // was: „laden“ (am Stück oder zum ersten Mal), „nachladen“, „zaehlen“ (EchtzeitUmfang), „fahrplan“
 	haengt     func(d Datum) bool              // das Nachladen des Tages endet erst mit seinem Kontext
 	nachgeholt func(d Datum)                   // läuft nach jedem Nachladen, bevor es fertig ist
 	waehrend   func()                          // läuft, nachdem ein Tag am Stück gelesen ist und bevor er fertig ist
@@ -111,6 +111,16 @@ func (q *betriebsQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitl
 		q.nachgeholt(z.Datum)
 	}
 	return err
+}
+
+func (q *betriebsQuelle) EchtzeitUmfang(_ context.Context, _ *Fahrplan, d Datum, _ Echtzeitplan) (string, error) {
+	n, jetzt := 0, q.jetzt().Unix()
+	for _, m := range q.meldungen {
+		if m.tag == d && m.um <= jetzt {
+			n++
+		}
+	}
+	return fmt.Sprint(n), q.fehler("zaehlen", d)
 }
 
 // betriebsZiel ist die Faktentabelle, deren Schreiben auf Wunsch scheitert.
@@ -336,6 +346,9 @@ func TestTagScheitertFuerSich(t *testing.T) {
 func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 	for _, letztes := range []bool{false, true} {
 		for _, spaet := range []bool{false, true} {
+			if letztes && spaet {
+				continue // kam beim letzten Lesen nichts dazu, holt der Tag nichts mehr nach
+			}
 			p, q := einfacheQuelle(t)
 			h, f, pos, soll := 8, int32(0), int32(1), " F1 1"
 			if letztes {
@@ -376,8 +389,13 @@ func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 			if _, err := b.a.ladeFaellige(context.Background()); err != nil || gelesen == 0 {
 				t.Fatal(err, gelesen)
 			}
-			b.a.ladeFaellige(context.Background()) // ohne ein Nachladen dazwischen schließt der Tag nicht
-			if s := b.lage(p, testTag, f); !spaet && s != "+9" || b.a.tage[testTag].Abgeschlossen() {
+			if b.a.tage[testTag].Abgeschlossen() {
+				t.Fatal("schließt, obwohl beim Lesen etwas dazukam")
+			}
+			for range len(b.a.tage) { // nach den anderen lädt der Tag, der vorbei ist, gleich noch einmal
+				b.a.ladeFaellige(context.Background())
+			}
+			if s := b.lage(p, testTag, f); !spaet && s != "+9" || b.a.tage[testTag].Abgeschlossen() != letztes {
 				t.Fatalf("letztes Laden %v: %s nach dem Tausch, abgeschlossen %v", letztes, s, b.a.tage[testTag].Abgeschlossen())
 			}
 			b.fs.Runde(context.Background())
@@ -394,68 +412,108 @@ func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 	}
 }
 
-// Lädt ein Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, fehlt auch dann nichts, wenn eine Berichtigung kommt,
-// während er liest oder nachholt, und die Fakten stimmen. Scheitert das Nachholen, bleibt er offen und schließt nach dem nächsten
-// Nachladen, auch wenn auskunft.echtzeit_abschluss_frist seit seinem Ende schon um ist. Ebenso beim Laden mit einem früheren Fahrplan.
+// Lädt ein Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, schließt er gleich, wenn dabei nichts ankommt. Kommt
+// etwas, oder lässt sich das nicht feststellen, bleibt er offen, seine Fahrten bleiben vorläufig, und er lädt noch einmal, auch wenn
+// auskunft.echtzeit_abschluss_frist seit seinem Ende schon um ist. Ebenso beim Laden mit einem früheren Fahrplan.
 func TestErstesLadenNachDemEnde(t *testing.T) {
-	for name, kommt := range map[string]string{"beim Lesen": "laden", "beim Nachholen": "nachladen"} {
-		for _, stoerung := range []bool{false, true} {
-			for _, frueherer := range []bool{false, true} {
-				p, q := einfacheQuelle(t)
-				b := neuerBetrieb(t, q, testTag, 60, testTag, nil) // der Fernbus kommt um 46 Uhr an, der Tag schließt nach 49 Uhr, die Frist endet um 55 Uhr
-				q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(59, 59), uhr(59, 59), 1)}
-				da := false
-				melden := func(was string) {
-					if was == kommt && !da {
-						da = true
+	ctx := context.Background()
+	for _, fall := range []string{"nichts kommt", "etwas kommt", "zählt nicht"} {
+		for _, frueherer := range []bool{false, true} {
+			p, q := einfacheQuelle(t)
+			b := neuerBetrieb(t, q, testTag, 60, testTag, nil) // der Fernbus kommt um 46 Uhr an, der Tag schließt nach 49 Uhr, die Frist endet um 55 Uhr
+			q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(59, 59), uhr(59, 59), 1)}
+			spaet := melde(p, testTag, 8, 2, uhr(60, 0), uhr(59, 58), 9) // älter als die jüngste schon gelesene
+			ruhig, einmal := fall == "nichts kommt", false
+			if ruhig {
+				q.meldungen = append(q.meldungen, spaet)
+			} else {
+				q.waehrend = func() {
+					if !einmal {
+						einmal = true
 						b.vor(30 * time.Second)
-						q.meldungen = append(q.meldungen, melde(p, testTag, 8, 2, uhr(60, 0), uhr(59, 58), 9)) // älter als die jüngste schon gelesene
+						q.meldungen = append(q.meldungen, spaet)
 					}
-				}
-				gestoert := 0
-				q.stoere = func(was string, d Datum) error {
-					if stoerung && was == "nachladen" && d == testTag && gestoert == 0 {
-						gestoert++
-						return errStoerung
-					}
-					return nil
-				}
-				if frueherer {
-					q.waehrend, q.nachgeholt = func() { melden("laden") }, func(Datum) { melden("nachladen") }
-					_, z, frei, err := b.a.ladeFrueheren(context.Background(), "v", testTag)
-					if stoerung != (err != nil) {
-						t.Fatalf("%s, Störung %v: %v", name, stoerung, err)
-					}
-					if err == nil {
-						frei()
-						if l := z.direkt(8); len(l) != 1 {
-							t.Errorf("%s, früherer Fahrplan: %+v", name, l)
-						}
-					}
-					continue
-				}
-				if err := b.a.Aktualisiere(context.Background()); err != nil {
-					t.Fatal(err)
-				}
-				q.waehrend, q.nachgeholt = func() { melden("laden") }, func(Datum) { melden("nachladen") }
-				z, err := b.a.tag(context.Background(), p, testTag)
-				if err != nil || z.Abgeschlossen() == stoerung || z.endgueltig.Load() == stoerung {
-					t.Fatalf("%s, Störung %v: abgeschlossen %v %v", name, stoerung, z.Abgeschlossen(), err)
-				}
-				b.a.ladeFaellige(context.Background())
-				b.fs.Runde(context.Background())
-				if stoerung && (z.Abgeschlossen() || b.ziel.stand[testTag][1] == 1) {
-					t.Errorf("%s: geschlossen oder endgültige Fakten, obwohl das Nachholen scheiterte", name)
-				}
-				for range 3 {
-					b.schritt(time.Minute)
-				}
-				s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]
-				if !b.a.tage[testTag].endgueltig.Load() || b.ziel.stand[testTag][1] != 1 || b.lage(p, testTag, 8) != "+9" || !strings.Contains(s, " 540 ") {
-					t.Errorf("%s, Störung %v: %s, Stand %v, Fakten %q", name, stoerung, b.lage(p, testTag, 8), b.ziel.stand[testTag], s)
 				}
 			}
+			gezaehlt := 0
+			q.stoere = func(was string, d Datum) error {
+				if was == "zaehlen" && d == testTag {
+					if gezaehlt++; fall == "zählt nicht" && (gezaehlt == 2 || gezaehlt == 3) {
+						return errStoerung
+					}
+				}
+				return nil
+			}
+			if frueherer {
+				_, _, frei, err := b.a.ladeFrueheren(ctx, "v", testTag)
+				if ruhig != (err == nil) {
+					t.Fatalf("%s, früherer Fahrplan: %v", fall, err)
+				}
+				z := (*Zeitleiste)(nil)
+				for range 2 {
+					if err != nil {
+						_, z, frei, err = b.a.ladeFrueheren(ctx, "v", testTag)
+					}
+				}
+				if err != nil || z != nil && len(z.direkt(8)) != 1 {
+					t.Fatalf("%s, früherer Fahrplan danach: %v", fall, err)
+				}
+				frei()
+				continue
+			}
+			if err := b.a.Aktualisiere(ctx); err != nil {
+				t.Fatal(err)
+			}
+			z, err := b.a.tag(ctx, p, testTag)
+			if err != nil || z.Abgeschlossen() != ruhig || z.endgueltig.Load() != ruhig {
+				t.Fatalf("%s: abgeschlossen %v %v", fall, z.Abgeschlossen(), err)
+			}
+			b.a.ladeNach(ctx)
+			b.fs.Runde(ctx)
+			if s := halteJe(b.ziel.zeilen, testTag); !ruhig && (s != "map[]" || b.ziel.stand[testTag][1] == 1) {
+				t.Errorf("%s: endgültige Fakten, bevor der Tag schließt: %s", fall, s)
+			}
+			for range 5 {
+				b.schritt(time.Minute)
+			}
+			if soll := map[string]int{"nichts kommt": 2, "etwas kommt": 4, "zählt nicht": 5}[fall]; gezaehlt != soll { // vor und nach jedem Laden
+				t.Errorf("%s: %d-mal gezählt statt %d", fall, gezaehlt, soll)
+			}
+			s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]
+			if !b.a.tage[testTag].endgueltig.Load() || b.ziel.stand[testTag][1] != 1 || b.lage(p, testTag, 8) != "+9" || !strings.Contains(s, " 540 ") {
+				t.Errorf("%s: %s, Stand %v, Fakten %q", fall, b.lage(p, testTag, 8), b.ziel.stand[testTag], s)
+			}
 		}
+	}
+}
+
+// Kommt bei jedem Laden noch etwas, versucht es der Tag in wachsendem Abstand wieder und schließt nach der Frist mit dem, was er hat.
+func TestTagKommtNichtZurRuhe(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 48, testTag, nil)
+	b.schritt(0)
+	geladen := 0
+	q.waehrend = func() {
+		geladen++
+		m := melde(p, testTag, 8, 2, 0, 0, int32(geladen%100))
+		m.um = b.jetzt.Unix()
+		m.t = m.um
+		q.meldungen = append(q.meldungen, m)
+	}
+	zu := time.Unix(testTag.Basis(p.Zone)+int64(uhr(49, 0)), 0) // der Fernbus kommt um 46 Uhr an
+	b.vor(time.Hour)
+	geladen = 0
+	for b.jetzt.Before(zu.Add(6 * time.Hour)) {
+		if b.schritt(time.Minute); b.jetzt.Before(zu.Add(6*time.Hour)) && b.a.tage[testTag].Abgeschlossen() {
+			t.Fatalf("schließt um %v", b.jetzt.In(b.a.zone))
+		}
+	}
+	if geladen < 10 || geladen > 3*20 { // 1, 2, 4 … 30 Minuten; heute und der Folgetag laden daneben
+		t.Errorf("%d Laden am Stück", geladen)
+	}
+	b.schritt(time.Minute)
+	if z := b.a.tage[testTag]; !z.Abgeschlossen() || !z.endgueltig.Load() || b.ziel.stand[testTag][1] != 1 {
+		t.Errorf("nach der Frist: abgeschlossen %v, endgültig %v, Fakten %v", z.Abgeschlossen(), z.endgueltig.Load(), b.ziel.stand[testTag])
 	}
 }
 
@@ -524,56 +582,41 @@ func TestTagEndetVorDemErstenLaden(t *testing.T) {
 	}
 }
 
-// Scheitert schon das erste Nachholen, schließt der Tag erst nach zwei gelungenen: Was beim ersten davon kommt, bringt das zweite, auch
-// wenn es älter ist als das schon Gelesene. Gelingt keins, schließt er nach der Frist, aber nicht als endgültig.
+// Scheitert beim ersten Laden eines offenen Tages schon das Nachholen, werden Fahrten erst nach zwei gelungenen endgültig: Was beim
+// ersten davon kommt, bringt das zweite, auch wenn es älter ist als das schon Gelesene.
 func TestNachholenZweimalAuchNachFehler(t *testing.T) {
-	for _, scheitert := range []int{1, 1000} {
-		p, q := einfacheQuelle(t)
-		b := neuerBetrieb(t, q, testTag, 60, testTag, nil)
-		q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(59, 59), uhr(59, 59), 1)}
-		if err := b.a.Aktualisiere(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		n := 0
-		q.stoere = func(was string, d Datum) error {
-			if was == "nachladen" && d == testTag {
-				if n++; n <= scheitert {
-					return errStoerung
-				}
-			}
-			return nil
-		}
-		da := false
-		q.nachgeholt = func(d Datum) {
-			if d == testTag && n == 2 && !da { // während das erste liest, das gelingt
-				da = true
-				q.meldungen = append(q.meldungen, melde(p, testTag, 8, 2, uhr(60, 0), uhr(59, 58), 9))
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 12, testTag, nil)
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 8, 1, uhr(11, 59), uhr(11, 59), 1)}
+	if err := b.a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	q.stoere = func(was string, d Datum) error {
+		if was == "nachladen" && d == testTag {
+			if n++; n == 1 {
+				return errStoerung
 			}
 		}
-		z, err := b.a.tag(context.Background(), p, testTag)
-		if err != nil || z.Abgeschlossen() {
-			t.Fatalf("nach dem Fehler: %v", err)
+		return nil
+	}
+	da := false
+	q.nachgeholt = func(d Datum) {
+		if d == testTag && n == 2 && !da { // während das erste liest, das gelingt
+			da = true
+			q.meldungen = append(q.meldungen, melde(p, testTag, 4, 1, uhr(12, 0), uhr(11, 50), 9))
 		}
-		if scheitert > 1 {
-			for range 7 {
-				b.schritt(time.Hour)
-			}
-			if !z.Abgeschlossen() || z.endgueltig.Load() {
-				t.Errorf("nach der Frist: abgeschlossen %v, endgültig %v", z.Abgeschlossen(), z.endgueltig.Load())
-			}
-			continue
-		}
-		b.schritt(time.Minute)
-		if z.Abgeschlossen() || b.ziel.stand[testTag][1] == 1 {
-			t.Error("schließt nach nur einem gelungenen Nachladen")
-		}
-		for range 2 {
-			b.schritt(time.Minute)
-		}
-		s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]
-		if !z.endgueltig.Load() || b.lage(p, testTag, 8) != "+9" || b.ziel.stand[testTag][1] != 1 || !strings.Contains(s, " 540 ") {
-			t.Errorf("endgültig %v, %s, Stand %v, Fakten %q", z.endgueltig.Load(), b.lage(p, testTag, 8), b.ziel.stand[testTag], s)
-		}
+	}
+	if _, err := b.a.tag(context.Background(), p, testTag); err != nil {
+		t.Fatal(err)
+	}
+	b.schritt(time.Minute)
+	if s := halteJe(b.ziel.zeilen, testTag); !da || s != "map[]" {
+		t.Errorf("endgültig nach nur einem gelungenen Nachladen: %s", s)
+	}
+	b.schritt(time.Minute)
+	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" F5 1"]; !strings.Contains(s, " 540 ") {
+		t.Errorf("Fakten von F5: %q", s)
 	}
 }
 
@@ -693,7 +736,7 @@ func TestFaktenWartenAufOffenenTag(t *testing.T) {
 	}
 }
 
-// Bleibt ein alter Tag nach seinem ersten Laden offen, weil das Nachholen scheiterte, gilt die Güte seiner Prognosen nur kurz, auch wenn
+// Bleibt ein alter Tag nach seinem ersten Laden offen, weil nicht festzustellen war, ob noch etwas kommt, gilt die Güte seiner Prognosen nur kurz, auch wenn
 // die Frage davor nach einem abgeschlossenen Tag aussah. Ist er geschlossen, gilt sie lange, und eine Berichtigung dazwischen zählt.
 func TestPrognosenOffenerAlterTag(t *testing.T) {
 	p, q := einfacheQuelle(t)
@@ -704,7 +747,7 @@ func TestPrognosenOffenerAlterTag(t *testing.T) {
 	q.meldungen = []betriebsMeldung{melde(p, testTag, 0, 2, uhr(8, 40), uhr(8, 40), 1)}
 	gestoert := false
 	q.stoere = func(was string, d Datum) error {
-		if was == "nachladen" && d == testTag && !gestoert {
+		if was == "zaehlen" && d == testTag && !gestoert {
 			gestoert = true
 			return errStoerung
 		}
@@ -822,50 +865,13 @@ func TestFaktenNichtAusLueckigerDatei(t *testing.T) {
 	}
 }
 
-// Scheitert ein Nachladen, nachdem der Tag zum letzten Mal am Stück geladen und bestätigt ist, wird nichts endgültig, und er schließt
-// nicht, bis es gelingt (Befund 77).
-func TestLetztesNachladenScheitert(t *testing.T) {
-	p, q := einfacheQuelle(t)
-	b := neuerBetrieb(t, q, testTag, 48, testTag, nil)
-	ctx := context.Background()
-	b.schritt(0)
-	b.schritt(65 * time.Minute) // 49:05, der Fernbus kam um 46 Uhr an
-	if err := b.a.ladeNach(ctx); err != nil {
-		t.Fatal(err)
-	}
-	z := b.a.tage[testTag]
-	if z == nil || !z.bestaetigt.Load() || z.Abgeschlossen() || strings.Contains(halteJe(b.ziel.zeilen, testTag), "FB") {
-		t.Fatalf("Ausgangslage: %s", halteJe(b.ziel.zeilen, testTag))
-	}
-	q.meldungen = []betriebsMeldung{melde(p, testTag, 8, 2, uhr(49, 5), uhr(49, 4), 9), melde(p, testTag, 7, 2, uhr(49, 5), uhr(49, 5), 1)}
-	q.stoere = func(was string, _ Datum) error { return errStoerung } // die jüngere Meldung kommt noch an
-	if err := b.a.ladeNach(ctx); err == nil {
-		t.Fatal("Fehler erwartet")
-	}
-	b.a.ladeFaellige(ctx)
-	b.fs.Runde(ctx)
-	if b.a.tage[testTag].Abgeschlossen() || strings.Contains(halteJe(b.ziel.zeilen, testTag), "FB") {
-		t.Fatalf("nach dem Fehler: abgeschlossen %v, endgültig %s", b.a.tage[testTag].Abgeschlossen(), halteJe(b.ziel.zeilen, testTag))
-	}
-	q.stoere = nil
-	for range 3 {
-		b.schritt(time.Minute)
-	}
-	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]; !b.a.tage[testTag].Abgeschlossen() || !strings.Contains(s, " 540 ") {
-		t.Fatalf("danach: abgeschlossen %v, Fakten %q", b.a.tage[testTag].Abgeschlossen(), s)
-	}
-}
-
 // Endgültig wird eine Fahrt nur zwischen zwei ganzen Abrufen (Befund 82): nicht, während ein Nachladen läuft, und nicht, wenn eins
-// scheitert, das beim Schreiben begann. Der Rest eines Tages, der vorbei ist, wartet, bis der Tag schließt.
+// scheitert, das beim Schreiben begann.
 func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
-	for _, wann := range []string{"Nachladen läuft", "beim Schreiben", "vor dem Schließen"} {
+	for _, wann := range []string{"Nachladen läuft", "beim Schreiben"} {
 		t.Run(wann, func(t *testing.T) {
 			p, q := einfacheQuelle(t)
 			h, f, pos, soll := 14, int32(0), int32(1), " F1 1"
-			if wann == "vor dem Schließen" {
-				h, f, pos, soll = 48, 8, 2, " FB 2"
-			}
 			b := neuerBetrieb(t, q, testTag, h, testTag, func(e *einstellungen.Auskunft) { e.Nachladen = einstellungen.Dauer(50 * time.Millisecond) })
 			ctx := context.Background()
 			b.vor(0)
@@ -916,8 +922,6 @@ func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
 					t.Error("Die Runde zählt, obwohl das Nachladen scheiterte")
 				}
 				b.ziel.stoere = nil
-			default:
-				b.fs.Runde(ctx)
 			}
 			if s := b.ziel.stand[testTag]; strings.Contains(halteJe(b.ziel.zeilen, testTag), strings.Fields(soll)[0]+":") || s[1] == 1 {
 				t.Fatalf("zu früh endgültig: %s, Stand %v", halteJe(b.ziel.zeilen, testTag), s)
@@ -925,7 +929,7 @@ func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
 			for range 3 {
 				b.schritt(time.Minute)
 			}
-			if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+soll]; !strings.Contains(s, " 540 ") || b.ziel.stand[testTag][1] == 1 != (h == 48) {
+			if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+soll]; !strings.Contains(s, " 540 ") || b.ziel.stand[testTag][1] == 1 {
 				t.Fatalf("danach: %q, Stand %v", s, b.ziel.stand[testTag])
 			}
 		})
@@ -940,8 +944,11 @@ func TestSchliesstTrotzHaengendemNachladen(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	b.vor(65 * time.Minute)
-	if _, err := b.a.ladeFaellige(ctx); err != nil {
-		t.Fatal(err)
+	q.stoere = func(was string, _ Datum) error { // am Stück lädt er nicht, sonst schlösse er
+		if was == "laden" {
+			return errStoerung
+		}
+		return nil
 	}
 	q.haengt = func(d Datum) bool { return d == testTag }
 	z := b.a.tage[testTag]
@@ -1420,7 +1427,7 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 	var liste []stoerung
 	basis := testTag.Basis(p.Zone)
 	for range 1 + r.IntN(6) {
-		x := stoerung{was: []string{"laden", "laden", "nachladen", "stand", "schreiben", "offene"}[r.IntN(6)]}
+		x := stoerung{was: []string{"laden", "laden", "nachladen", "zaehlen", "stand", "schreiben", "offene"}[r.IntN(7)]}
 		x.von = basis + int64(uhr(7, 0)) + r.Int64N((tage+1)*86400)
 		x.bis = x.von + r.Int64N(5*3600)
 		if r.IntN(3) > 0 {

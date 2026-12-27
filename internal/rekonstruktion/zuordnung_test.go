@@ -205,6 +205,16 @@ func TestOrdneZu(t *testing.T) {
 	if z.QuelleVon(0) != "fremd" || lage.An[1] != zeit(p, 8, 14) || st.Zugeordnet != 1 || st.OhneHalte != 1 || st.OffeneZeilen != 1 || z.Stand("fremd") != t0 {
 		t.Fatalf("Quelle %q, An %v, Stand %+v", z.QuelleVon(0), lage.An, st)
 	}
+	// Zeilen, die nach der Liste der Fahrten kamen, zählen mit. Der Stand bleibt bei der Liste, und noch einmal gelesen stehen sie nur einmal da
+	for range 2 {
+		neu = map[string][]fremdeZeile{"X": {{stop: "fb", seq: 6, t: t0 + 30, an: zeit(p, 8, 14), anV: 240, mitAnV: true}}, "Y": {{stop: "unbekannt", seq: 1, t: t0 + 30}}}
+		if err := z.ordneZu(context.Background(), p, q, r, neu, t0, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st = z.Zuordnung()["fremd"]; st.OffeneZeilen != 2 || len(z.direkt(0)) != 2 || z.Stand("fremd") != t0 {
+		t.Fatalf("nach der Liste: %+v, %d Zeilen der Fahrt, Stand %d", st, len(z.direkt(0)), z.Stand("fremd")-t0)
+	}
 	// neue Zeilen derselben Fahrt gehen ohne erneute Suche hinein; nur Verspätung, ohne Uhrzeit
 	abrufe := l.abrufe
 	neu = map[string][]fremdeZeile{"X": {{stop: "fc", seq: 7, t: t0 + 60, anV: 300, mitAnV: true}}}
@@ -233,7 +243,7 @@ func TestOrdneZu(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if st = z.Zuordnung()["fremd"]; st.Abgelegt != 2 || st.OhneTreffer != 1 || st.OffeneZeilen != 1 {
+	if st = z.Zuordnung()["fremd"]; st.Abgelegt != 2 || st.OhneTreffer != 1 || st.OffeneZeilen != 2 {
 		t.Fatalf("endgültig ohne Treffer: %+v", st)
 	}
 	// über zuordnung_max_offen wird verworfen

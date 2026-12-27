@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -24,6 +25,8 @@ type Quelle interface {
 	NeuesteVersion(ctx context.Context, quelle string) (string, error)
 	LadeFahrplan(ctx context.Context, quelle, version string, zone *time.Location) (*Fahrplan, error)
 	LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, plan Echtzeitplan) error
+	// EchtzeitUmfang beschreibt die Zeilen, aus denen LadeEchtzeit den Tag d baut. Gleicher Text: Es kam keine dazu.
+	EchtzeitUmfang(ctx context.Context, p *Fahrplan, d Datum, plan Echtzeitplan) (string, error)
 	Meldungen(ctx context.Context, quellen, fahrten, linien []string, von, bis time.Time) ([]Meldung, error)
 }
 
@@ -417,6 +420,56 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 	return nil
 }
 
+var abfrageEchtzeitUmfang = datenbank.Benenne("echtzeit_umfang")
+
+// EchtzeitUmfang zählt je Quelle und Tabelle die Zeilen des Tages und nennt die letzte Abrufzeit. Die Tabellen sind nach Quelle und
+// Tag sortiert, das kostet rund 0,3 s. IRIS führt einen Halt unter seinem Kalendertag, darum liest ladeIRIS auch den Folgetag. Dessen
+// eigene Züge melden noch, wenn der Tag schließen soll; es zählen nur Läufe, die vor der letzten Ankunft eines Zugs des Tages begannen
+// (der Beginn steht in der iris_id). iris_plan zählt mit FINAL: Sonst änderte schon das Zusammenlegen alter Zeilen die Zahl.
+func (q CHQuelle) EchtzeitUmfang(ctx context.Context, p *Fahrplan, d Datum, plan Echtzeitplan) (string, error) {
+	var teile []string
+	var quellen, direkte []string
+	ende := ""
+	for _, eq := range plan.Quellen {
+		if eq.IRIS {
+			ende = time.Unix(d.Basis(p.Zone)+int64(irisEnde(p, d, eq.Klassen)), 0).In(p.Zone).Format("0601021504")
+			const lauf = ` WHERE betriebstag = @tag OR betriebstag = @folgetag AND NOT (length(splitByChar('-', iris_id)[-2] AS beginn) = 10 AND beginn > @ende)`
+			teile = append(teile, `SELECT 'iris_aenderung' AS was, toString(count()), toString(max(abgerufen)) FROM iris_aenderung`+lauf,
+				`SELECT 'iris_plan' AS was, toString(count()), toString(groupBitXor(cityHash64(eva, iris_id, abgerufen))) FROM iris_plan FINAL`+lauf)
+			continue
+		}
+		if quellen = append(quellen, eq.Name); eq.Direkt {
+			direkte = append(direkte, eq.Name)
+		}
+	}
+	je := func(tabelle, namen string) string {
+		return `SELECT concat('` + tabelle + ` ', quelle) AS was, toString(count()), toString(max(abgerufen)) FROM ` + tabelle + ` WHERE quelle IN (` + namen + `) AND start_datum = @tag GROUP BY quelle`
+	}
+	teile = append(teile, je("echtzeit_aenderung", "@quellen"), je("echtzeit_fahrt_aenderung", "@direkte"))
+	fehler := func(err error) error {
+		return fmt.Errorf("Die Zeilen der Echtzeit für den %s lassen sich nicht zählen: %w", d, err)
+	}
+	rows, err := q.CH.Zeilen(ctx, abfrageEchtzeitUmfang, strings.Join(teile, " UNION ALL "), clickhouse.Named("tag", d.Zeit()), clickhouse.Named("folgetag", (d+1).Zeit()),
+		clickhouse.Named("ende", ende), clickhouse.Named("quellen", append([]string{""}, quellen...)), clickhouse.Named("direkte", append([]string{""}, direkte...)))
+	if err != nil {
+		return "", fehler(err)
+	}
+	defer rows.Close()
+	var zeilen []string
+	for rows.Next() {
+		var was, zahl, letzte string
+		if err := rows.Scan(&was, &zahl, &letzte); err != nil {
+			return "", fehler(err)
+		}
+		zeilen = append(zeilen, was+" "+zahl+" "+letzte)
+	}
+	if err := rows.Err(); err != nil {
+		return "", fehler(err)
+	}
+	slices.Sort(zeilen) // UNION ALL liefert in beliebiger Folge
+	return strings.Join(zeilen, "\n"), nil
+}
+
 var abfrageLadeFremd = datenbank.Benenne("lade_fremd")
 
 // ladeFremd lädt neue Echtzeit einer fremden Quelle und ordnet sie zu: erst die Fahrten mit neuen
@@ -457,7 +510,7 @@ func (q CHQuelle) ladeFremd(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq 
 	go func() {
 		defer close(vorab)
 		for _, teil := range stapel {
-			neu, err := q.fremdeZeilen(ctx, eq.Name, z.Datum, ab, hoechste, teil)
+			neu, err := q.fremdeZeilen(ctx, eq.Name, z.Datum, ab, teil)
 			select {
 			case vorab <- geladen{neu, err}:
 			case <-ctx.Done():
@@ -477,7 +530,7 @@ func (q CHQuelle) ladeFremd(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq 
 			return g.err
 		}
 		neu := g.neu
-		bis := uint32(0) // Stand erst nach dem letzten Stapel
+		bis := uint32(0) // Stand erst nach dem letzten Stapel, und nur so weit, wie die Liste der Fahrten reicht
 		if i == len(stapel)-1 {
 			bis = hoechste
 		}
@@ -490,13 +543,13 @@ func (q CHQuelle) ladeFremd(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq 
 
 var abfrageFremdeZeilen = datenbank.Benenne("fremde_zeilen")
 
-// fremdeZeilen lädt die neuen Zeilen einiger Fahrten einer fremden Quelle, höchstens bis zur Sekunde bis. Was seit der Liste der Fahrten
-// ankam, bleibt für das nächste Mal: Sonst stiege der Stand der Quelle darüber hinaus, und die neuen Zeilen der anderen Fahrten fehlten.
-func (q CHQuelle) fremdeZeilen(ctx context.Context, quelle string, tag Datum, ab time.Time, bis uint32, fahrten []string) (map[string][]fremdeZeile, error) {
+// fremdeZeilen lädt die neuen Zeilen einiger Fahrten einer fremden Quelle, auch die, die seit der Liste der Fahrten ankamen: Die Zuordnung
+// soll alles kennen. Der Stand der Quelle bleibt bei der Liste; das nächste Laden liest sie noch einmal, samt denen der anderen Fahrten.
+func (q CHQuelle) fremdeZeilen(ctx context.Context, quelle string, tag Datum, ab time.Time, fahrten []string) (map[string][]fremdeZeile, error) {
 	rows, err := q.CH.Zeilen(ctx, abfrageFremdeZeilen, `SELECT trip_id, route_id, stop_id, stop_sequence, toUInt32(toUnixTimestamp(abgerufen)),
 		ifNull(toUnixTimestamp(an_zeit), toUInt32(0)), ifNull(toUnixTimestamp(ab_zeit), toUInt32(0)),
 		an_verspaetung, ab_verspaetung, halt_status, fahrt_status
-		FROM echtzeit_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? AND abgerufen < ? AND trip_id IN (?)`, quelle, tag.Zeit(), ab, time.Unix(int64(bis)+1, 0).UTC(), fahrten)
+		FROM echtzeit_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? AND trip_id IN (?)`, quelle, tag.Zeit(), ab, fahrten)
 	if err != nil {
 		return nil, fmt.Errorf("Echtzeit von %s für den %s lässt sich nicht laden: %w", quelle, tag, err)
 	}

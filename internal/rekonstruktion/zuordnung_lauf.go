@@ -16,7 +16,7 @@ type fremdLader interface {
 
 // ordneZu übernimmt neue Echtzeit einer fremden Quelle: Fahrten mit bekannter Zuordnung gehen gleich in
 // die Zeitleiste, die übrigen warten, bis ihre Prüfhalte genau eine Fahrt des Fahrplans finden. neu
-// enthält je Trip-ID die neuen Zeilen; hoechste ist die höchste Abrufzeit aller geladenen Zeilen.
+// enthält je Trip-ID die neuen Zeilen; bis dahin (hoechste) sind die Zeilen aller Fahrten geladen, neu reicht vielleicht weiter.
 func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle, r Zuordnungsregeln, neu map[string][]fremdeZeile, hoechste uint32, l fremdLader) error {
 	z.mu.Lock()
 	s := z.fremd[q.Name]
@@ -33,12 +33,13 @@ func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle,
 	}()
 	basis := z.Datum.Basis(p.Zone)
 	stichtag := time.Unix(basis, 0).Add(r.Fassung) // Fahrplanfassung der fremden Quelle für diesen Tag
-	stand := z.Stand(q.Name)                       // Zeilen dieser Abrufzeit können schon vom letzten Laden da sein
+	bisher := s.gelesen                            // Zeilen bis zu dieser Abrufzeit können schon da sein
 
 	// Halte der neuen Zeilen abbilden
 	fehlend := map[string]bool{}
 	for _, zeilen := range neu {
 		for _, x := range zeilen {
+			s.gelesen = max(s.gelesen, x.t)
 			if _, ok := s.halt[x.stop]; !ok {
 				fehlend[x.stop] = true
 			}
@@ -75,7 +76,7 @@ func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle,
 		}
 		vorher := len(alt)
 		for _, x := range zeilen {
-			if x.t <= stand && slices.Contains(alt[:vorher], x) { // gleiche Zeile aus überlappendem Nachladen
+			if x.t <= bisher && slices.Contains(alt[:vorher], x) { // gleiche Zeile aus überlappendem Nachladen
 				continue
 			}
 			alt = append(alt, x)
@@ -227,5 +228,5 @@ func (z *Zeitleiste) gibAus(p *Fahrplan, quelle string, zu zugeordnet, zeilen []
 	for i, x := range zeilen {
 		t[i], hst[i], fst[i] = x.t, x.hst, x.fst
 	}
-	z.FuegePositionen(p, quelle, zu.f, pos, t, an, ab, hst, fst)
+	z.fuege(p, quelle, zu.f, pos, t, an, ab, hst, fst, false) // den Stand setzt ordneZu
 }

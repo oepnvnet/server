@@ -519,7 +519,7 @@ func neuerZufallstag(t *testing.T, name string, fahrten int, r *rand.Rand) *zufa
 	}
 	t.Cleanup(func() { ch.Schliesse() })
 	for tab, bedingung := range map[string]string{"echtzeit_aenderung": "quelle != ''", "echtzeit_fahrt_aenderung": "quelle != ''", "iris_plan": "eva >= 0", "iris_aenderung": "eva >= 0",
-		"gtfs_version": "quelle != ''", "gtfs_fahrt": "quelle != ''", "gtfs_linie": "quelle != ''"} {
+		"gtfs_version": "quelle != ''", "gtfs_fahrt": "quelle != ''", "gtfs_fahrtinhalt": "quelle != ''", "gtfs_haltestelle": "quelle != ''", "gtfs_linie": "quelle != ''"} {
 		if err := ch.Loesche(ctx, tab, bedingung); err != nil {
 			t.Fatal(err)
 		}
@@ -532,25 +532,32 @@ func neuerZufallstag(t *testing.T, name string, fahrten int, r *rand.Rand) *zufa
 		z.faelle = append(z.faelle, x)
 		z.doppelt[x.f], p.weicht[x.d] = []int32{x.d}, []int32{x.f}
 	}
+	if fahrten > 0 {
+		z.indexiere()
+	}
+	return z
+}
+
+// indexiere gibt den Fahrten die Hashes, die ClickHouse aus ihren trip_ids macht.
+func (z *zufallsTag) indexiere() {
 	var ids []string
-	for _, f := range p.Fahrten {
+	for _, f := range z.p.Fahrten {
 		ids = append(ids, f.ID)
 	}
-	rows, err := ch.Zeilen(ctx, abfrageFahrtStatus, "SELECT cityHash64(arrayJoin(?))", ids)
+	rows, err := z.ch.Zeilen(context.Background(), abfrageFahrtStatus, "SELECT cityHash64(arrayJoin(?))", ids)
 	if err != nil {
-		t.Fatal(err)
+		z.t.Fatal(err)
 	}
 	defer rows.Close()
 	var hashes []uint64
 	for rows.Next() {
 		var h uint64
 		if err := rows.Scan(&h); err != nil {
-			t.Fatal(err)
+			z.t.Fatal(err)
 		}
 		hashes = append(hashes, h)
 	}
-	p.Indexe(hashes)
-	return z
+	z.p.Indexe(hashes)
 }
 
 func (z *zufallsTag) schreibe(tab string, zeile ...any) { z.offen[tab] = append(z.offen[tab], zeile) }
