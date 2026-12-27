@@ -9,17 +9,17 @@
     },
     {
       "art": "halt",
-      "name": "Köln Dom/Hbf",
+      "name": "Köln Hansaring",
       "ort": "Köln",
-      "lat": 50.94178,
-      "lon": 6.95669
+      "lat": 50.94913,
+      "lon": 6.95257
     },
     {
       "art": "halt",
-      "name": "Köln Breslauer Platz/Hbf",
+      "name": "Köln Heumarkt",
       "ort": "Köln",
-      "lat": 50.94438,
-      "lon": 6.95867
+      "lat": 50.9355,
+      "lon": 6.96039
     }
   ],
   "weiter": "/api/v1/suche?text=koeln%20h&anzahl=3&ab_eintrag=3",
