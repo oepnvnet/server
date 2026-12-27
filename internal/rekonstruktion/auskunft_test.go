@@ -149,8 +149,10 @@ type langsameQuelle struct {
 }
 
 func (q *langsameQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, plan Echtzeitplan) error {
-	q.aufrufe.Add(1)
-	q.begonnen <- struct{}{}
+	if z.zurueck == nil { // nicht das Nachholen danach (holeRest)
+		q.aufrufe.Add(1)
+		q.begonnen <- struct{}{}
+	}
 	select {
 	case <-q.frei:
 	case <-ctx.Done():

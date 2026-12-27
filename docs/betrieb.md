@@ -1538,20 +1538,23 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
 - Ein Tag, dessen Laden am Stück scheitert, behält seinen Stand, lädt weiter jede Minute nach und versucht es erst gleich, dann nach
   1, 2, 4 … Minuten wieder, höchstens alle `auskunft.echtzeit_ganz_takt`. Tage ohne Fehler gehen vor.
 - Offen bleibt ein Tag, bis seine letzte Fahrt und `auskunft.verspaetung_puffer` vorbei sind, mindestens bis zum Ende des Folgetags. An
-  Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er ein letztes Mal am Stück, schließt und
+  Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er ein letztes Mal am Stück (ein Laden, das
+  vorher begann, zählt dafür nicht), schließt und
   kommt in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit dem, was
   er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch hängt, bricht dafür ab.
 - Lädt ein Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, holt er zweimal nach, was seit seiner letzten Fahrt
   ankam, und schließt dann. Scheitert das, bleibt er offen und schließt erst, wenn zusammen zwei gelangen; die Frist oben zählt dann ab
   diesem Laden.
+- Lädt ein offener Tag zum ersten Mal, liest er gleich danach noch einmal, was ab 30 Minuten vor dem Laden abgerufen wurde. So fehlt
+  den Fakten der schon beendeten Fahrten nichts, was währenddessen ankam.
 - Nicht nachgeholt wird eine Zeile, deren Abrufzeit vor der letzten Ankunft des Tages liegt und die erst mehr als
   `auskunft.verspaetung_puffer` (3 Stunden) nach ihr in die Datenbank kommt, etwa weil der Verarbeiter so weit zurücklag. Sie fehlt
   ebenso, wenn der Tag gerade schon geschlossen ist. Wann eine Zeile ankam, steht nicht in der Datenbank.
-- Aus einer Tagesdatei, der wegen geänderter Sollzeiten Echtzeit fehlt, entstehen keine Fakten: Der Tag lädt dafür aus ClickHouse und
-  schreibt sie neu.
+- Fehlt einer Tagesdatei wegen geänderter Sollzeiten Echtzeit, ersetzen Fakten, Reisen und Prognosen sie: Der Tag lädt einmal aus
+  ClickHouse und schreibt sie neu. Karte und Tafel zeigen ihn bis dahin mit den Lücken.
 - Endgültig werden Fahrten nur zwischen zwei ganzen Abrufen. Scheitert ein Nachladen, während sie entstehen, schreibt die nächste
-  Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages, der vorbei ist, warten,
-  bis er geschlossen ist.
+  Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages warten, bis er
+  geschlossen ist; vorher gelten auch seine Fakten nicht als abgeschlossen.
 - Der Faktenschreiber schreibt jeden Tag für sich. Scheitert einer, während andere gelingen, kommt er nach ihnen wieder dran,
   höchstens eine Stunde später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt.
 

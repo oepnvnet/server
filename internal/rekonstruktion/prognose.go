@@ -99,7 +99,7 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 		return x, nil
 	}
 	a.prognose.mu.Unlock()
-	z, err := a.tag(ctx, p, d)
+	z, err := a.ganzerTag(ctx, p, d)
 	if err != nil {
 		return nil, err
 	}

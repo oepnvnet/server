@@ -437,7 +437,7 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 	for t := d - 1; t <= letzter; t++ {
 		anteil := ladeAnteil * float64(t-d+1) / float64(letzter-d+2)
 		melde(fmt.Sprintf("Echtzeit vom %s wird bereitgestellt", t), anteil)
-		z, err := a.tag(ctx, p, t)
+		z, err := a.ganzerTag(ctx, p, t)
 		if err != nil {
 			return nil, false, err
 		}
