@@ -80,7 +80,7 @@ func (d *Dienst) Routen(mux *frische.Mux) {
 				fehlerAntwort(w, err)
 				return
 			}
-			frische.Tag(w, d.istFest(v.Von, v.Bis))
+			frische.Tag(w, d.istFest(v.abGefragt, v.Bis))
 			schreibe(w, http.StatusOK, v)
 		}
 	}
@@ -256,7 +256,7 @@ func (d *Dienst) Routen(mux *frische.Mux) {
 			fehlerAntwort(w, err)
 			return
 		}
-		frische.Tag(w, d.istFest(z.Von, z.Bis))
+		frische.Tag(w, d.istFest(z.abGefragt, z.Bis))
 		schreibe(w, http.StatusOK, z)
 	})
 	mux.HandleFunc("GET /muster/zusammenhaenge", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {

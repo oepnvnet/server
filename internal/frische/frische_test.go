@@ -2,6 +2,7 @@ package frische
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -156,13 +157,15 @@ func TestPackenNachAcceptEncoding(t *testing.T) {
 
 func TestVorabSpartDenHandler(t *testing.T) {
 	m := NeuerMux(testDauern)
-	gebaut := 0
+	gebaut, jetzt := 0, time.Unix(1_800_000_000, 0)
 	m.HandleFunc("GET /tafel", NachTag, func(w http.ResponseWriter, r *http.Request) {
-		if Vorab(w, r, "fahrplan 1, tag 7") {
+		if Vorab(w, r, "fahrplan 1, tag 7", jetzt) {
 			return
 		}
 		gebaut++
-		Tag(w, r.URL.Query().Get("a") != "offen")
+		if r.URL.Query().Get("a") != "offen" {
+			Fertig(w, jetzt)
+		}
 		w.Write([]byte(json(2000)))
 	})
 	r := frage(t, m, "GET", "/tafel?b=1&a=2", map[string]string{"Accept-Encoding": "gzip"})
@@ -189,6 +192,39 @@ func TestVorabSpartDenHandler(t *testing.T) {
 	r = frage(t, m, "GET", "/tafel?a=2&b=1", map[string]string{"If-None-Match": `"fremd", ` + etag})
 	if r.StatusCode != 304 || gebaut != 4 || r.Header.Get("ETag") != etag {
 		t.Fatalf("mehrere bekannt: %d, gebaut %d, ETag %q statt %q", r.StatusCode, gebaut, r.Header.Get("ETag"), etag)
+	}
+}
+
+// Der ETag aus dem Stand der Daten bestätigt eine Antwort höchstens eine Stunde nach ihrer Rechnung, gleich wie oft jemand fragt, und
+// nicht jede Frage wechselt zur selben Zeit. Was älter ist als die laufende Stunde, bekommt den ETag aus dem Inhalt.
+func TestVorabGiltEineStunde(t *testing.T) {
+	beginn := time.Unix(1_800_000_000, 0)
+	jetzt, seit := beginn, time.Duration(0)
+	m := NeuerMux(testDauern)
+	m.HandleFunc("GET /tafel", NachTag, func(w http.ResponseWriter, r *http.Request) {
+		if !Vorab(w, r, "1", jetzt) {
+			Fertig(w, jetzt.Add(-seit))
+			w.Write([]byte("x"))
+		}
+	})
+	wechsel := map[time.Duration]bool{}
+	for i := range 20 {
+		pfad := fmt.Sprint("/tafel?a=", i)
+		jetzt = beginn
+		etag := frage(t, m, "GET", pfad, nil).Header.Get("ETag")
+		for jetzt.Sub(beginn) <= 2*time.Hour && frage(t, m, "GET", pfad, map[string]string{"If-None-Match": etag}).StatusCode == 304 {
+			jetzt = jetzt.Add(time.Minute)
+		}
+		if wechsel[jetzt.Sub(beginn)] = true; jetzt.Sub(beginn) > time.Hour {
+			t.Errorf("%s: bestätigt noch nach %v", pfad, jetzt.Sub(beginn)-time.Minute)
+		}
+	}
+	if len(wechsel) < 10 {
+		t.Errorf("20 Fragen wechseln zu nur %d Zeiten", len(wechsel))
+	}
+	seit = time.Hour
+	if r := frage(t, m, "GET", "/tafel?a=1", nil); strings.HasPrefix(r.Header.Get("ETag"), `"v`) || !strings.Contains(r.Header.Get("Cache-Control"), "max-age=86400") {
+		t.Errorf("ältere Rechnung: %s, %s", r.Header.Get("ETag"), r.Header.Get("Cache-Control"))
 	}
 }
 

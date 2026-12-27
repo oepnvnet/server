@@ -538,23 +538,93 @@ func TestBeiwerkMeldetSich(t *testing.T) {
 	b.a.fahrzeuge.wege.p = nil
 	b.a.BeiwerkNeu()
 	kurz("Wege fehlen", kachel, true)
-	kurz("Wege fehlen", tafel, true)
+	kurz("Wege fehlen", tagFragen(p)["Lage"], true)
+	kurz("Wege fehlen, die Tafel braucht keine", tafel, false)
 	_, ohne := b.frage(kachel, "")
 	verlauf := gleise.Kodiere([]gleise.Punkt{{52.1, 13.0}, {52.15, 13.3}, {52.2, 13.0}})
 	if err := gleise.Schreibe(pfad, &gleise.Datei{Strecken: []gleise.Strecke{{Von: "B", Nach: "C", Meter: 40000, Stufen: []string{verlauf, verlauf, verlauf}}}}); err != nil {
 		t.Fatal(err)
 	}
 	steigt("Gleise der Karte", func() { b.a.gleisStreckenVon(b.a.p) })
+	laengen := b.a.strecken.Load()
 	steigt("Wege der Fahrzeuge", func() {
+		stand := b.a.Beiwerk()
 		for vorher := b.a.fahrzeugWegeVon(b.a.p); b.a.fahrzeugWegeVon(b.a.p) == vorher; {
 			time.Sleep(time.Millisecond)
 		}
-		for b.a.wegeFehlen.Load() {
-			time.Sleep(time.Millisecond)
+		// die Längen der Fahrten entstehen aus denselben Dateien, gleich danach, und heben ihn noch einmal
+		for ende := time.Now().Add(5 * time.Second); b.a.strecken.Load() == laengen || b.a.Beiwerk() < stand+2; time.Sleep(time.Millisecond) {
+			if time.Now().After(ende) {
+				t.Fatal("die Längen der Fahrten bleiben die alten")
+			}
 		}
 	})
+	if neu := b.a.strecken.Load(); laengen.wegPaar != 0 || neu.wegPaar == 0 {
+		t.Errorf("Paare mit Weg: vorher %d, nachher %d", laengen.wegPaar, neu.wegPaar)
+	}
 	kurz("Wege da", kachel, false)
 	if _, mit := b.frage(kachel, ohne.etag); mit.inhalt == ohne.inhalt {
 		t.Error("der Verlauf ändert die Kachel nicht: Der Test prüft nichts")
+	}
+}
+
+// Ändern sich die Daten hinter dem Rücken des Dienstes, ohne Zähler und ohne Meldung, zeigt jede fertige Adresse nach höchstens einer
+// Stunde das Neue: auch wer alle zehn Minuten fragt, mit dem ETag der letzten Antwort oder ohne.
+func TestNichtsGiltLaengerAlsEineStunde(t *testing.T) {
+	p, _ := einfacheQuelle(t)
+	for name, pfad := range tagFragen(p) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, bedingt := range []bool{false, true} {
+				p, b := herkunftBetrieb(t, false)
+				_, erste := b.frage(pfad, "")
+				if !lange(erste) && name != "Reisen je Woche" { // gestern ist noch offen
+					t.Fatalf("nicht fertig: %s", erste.dauer)
+				}
+				b.berichtige(p)
+				b.a.mu.Lock()
+				delete(b.a.tage, testTag) // die nächste Rechnung liest neu
+				b.a.mu.Unlock()
+				habe := erste
+				for range 6 {
+					b.vor(10 * time.Minute)
+					etag := ""
+					if bedingt {
+						etag = habe.etag
+					}
+					if code, x := b.frage(pfad, etag); code == 200 {
+						habe = x
+					}
+				}
+				if _, soll := b.frisch().frage(pfad, ""); soll.inhalt == erste.inhalt {
+					t.Fatal("die Änderung ändert die Antwort nicht: Der Test prüft nichts")
+				} else if habe.inhalt != soll.inhalt {
+					t.Errorf("nach einer Stunde, If-None-Match %v:\n%s\nstatt\n%s", bedingt, habe.inhalt, soll.inhalt)
+				}
+			}
+		})
+	}
+}
+
+// Was aus einem gemerkten Ergebnis entsteht, erbt dessen Alter: Eine Antwort, die den Stand der Fahrzeuge von eben benutzt, bekommt nicht
+// noch einmal eine ganze Stunde, und ihr ETag bestätigt sie nicht über die Stunde des Stands hinaus.
+func TestAlterErbtSich(t *testing.T) {
+	_, b := herkunftBetrieb(t, false)
+	ctx := context.Background()
+	wann := time.Unix(testTag.Basis(b.a.p.Zone)+int64(uhr(8, 20)), 0)
+	beginn := b.a.jetzt()
+	if _, err := b.a.fahrzeugStand(ctx, wann); err != nil {
+		t.Fatal(err)
+	}
+	b.vor(50 * time.Minute)
+	aussen, err := rechneGemerkt(ctx, b.a, false, func(ctx context.Context) (int, error) {
+		_, err := b.a.fahrzeugStand(ctx, wann)
+		return 1, err
+	})
+	if err != nil || !aussen.aus.seit.Equal(beginn) || !aussen.nimm(ctx, b.a) {
+		t.Fatalf("seit %v statt %v, %v", aussen.aus.seit, beginn, err)
+	}
+	if b.vor(10 * time.Minute); aussen.nimm(ctx, b.a) {
+		t.Error("gilt länger als das Ergebnis, aus dem es entstand")
 	}
 }

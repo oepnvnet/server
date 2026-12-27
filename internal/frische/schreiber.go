@@ -44,8 +44,9 @@ type schreiber struct {
 	abgeschlossen bool   // von Tag (Klasse NachTag)
 	bis           int    // von Bis: so viele Sekunden gilt die Antwort; 0: nach der Klasse
 	streng        bool   // von BisStreng: danach darf sie niemand mehr ausliefern
-	etag          string // vorab, sobald Tag die Antwort als abgeschlossen meldet
+	etag          string // vorab, sobald Fertig die Antwort meldet
 	vorab         string // von Vorab
+	vorabAb       int64  // Unix-Sekunden: Beginn der Stunde, für die vorab gilt
 }
 
 func neuerSchreiber(w http.ResponseWriter, r *http.Request, x *Mux) *schreiber {
@@ -307,12 +308,18 @@ func finde(w http.ResponseWriter) *schreiber {
 }
 
 // Tag meldet, ob die Antwort nur abgeschlossene Tage betrifft (Klasse NachTag). Aufruf nach der Rechnung und vor dem ersten Schreiben.
-// Erst mit abgeschlossen gilt auch der ETag von Vorab.
 func Tag(w http.ResponseWriter, abgeschlossen bool) {
 	if s := finde(w); s != nil {
-		if s.abgeschlossen, s.etag = abgeschlossen, ""; abgeschlossen {
-			s.etag = s.vorab
-		}
+		s.abgeschlossen, s.etag = abgeschlossen, ""
+	}
+}
+
+// Fertig ist Tag für eine abgeschlossene Antwort nach Vorab; seit ist der Beginn ihrer ältesten Rechnung. Stammt etwas aus der Stunde
+// davor, bekommt sie den ETag aus ihrem Inhalt: Der von Vorab bestätigte sie sonst länger als Hoechstens.
+func Fertig(w http.ResponseWriter, seit time.Time) {
+	Tag(w, true)
+	if s := finde(w); s != nil && seit.Unix() >= s.vorabAb {
+		s.etag = s.vorab
 	}
 }
 
@@ -346,9 +353,10 @@ func Setze(w http.ResponseWriter, k Klasse) {
 // Vorab nennt den ETag einer Antwort, die sich nicht mehr ändert, aus dem Stand der Daten (version) und der Anfrage, ohne sie zu
 // bauen. Kennt der Browser oder der Proxy ihn schon (If-None-Match), schreibt Vorab 304 und liefert true; der Handler endet dann. „*“
 // zählt nicht: Ob die Antwort endgültig ist, weiß erst die Rechnung.
-// Sonst trägt ihn die Antwort nur, wenn Tag sie danach als abgeschlossen meldet: Wer ihn hat, hat also etwas Endgültiges. version muss
-// alles nennen, wovon die Antwort außer der Adresse abhängt (Programm, Fahrplan, Regeln).
-func Vorab(w http.ResponseWriter, r *http.Request, version string) bool {
+// Sonst trägt ihn die Antwort nur, wenn Fertig sie danach meldet: Wer ihn hat, hat also etwas Endgültiges. version muss alles nennen,
+// wovon die Antwort außer der Adresse abhängt (Programm, Fahrplan, Regeln). Der ETag wechselt außerdem jede Stunde (Hoechstens), je Frage
+// zu einer anderen Zeit, damit nicht alles zugleich neu rechnet.
+func Vorab(w http.ResponseWriter, r *http.Request, version string, jetzt time.Time) bool {
 	s := finde(w)
 	if s == nil {
 		return false
@@ -356,6 +364,10 @@ func Vorab(w http.ResponseWriter, r *http.Request, version string) bool {
 	h := xxhash.New()
 	h.WriteString(version)
 	h.WriteString("\x00" + r.Method + " " + r.URL.Path + "?" + geordneteAbfrage(r.URL.Query()))
+	const stunde = int64(Hoechstens / time.Second)
+	versatz := int64(h.Sum64() % uint64(stunde))
+	s.vorabAb = (jetzt.Unix()+versatz)/stunde*stunde - versatz
+	h.WriteString("\x00" + strconv.FormatInt(s.vorabAb, 10))
 	s.vorab = `"v` + strconv.FormatUint(h.Sum64(), 36) + `"`
 	bekannt := passend(r.Header.Get("If-None-Match"), s.vorab)
 	if bekannt == "" || bekannt == "*" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {

@@ -243,7 +243,6 @@ func (e Einstellungen) Pruefe() error {
 	p.zahl("editor.max_speicher", ed.MaxSpeicher, 64<<20, 64<<30)
 	p.zahl("editor.gleichzeitig", int64(ed.Gleichzeitig), 1, 64)
 	p.dauer("editor.zwischenspeicher", ed.Zwischenspeicher, 0, 24*time.Hour)
-	p.dauer("editor.zwischenspeicher_fest", ed.ZwischenspeicherFest, 0, 7*24*time.Hour)
 	p.dauer("editor.zwischenspeicher_nachlauf", ed.ZwischenspeicherNachlauf, 0, 72*time.Hour)
 	p.zahl("editor.zwischenspeicher_max_mb", int64(ed.ZwischenspeicherMaxMB), 1, 8192)
 	p.zahl("editor.max_zeitraum_tage", int64(ed.MaxZeitraumTage), 1, 3660)

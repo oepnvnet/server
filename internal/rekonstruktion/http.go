@@ -466,15 +466,20 @@ func (a *Auskunft) lebensdauern() frische.Lebensdauern {
 }
 
 // kenntFertiges schreibt 304, wenn der Browser oder Proxy die Antwort schon mit dem ETag aus datenVersion hat. Den bekam er nur, wenn sie
-// aus endgültigen Tagen entstand (kopf); dann stimmt sie noch, und niemand muss rechnen.
+// aus endgültigen Tagen entstand (kopf); dann stimmt sie noch, und niemand muss rechnen. Das geht höchstens eine Stunde lang gut
+// (frische.Hoechstens), danach rechnet die nächste Frage neu.
 func (a *Auskunft) kenntFertiges(w http.ResponseWriter, r *http.Request) bool {
 	v, ok := a.datenVersion()
-	return ok && frische.Vorab(w, r, v)
+	return ok && frische.Vorab(w, r, v, a.jetzt())
 }
 
 // kopf gibt einer Antwort lange Lebensdauer und den ETag aus datenVersion, wenn alle Tage endgültig waren, als die Rechnung sie zum
 // ersten Mal ansah.
-func (a *Auskunft) kopf(w http.ResponseWriter, s *sammler) { frische.Tag(w, a.fest(s)) }
+func (a *Auskunft) kopf(w http.ResponseWriter, s *sammler) {
+	if frische.Tag(w, false); a.fest(s) {
+		frische.Fertig(w, s.herkunft().seit)
+	}
+}
 
 // datenVersion nennt alles, wovon Antworten über abgeschlossene Tage außer der Adresse abhängen: Fassung des Programms,
 // Fahrplan, Stand der Tagesdateien und Beiwerk. Der Zähler des Beiwerks beginnt mit jedem Start neu, darum steht der Start dabei. Daraus entsteht ihr ETag, ohne die Antwort zu bauen (frische.Vorab).

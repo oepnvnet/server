@@ -18,6 +18,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/frische"
 	"github.com/oepnvnet/server/internal/zwischenspeicher"
 )
 
@@ -754,20 +755,31 @@ func (d *Dienst) pruefeBeiwerk() bool {
 	defer d.mu.Unlock()
 	if d.beiwerk == nil || *d.beiwerk != stand {
 		if d.beiwerk != nil {
-			clear(d.allgemein)
-			d.belegt, d.beiwerkSeit = 0, d.jetzt()
-			d.teilBilder.leere()
+			d.leere()
+			d.beiwerkSeit = d.jetzt()
 		}
 		d.beiwerk = &stand
 	}
-	return stehen && (d.beiwerkSeit.IsZero() || d.jetzt().Sub(d.beiwerkSeit) >= festNach)
+	return stehen && d.beiwerkRuht()
+}
+
+// beiwerkRuht meldet, ob die letzte Änderung so lange her ist, dass keine Rechnung von davor mehr läuft. Aufruf mit gehaltenem d.mu.
+func (d *Dienst) beiwerkRuht() bool {
+	return d.beiwerkSeit.IsZero() || d.jetzt().Sub(d.beiwerkSeit) >= 5*time.Minute
+}
+
+// leere verwirft alle Antworten und Vorschaubilder. Aufruf mit gehaltenem d.mu.
+func (d *Dienst) leere() {
+	clear(d.allgemein)
+	d.belegt = 0
+	d.teilBilder.leere()
 }
 
 var speicherAbfrage = zwischenspeicher.Neu("abfrage")
 
-// inSpeicher legt eine Antwort über die Tage von bis bis (JJJJ-MM-TT in Ortszeit) ab, je nachdem, wie weit sie sind (reifeVon):
-// editor.zwischenspeicher, naheLang oder editor.zwischenspeicher_fest lang. Übersteigen alle Antworten
-// editor.zwischenspeicher_max_mb, fallen die ältesten heraus.
+// inSpeicher legt eine Antwort über die Tage von bis bis (JJJJ-MM-TT in Ortszeit) ab: editor.zwischenspeicher lang, wenn einer davon noch
+// offen ist (reifeVon), sonst frische.Hoechstens. Länger bleibt keine. Übersteigen alle Antworten editor.zwischenspeicher_max_mb, fallen
+// die ältesten heraus.
 func (d *Dienst) inSpeicher(schluessel string, wert any, von, bis string) {
 	if d.e.Zwischenspeicher <= 0 {
 		return
@@ -776,12 +788,12 @@ func (d *Dienst) inSpeicher(schluessel string, wert any, von, bis string) {
 	roh, _ := json.Marshal(wert)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	jetzt, dauer := d.jetzt(), d.e.Zwischenspeicher.D()
-	switch r {
-	case fest:
-		dauer = d.e.ZwischenspeicherFest.D()
-	case nahe:
-		dauer = d.naheLang()
+	if !d.beiwerkRuht() { // es änderte sich, seit reifeVon nachsah
+		r = offen
+	}
+	jetzt, dauer := d.jetzt(), frische.Hoechstens
+	if r == offen {
+		dauer = min(dauer, d.e.Zwischenspeicher.D())
 	}
 	if alt, ok := d.allgemein[schluessel]; ok {
 		d.belegt -= alt.groesse
@@ -824,15 +836,16 @@ type reife int
 
 const (
 	offen reife = iota // mindestens ein Tag bekommt noch Zeilen
-	nahe               // alle Tage sind abgeschlossen oder editor.zwischenspeicher_nachlauf vorbei; Nachzügler sind noch möglich
-	fest               // der Faktenschreiber hat jeden Tag abgeschlossen
+	// nahe: Alle Tage sind abgeschlossen oder editor.zwischenspeicher_nachlauf vorbei; Nachzügler sind noch möglich. Der Faktenschreiber
+	// schließt gestern erst um Mitternacht ab; ohne diese Stufe rechnete der Dienst jede Frage nach gestern nach jeder Runde neu
+	nahe
+	fest // der Faktenschreiber hat jeden Tag abgeschlossen
 )
 
 // tagStand ist der Stand eines Tages in ankunft_lauf.
 type tagStand struct {
-	seit time.Time // zuletzt geschrieben
-	zu   bool      // abgeschlossen
-	nahe bool      // editor.zwischenspeicher_nachlauf über sein Ende hinaus geschrieben
+	zu   bool // abgeschlossen
+	nahe bool // editor.zwischenspeicher_nachlauf über sein Ende hinaus geschrieben
 }
 
 // istFest meldet, ob sich an den Tagen von bis bis (JJJJ-MM-TT) nichts mehr ändert. Nur dann bekommt eine Antwort eine lange
@@ -846,7 +859,7 @@ func (d *Dienst) reifeVon(von, bis string) reife {
 	if !d.pruefeBeiwerk() {
 		return offen
 	}
-	if von == "" || d.e.ZwischenspeicherFest.D() <= d.e.Zwischenspeicher.D() || bis >= d.ortsTag(d.jetzt()) {
+	if von == "" || bis >= d.ortsTag(d.jetzt()) {
 		return offen
 	}
 	d.mu.Lock()
@@ -867,8 +880,8 @@ func (d *Dienst) reifeVon(von, bis string) reife {
 	}
 	for ; tag <= bis; tag = t.Format(time.DateOnly) {
 		switch x := d.tage[tag]; {
-		case x.zu && d.jetzt().Sub(x.seit) >= festNach+d.naheLang():
-		case x.zu || x.nahe:
+		case x.zu:
+		case x.nahe:
 			r = nahe
 		default:
 			return offen
@@ -878,23 +891,13 @@ func (d *Dienst) reifeVon(von, bis string) reife {
 	return r
 }
 
-// festNach: Was vor dem Abschluss eines Tages zu lesen begann, ist so lange danach beantwortet und bleibt noch höchstens naheLang im
-// Speicher. Erst dann gilt der Tag als fest. Sonst bekäme eine Antwort mit dem Stand von vorher die lange Lebensdauer.
-const festNach = 5 * time.Minute
-
-// naheLang ist die Lebensdauer im Speicher für Zeiträume, die nahe sind. Der Faktenschreiber schließt gestern erst um Mitternacht ab;
-// ohne diese Stufe rechnete der Dienst jede Frage nach gestern den ganzen Tag nach jeder Runde neu.
-func (d *Dienst) naheLang() time.Duration {
-	return min(max(d.e.Zwischenspeicher.D(), time.Hour), d.e.ZwischenspeicherFest.D())
-}
-
 var abfrageLadeFertig = datenbank.Benenne("lade_fertig")
 
 func (d *Dienst) ladeTage() {
 	// ohne eigene Frist: grenzen setzt max_execution_time, eine Frist im Kontext erhöhte sie über die Grenze des Nutzers
 	ctx := context.Background()
 	neu := map[string]tagStand{}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageLadeFertig, "SELECT toString(tag), max(geschrieben), toUInt8(argMax(abgeschlossen, geschrieben) = 1),"+
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageLadeFertig, "SELECT toString(tag), toUInt8(argMax(abgeschlossen, geschrieben) = 1),"+
 		" toUInt8(argMax(bis, geschrieben) >= addSeconds(toDateTime(addDays(tag, 1), @zone), @nachlauf)) FROM ankunft_lauf GROUP BY tag",
 		clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("nachlauf", int64(d.e.ZwischenspeicherNachlauf.D().Seconds())))
 	if err == nil {
@@ -902,7 +905,7 @@ func (d *Dienst) ladeTage() {
 			var t string
 			var x tagStand
 			var zu, nahe uint8
-			if err = rows.Scan(&t, &x.seit, &zu, &nahe); err != nil {
+			if err = rows.Scan(&t, &zu, &nahe); err != nil {
 				break
 			}
 			x.zu, x.nahe = zu == 1, nahe == 1
@@ -915,27 +918,20 @@ func (d *Dienst) ladeTage() {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.tageBis = d.jetzt().Add(d.e.Zwischenspeicher.D())
+	d.tageBis = d.jetzt().Add(min(d.e.Zwischenspeicher.D(), frische.Hoechstens))
 	if err != nil { // ohne neuen Stand bleibt der alte
 		slog.Warn("Zwischenspeicher: Stand der Tage (ankunft_lauf) nicht lesbar; er gilt bis zum nächsten Versuch weiter wie zuletzt gelesen", "fehler", err)
 		return
 	}
-	for t, alt := range d.tage {
-		// zum Neuschreiben zurückgesetzt, vielleicht schon neu geschrieben, etwa von einer anderen Auskunft
-		if x := neu[t]; alt.zu && (!x.zu || x.seit.After(alt.seit)) || alt.nahe && !alt.zu && !x.nahe && !x.zu {
-			d.vergissFeste()
-			break
-		}
-	}
 	d.tage = neu
 }
 
-// VergissTag verwirft alle Antworten, die eine Runde überdauern, und liest den Stand beim nächsten Mal neu; der Faktenschreiber
-// meldet so jeden Tag, den er für fakten-neu gelöscht hat.
+// VergissTag verwirft alle Antworten und liest den Stand beim nächsten Mal neu; der Faktenschreiber meldet so jeden Tag, den er für
+// fakten-neu gelöscht hat.
 func (d *Dienst) VergissTag(tag string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.vergissFeste()
+	d.leere()
 	d.tage[tag] = tagStand{}
 	d.tageBis = time.Time{}
 }
@@ -947,17 +943,6 @@ func (d *Dienst) NeueFakten() {
 	defer d.mu.Unlock()
 	for k, s := range d.allgemein {
 		if s.reife == offen {
-			d.belegt -= s.groesse
-			delete(d.allgemein, k)
-		}
-	}
-}
-
-// vergissFeste entfernt alle Antworten, die eine Runde überdauern, und die Vorschaubilder. Aufruf mit gehaltenem d.mu.
-func (d *Dienst) vergissFeste() {
-	d.teilBilder.leere()
-	for k, s := range d.allgemein {
-		if s.reife != offen {
 			d.belegt -= s.groesse
 			delete(d.allgemein, k)
 		}

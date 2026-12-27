@@ -243,12 +243,13 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 		}
 		drin = func(h int32) bool { return imRahmen(p.Halte[h], *rahmen) }
 	}
-	netz := a.streckennetz(p)
-	gleis := a.gleisStreckenVon(p)
+	a.gleisStreckenVon(p) // eine neue Datei hebt den Zähler des Beiwerks, bevor die Rechnung ihn liest
 	return merke(ctx, a, p, sch.bis > 0, func() (gemerkt[*Kartenlage], bool) { return a.karte.lagen.Hole(sch) },
 		func(x gemerkt[*Kartenlage]) { a.karte.lagen.Lege(sch, x, x.wert.groesse()) },
 		func(ctx context.Context) (*Kartenlage, error) {
-			return a.rechneLage(ctx, p, netz, gleis, t, ist, verkehr, muster, drin, bisJetzt)
+			gleis := a.gleisStreckenVon(p)
+			brauchtWege(ctx, gleis == nil && a.e.KarteStreckenDatei != "")
+			return a.rechneLage(ctx, p, a.streckennetz(p), gleis, t, ist, verkehr, muster, drin, bisJetzt)
 		})
 }
 
