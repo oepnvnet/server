@@ -36,8 +36,8 @@ func teilDienst(t *testing.T, e einstellungen.Editor) (*Dienst, *sqlLeser) {
 		teil   string
 		zeilen [][]any
 	}{
-		{"HAVING argMax(abgeschlossen", nil}, // Stand der abgeschlossenen Tage (Zwischenspeicher): keine
-		{"FROM zusammenhang_aussage", nil},   // Zusammenhänge: noch keine
+		{"HAVING argMax(abgeschlossen", [][]any{{"2026-10-05", time.Date(2026, 10, 7, 0, 5, 0, 0, time.UTC)}}}, // Stand der abgeschlossenen Tage
+		{"FROM zusammenhang_aussage", nil}, // Zusammenhänge: noch keine
 		{"argMax(name", [][]any{{"Hamburg", "Hamburg Hbf", float32(53.55), float32(10.0)}, {"Köln", "Köln Hbf", float32(50.94), float32(6.96)}, {"München", "München Hbf", float32(48.14), float32(11.56)}}},
 		{"GROUP BY g ORDER BY anz_halte DESC", [][]any{
 			{"Hamburg", f64(96.5), f64(0.9), f64(0.5), uint64(90000), uint64(85000)},

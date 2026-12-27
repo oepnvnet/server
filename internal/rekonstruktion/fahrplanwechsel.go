@@ -63,6 +63,9 @@ func (a *Auskunft) vergissFahrplan(neu *Fahrplan) {
 	}
 	a.karte.mu.Unlock()
 	a.karte.lagen.Leere()
+	a.prognose.mu.Lock()
+	a.prognose.m = nil
+	a.prognose.mu.Unlock()
 	if fs := a.strecken.Load(); fs != nil && fs.p != neu {
 		a.strecken.CompareAndSwap(fs, nil)
 	}

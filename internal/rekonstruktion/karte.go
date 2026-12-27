@@ -82,7 +82,7 @@ type kartenSpeicher struct {
 	netz  *Streckennetz
 	gleis *gleisStrecken
 	// berechnete Lagen je Minute, Wissen und Verkehr, begrenzt nach Bytes (auskunft.karte_zwischenspeicher_mb)
-	lagen *zwischenspeicher.Speicher[kartenSchluessel, *Kartenlage]
+	lagen *zwischenspeicher.Speicher[kartenSchluessel, gemerkt[*Kartenlage]]
 }
 
 // groesse schätzt den Speicher einer Lage: je Halt Eintrag und Zähler, je Abschnitt Eintrag, Zähler und die Map der
@@ -240,10 +240,15 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 	}
 	netz := a.streckennetz(p)
 	gleis := a.gleisStreckenVon(p)
-	if k, ok := a.karte.lagen.Hole(sch); ok {
-		return k, nil
-	}
+	return merke(ctx, a, p, sch.bis > 0, func() (gemerkt[*Kartenlage], bool) { return a.karte.lagen.Hole(sch) },
+		func(x gemerkt[*Kartenlage]) { a.karte.lagen.Lege(sch, x, x.wert.groesse()) },
+		func(ctx context.Context) (*Kartenlage, error) {
+			return a.rechneLage(ctx, p, netz, gleis, t, ist, verkehr, muster, drin, bisJetzt)
+		})
+}
 
+// rechneLage zählt die Lage um t, nur Muster aus muster (nil: alle) und Halte, für die drin gilt, bis zum Zeitpunkt bisJetzt.
+func (a *Auskunft) rechneLage(ctx context.Context, p *Fahrplan, netz *Streckennetz, gleis *gleisStrecken, t time.Time, ist bool, verkehr map[string]bool, muster []bool, drin func(int32) bool, bisJetzt int64) (*Kartenlage, error) {
 	arbeiter := max(1, a.e.KarteRechenkerne)
 	teile := make([]*Kartenlage, arbeiter)
 	for i := range teile {
@@ -308,7 +313,6 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 	for _, t := range teile[1:] {
 		k.fuegeHinzu(t)
 	}
-	a.legeFuer(p, func() { a.karte.lagen.Lege(sch, k, k.groesse()) })
 	return k, nil
 }
 
@@ -410,7 +414,10 @@ func (k *Kartenlage) GeoJSON(rahmen [4]float64, grenze int, stufe int) (map[stri
 			hs = append(hs, hEintrag{h, x})
 		}
 	}
-	slices.SortFunc(hs, func(a, b hEintrag) int { return int((b.x.n + b.x.ausfall) - (a.x.n + a.x.ausfall)) })
+	// gleich viele nach Nummer: Dieselbe Lage gibt immer dieselbe Antwort, auch hinter der Grenze
+	slices.SortFunc(hs, func(a, b hEintrag) int {
+		return cmp.Or(cmp.Compare(b.x.n+b.x.ausfall, a.x.n+a.x.ausfall), cmp.Compare(a.h, b.h))
+	})
 	alleH := len(hs)
 	if len(hs) > grenze {
 		hs = hs[:grenze]
@@ -440,7 +447,9 @@ func (k *Kartenlage) GeoJSON(rahmen [4]float64, grenze int, stufe int) (map[stri
 			ks = append(ks, kEintrag{s, x})
 		}
 	}
-	slices.SortFunc(ks, func(a, b kEintrag) int { return int(b.x.n - a.x.n) })
+	slices.SortFunc(ks, func(a, b kEintrag) int {
+		return cmp.Or(cmp.Compare(b.x.n, a.x.n), cmp.Compare(a.s[0], b.s[0]), cmp.Compare(a.s[1], b.s[1]))
+	})
 	alleK := len(ks)
 	if len(ks) > grenze {
 		ks = ks[:grenze]
