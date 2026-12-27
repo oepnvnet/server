@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -294,7 +295,8 @@ func melde(p *Fahrplan, d Datum, f, pos, um, t, verspaetung int32) betriebsMeldu
 var errStoerung = errors.New("ClickHouse antwortet nicht")
 
 // Ein Tag, dessen Laden am Stück scheitert, hält die anderen nicht auf (vierte Prüfung vom 25.12.2026, Befunde 37 und 38): Sie
-// laden nach, laden am Stück und bekommen Fakten. Er selbst lädt weiter jede Minute nach und schließt nach der Frist.
+// laden nach, laden am Stück und bekommen Fakten. Er selbst lädt weiter jede Minute nach und schließt nach der Frist. Seine Fakten
+// schließen, sobald er einmal ganz lud.
 func TestTagScheitertFuerSich(t *testing.T) {
 	p, q := einfacheQuelle(t)
 	kaputt := testTag
@@ -337,8 +339,15 @@ func TestTagScheitertFuerSich(t *testing.T) {
 	for b.jetzt.Unix() < basis+int64(uhr(52, 0)) { // Ende 46 Uhr, Puffer 3 h, Frist 2 h
 		b.schritt(10 * time.Minute)
 	}
+	if !b.a.tage[testTag].Abgeschlossen() || b.ziel.stand[testTag][1] == 1 || b.lage(p, testTag, 8) != "+7" {
+		t.Fatalf("Der kaputte Tag nach der Frist: Stand %v, Fernbus %s", b.ziel.stand[testTag], b.lage(p, testTag, 8))
+	}
+	q.stoere = nil
+	for b.jetzt.Unix() < basis+int64(uhr(54, 30)) {
+		b.schritt(10 * time.Minute)
+	}
 	if b.ziel.stand[testTag][1] != 1 || halteJe(b.ziel.zeilen, testTag) != "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2 FB:3 N1:3]" {
-		t.Fatalf("Der kaputte Tag nach der Frist: Stand %v, %s", b.ziel.stand[testTag], halteJe(b.ziel.zeilen, testTag))
+		t.Fatalf("Der kaputte Tag, als er wieder lud: Stand %v, %s", b.ziel.stand[testTag], halteJe(b.ziel.zeilen, testTag))
 	}
 }
 
@@ -489,7 +498,8 @@ func TestErstesLadenNachDemEnde(t *testing.T) {
 	}
 }
 
-// Kommt bei jedem Laden noch etwas, versucht es der Tag in wachsendem Abstand wieder und schließt nach der Frist mit dem, was er hat.
+// Kommt bei jedem Laden noch etwas, versucht es der Tag in wachsendem Abstand wieder und schließt nach der Frist mit dem, was er hat. Seine
+// Fakten warten, bis er einmal in Ruhe lädt.
 func TestTagKommtNichtZurRuhe(t *testing.T) {
 	p, q := einfacheQuelle(t)
 	b := neuerBetrieb(t, q, testTag, 48, testTag, nil)
@@ -514,8 +524,15 @@ func TestTagKommtNichtZurRuhe(t *testing.T) {
 		t.Errorf("%d Laden am Stück", geladen)
 	}
 	b.schritt(time.Minute)
-	if z := b.a.tage[testTag]; !z.Abgeschlossen() || !z.endgueltig.Load() || b.ziel.stand[testTag][1] != 1 {
+	if z := b.a.tage[testTag]; !z.Abgeschlossen() || z.endgueltig.Load() || b.ziel.stand[testTag][1] != 0 {
 		t.Errorf("nach der Frist: abgeschlossen %v, endgültig %v, Fakten %v", z.Abgeschlossen(), z.endgueltig.Load(), b.ziel.stand[testTag])
+	}
+	q.waehrend = nil
+	for range 3 { // die offenen Tage laden zuerst
+		b.schritt(time.Minute)
+	}
+	if z := b.a.tage[testTag]; !z.Abgeschlossen() || !z.endgueltig.Load() || b.ziel.stand[testTag][1] != 1 {
+		t.Errorf("in Ruhe geladen: abgeschlossen %v, endgültig %v, Fakten %v", z.Abgeschlossen(), z.endgueltig.Load(), b.ziel.stand[testTag])
 	}
 }
 
@@ -1048,8 +1065,221 @@ func TestSchliesstTrotzHaengendemNachladen(t *testing.T) {
 		}
 	}
 	b.fs.Runde(ctx)
-	if b.ziel.stand[testTag][1] != 1 {
+	if b.ziel.stand[testTag][1] != 0 || !b.a.luecken(b.a.p, z) { // er lud nach seinem Ende nie ganz: TestTagMitLuecken
 		t.Fatalf("Fakten: Stand %v", b.ziel.stand[testTag])
+	}
+}
+
+// Bricht das Nachladen zwischen einem Ausfall und seiner Rücknahme ab und lädt der Tag bis zu seiner Frist nie ganz, schließt er mit
+// Lücken. Besucher sehen ihn so, aber keine Fahrt, die noch offen war, wird endgültig, bis er einmal ganz lud. Er versucht es in
+// wachsenden Abständen, die Fakten schreiben ihn dazwischen nicht neu, und /health nennt ihn. Gelingt es nie, gilt er nach drei Tagen.
+func TestTagMitLuecken(t *testing.T) {
+	const nie = 1000 * time.Hour
+	for name, x := range map[string]struct {
+		wieder   time.Duration // so lange nach dem Schließen lädt er wieder
+		zaehlt   bool          // dann ist auch festzustellen, ob noch etwas ankommt
+		neustart bool
+		von, bis time.Duration // so lange nach dem Schließen sind die Fakten fertig
+		status   string
+	}{
+		"lädt wieder":          {30 * time.Hour, true, false, 30 * time.Hour, 36*time.Hour + 10*time.Minute, "gefahren"},
+		"lädt, kommt nie Ruhe": {30 * time.Hour, false, false, lueckenHoechstens - 6*time.Hour, lueckenHoechstens - 5*time.Hour, "gefahren"},
+		"Neustart":             {30 * time.Hour, true, true, 30 * time.Hour, 31 * time.Hour, "gefahren"},
+		"lädt nie mehr":        {nie, true, false, lueckenHoechstens - 6*time.Hour, lueckenHoechstens - 5*time.Hour, "ausgefallen"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, q := einfacheQuelle(t)
+			b := neuerBetrieb(t, q, testTag, 47, testTag, nil)
+			b.fs.e.BisTag = testTag.String()
+			b.schritt(0)
+			b.schritt(time.Minute)
+			// beide kommen mit demselben Abruf; bricht er ab, fehlt die Rücknahme
+			ausfall, zurueck := melde(p, testTag, 8, 2, uhr(47, 5), uhr(47, 5), 0), melde(p, testTag, 8, 2, uhr(47, 5), uhr(47, 6), 9)
+			ausfall.fst = 3
+			q.meldungen = []betriebsMeldung{zurueck, ausfall}
+			geladen, wieder := 0, time.Time{}
+			q.stoere = func(was string, d Datum) error {
+				if d != testTag {
+					return nil
+				}
+				if was == "laden" {
+					geladen++
+				}
+				if wieder.IsZero() || q.jetzt().Before(wieder) || was == "zaehlen" && !x.zaehlt {
+					return errStoerung
+				}
+				return nil
+			}
+			fahrt := testTag.String() + " FB 2"
+			for !b.a.tage[testTag].Abgeschlossen() {
+				if b.schritt(10 * time.Minute); b.jetzt.Unix() > testTag.Basis(p.Zone)+int64(uhr(56, 0)) {
+					t.Fatal("der Tag schließt nicht")
+				}
+			}
+			zu, z := b.jetzt, b.a.tage[testTag]
+			wieder = zu.Add(x.wieder)
+			if z.endgueltig.Load() || b.ziel.stand[testTag][1] != 0 || b.lage(p, testTag, 8) == "+9" {
+				t.Fatalf("geschlossen: endgültig %v, Stand %v", z.endgueltig.Load(), b.ziel.stand[testTag])
+			}
+			geladen = 0
+			getauscht := 0
+			b.ziel.stoere = func(was string, d Datum) error {
+				if was == "offene" {
+					getauscht++
+				}
+				return nil
+			}
+			for b.jetzt.Sub(zu) < min(x.von, 29*time.Hour) {
+				b.schritt(10 * time.Minute)
+				if s := faktenText(b.ziel.faktenSpeicher)[fahrt]; s != "" || b.ziel.stand[testTag][1] != 0 || b.a.tage[testTag] != z {
+					t.Fatalf("nach %s: endgültig %q, Stand %v, derselbe Tag %v", b.jetzt.Sub(zu), s, b.ziel.stand[testTag], b.a.tage[testTag] == z)
+				}
+			}
+			if geladen < 5 || geladen > 14 || getauscht > 1 {
+				t.Errorf("%d-mal geladen, %d-mal vorläufig geschrieben", geladen, getauscht)
+			}
+			if b.zeilen(testTag) == 0 {
+				t.Error("Leser sehen den Tag nicht")
+			}
+			mitTestOberflaeche(t, b.a)
+			w := httptest.NewRecorder()
+			b.a.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/health", nil))
+			if w.Code != 200 || !strings.Contains(w.Body.String(), "Echtzeit "+testTag.String()+" hat Lücken, nächster Versuch") {
+				t.Errorf("/health: %d %s", w.Code, w.Body)
+			}
+			if x.neustart {
+				b.vor(wieder.Sub(b.jetzt))
+				b.neustart()
+				b.fs.e.BisTag = testTag.String()
+			}
+			for b.ziel.stand[testTag][1] != 1 && b.jetzt.Sub(zu) < x.bis+time.Hour {
+				if b.schritt(10 * time.Minute); !b.a.tage[testTag].Abgeschlossen() {
+					t.Fatal("der Tag ist wieder offen")
+				}
+			}
+			if nach := b.jetzt.Sub(zu); nach < x.von || nach > x.bis || b.ziel.stand[testTag][1] != 1 {
+				t.Errorf("fertig nach %s, Stand %v", nach, b.ziel.stand[testTag])
+			}
+			if s := faktenText(b.ziel.faktenSpeicher)[fahrt]; !strings.Contains(s, x.status) {
+				t.Errorf("Fakten: %q", s)
+			}
+			geladen = 0
+			for range 100 {
+				b.schritt(10 * time.Minute)
+			}
+			if l := b.a.Zustand().Luecken; geladen > 1 || len(l) > 0 {
+				t.Errorf("danach noch %d-mal geladen, /health nennt %q", geladen, l)
+			}
+		})
+	}
+}
+
+// Kennt nach Tagen ein neuer Fahrplan den Tag wieder, schließt ihn der gewöhnliche Weg. Dann nennt /health keine Lücke mehr.
+func TestLueckeEndetMitNeuemFahrplan(t *testing.T) {
+	alt, neu, wieder := betriebsPlan(t, "alt"), betriebsPlan(t, "neu"), betriebsPlan(t, "wieder")
+	neu.Kalender[0].Von = testTag + 4
+	q := &betriebsQuelle{plaene: map[string]*Fahrplan{"alt": alt, "neu": neu, "wieder": wieder}, versionen: []string{"alt", "neu"}}
+	b := neuerBetrieb(t, q, testTag+4, 0, testTag, nil)
+	b.fs.e.BisTag = testTag.String()
+	b.ziel.SetzeFaktenStand(context.Background(), testTag, alt.Quelle+" alt", testTag.Basis(alt.Zone)+int64(uhr(12, 0)), false, 0)
+	q.stoere = func(was string, _ Datum) error {
+		if was == "zaehlen" {
+			return errStoerung
+		}
+		return nil
+	}
+	for range 10 * 6 {
+		b.schritt(10 * time.Minute)
+	}
+	if l := b.a.Zustand().Luecken; len(l) != 1 || !b.a.MitLuecken(testTag.String()) || b.a.MitLuecken((testTag + 1).String()) {
+		t.Fatalf("/health nennt %q", l)
+	}
+	q.stoere, q.versionen = nil, append(q.versionen, "wieder")
+	for range 6 * 7 {
+		b.schritt(10 * time.Minute)
+	}
+	if l := b.a.Zustand().Luecken; b.a.p != wieder || b.ziel.stand[testTag][1] != 1 || len(l) != 0 || b.a.MitLuecken(testTag.String()) {
+		t.Errorf("Stand %v, /health nennt noch %q", b.ziel.stand[testTag], l)
+	}
+}
+
+// Schließt ein Tag mit Lücken, während der Faktenschreiber ihn gerade für offen hielt, wird in dieser Runde nichts endgültig.
+func TestSchliesstWaehrendDerFaktenrunde(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 47, testTag, nil)
+	b.fs.e.BisTag = testTag.String()
+	b.schritt(0)
+	b.schritt(time.Minute)
+	ausfall, zurueck := melde(p, testTag, 8, 2, uhr(47, 5), uhr(47, 5), 0), melde(p, testTag, 8, 2, uhr(47, 5), uhr(47, 6), 9)
+	ausfall.fst = 3
+	q.meldungen = []betriebsMeldung{zurueck, ausfall}
+	q.stoere = func(_ string, d Datum) error {
+		if d == testTag {
+			return errStoerung
+		}
+		return nil
+	}
+	for b.jetzt.Unix() < testTag.Basis(p.Zone)+int64(uhr(54, 50)) {
+		b.schritt(10 * time.Minute)
+	}
+	b.vor(20 * time.Minute) // die Frist ist um
+	ctx, z, geschlossen := context.Background(), b.a.tage[testTag], false
+	b.a.jetzt = func() time.Time {
+		pc := make([]uintptr, 8)
+		var wo string
+		for f, mehr := runtime.CallersFrames(pc[:runtime.Callers(1, pc)]), true; mehr; {
+			var x runtime.Frame
+			x, mehr = f.Next()
+			wo += x.Function + " "
+		}
+		if !geschlossen && strings.Contains(wo, ".zustand ") && strings.Contains(wo, ".schreibeRunde ") {
+			if geschlossen = true; z.Abgeschlossen() {
+				t.Error("schon vorher geschlossen")
+			}
+			b.a.ladeFaellige(ctx)
+		}
+		return q.jetzt()
+	}
+	if err := b.fs.Runde(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !geschlossen || !z.Abgeschlossen() {
+		t.Fatal("der Tag schloss nicht dazwischen: Der Test prüft nichts")
+	}
+	fahrt := testTag.String() + " FB 2"
+	if s := faktenText(b.ziel.faktenSpeicher)[fahrt]; s != "" || b.ziel.stand[testTag][1] != 0 {
+		t.Fatalf("endgültig: %q, Stand %v", s, b.ziel.stand[testTag])
+	}
+	q.stoere = nil
+	for range 3 {
+		b.schritt(time.Minute)
+	}
+	if s := faktenText(b.ziel.faktenSpeicher)[fahrt]; !strings.Contains(s, "gefahren") || b.ziel.stand[testTag][1] != 1 {
+		t.Errorf("danach: %q, Stand %v", s, b.ziel.stand[testTag])
+	}
+}
+
+// Ist der Speicher voll, weicht ein fertiger Tag vor einem mit Lücken: Der käme jedes Mal neu aus ClickHouse. fakten-neu lässt auch ihn
+// neu laden, denn vielleicht gelingt es jetzt.
+func TestTagMitLueckenBleibtImSpeicher(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag+2, 12, testTag, func(e *einstellungen.Auskunft) { e.TageImSpeicher = 1 })
+	if err := b.a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []Datum{testTag, testTag - 1} {
+		z := NeueZeitleiste(d)
+		z.Abschliessen()
+		z.endgueltig.Store(d != testTag)
+		b.a.tage[d], b.a.genutzt[d] = z, b.jetzt.Add(time.Duration(testTag-d)*time.Hour) // der mit Lücken ist länger ungenutzt
+	}
+	b.a.verdraenge(testTag + 9)
+	if b.a.tage[testTag] == nil || b.a.tage[testTag-1] != nil {
+		t.Fatal("der Tag mit Lücken weicht zuerst")
+	}
+	b.ziel.SetzeFaktenStand(context.Background(), testTag, p.kennung(), 1, true, 0)
+	if err := b.fs.verwirf(context.Background(), testTag); err != nil || b.a.tage[testTag] != nil {
+		t.Error("fakten-neu behält den Tag mit Lücken", err)
 	}
 }
 
@@ -1377,15 +1607,24 @@ func TestFaktenAlterTagOhneFahrplan(t *testing.T) {
 	}
 }
 
-// Lässt sich bei einem Tag, den sein früherer Fahrplan schließt, nie feststellen, ob noch etwas ankommt, versucht er es in wachsenden
-// Abständen und schließt nach auskunft.echtzeit_abschluss_frist, auch wenn kein anderer Tag gelingt und auch das Nachholen scheitert.
+// Lässt sich bei einem Tag, den sein früherer Fahrplan schließt, nicht feststellen, ob noch etwas ankommt, versucht er es in wachsenden
+// Abständen. Er schließt, wenn er einmal vollständig lud, oder nach lueckenHoechstens, auch wenn kein anderer Tag gelingt und auch das
+// Nachholen scheitert.
 func TestFruehererFahrplanHatEineFrist(t *testing.T) {
-	for _, nachholen := range []bool{true, false} {
-		pruefeFristFrueherer(t, nachholen)
+	const immer = 1000 * time.Hour
+	ende := 72*time.Hour + einstellungen.Vorgaben().Auskunft.VerspaetungPuffer.D() + lueckenHoechstens - 4*24*time.Hour
+	for _, x := range []struct {
+		kaputt     time.Duration // so lange ist es nicht festzustellen
+		nachholen  bool          // gelingt
+		von, bis   time.Duration // dazwischen schließt er
+		hoechstens int           // so oft lädt er
+	}{{0, true, 0, 5 * time.Minute, 1}, {20 * time.Hour, true, 20 * time.Hour, 26*time.Hour + 10*time.Minute, 16},
+		{immer, true, ende, ende + 6*time.Hour + 10*time.Minute, 24}, {immer, false, ende, ende + 6*time.Hour + 10*time.Minute, 24}} {
+		t.Run(fmt.Sprint(x.kaputt, x.nachholen), func(t *testing.T) { pruefeFristFrueherer(t, x.kaputt, x.nachholen, x.von, x.bis, x.hoechstens) })
 	}
 }
 
-func pruefeFristFrueherer(t *testing.T, nachholen bool) {
+func pruefeFristFrueherer(t *testing.T, kaputt time.Duration, nachholen bool, von, bis time.Duration, hoechstens int) {
 	alt, neu := betriebsPlan(t, "alt"), betriebsPlan(t, "neu")
 	neu.Kalender[0].Von = testTag + 4
 	q := &betriebsQuelle{plaene: map[string]*Fahrplan{"alt": alt, "neu": neu}, versionen: []string{"alt", "neu"}}
@@ -1393,29 +1632,36 @@ func pruefeFristFrueherer(t *testing.T, nachholen bool) {
 	b := neuerBetrieb(t, q, testTag+4, 0, testTag, nil)
 	b.fs.e.BisTag = testTag.String()
 	b.ziel.SetzeFaktenStand(context.Background(), testTag, alt.Quelle+" alt", testTag.Basis(alt.Zone)+int64(uhr(12, 0)), false, 0)
-	geladen := 0
+	geladen, ctx, erster := 0, context.Background(), b.jetzt
 	q.stoere = func(was string, d Datum) error {
 		if was == "laden" && d == testTag {
 			geladen++
 		}
-		if was == "zaehlen" || was == "nachladen" && !nachholen {
+		if was == "zaehlen" && q.jetzt().Before(erster.Add(kaputt)) || was == "nachladen" && !nachholen {
 			return errStoerung
 		}
 		return nil
 	}
-	ctx, erster := context.Background(), b.jetzt
 	if err := b.a.Aktualisiere(ctx); err != nil || b.a.p != neu {
 		t.Fatal(err)
 	}
-	for b.ziel.stand[testTag][1] != 1 && b.jetzt.Before(erster.Add(9*time.Hour)) {
+	for b.ziel.stand[testTag][1] != 1 && b.jetzt.Before(erster.Add(bis+time.Hour)) {
 		b.fs.Runde(ctx)
+		if nach := b.jetzt.Sub(erster); nach == 12*time.Hour && kaputt > nach {
+			if l := b.a.Zustand().Luecken; len(l) != 1 || !strings.Contains(l[0], testTag.String()+" hat Lücken, nächster Versuch") {
+				t.Errorf("/health nennt %q", l)
+			}
+		}
 		b.vor(5 * time.Minute)
 	}
-	if nach := b.jetzt.Sub(erster); nach < 6*time.Hour || nach > 7*time.Hour+10*time.Minute || geladen > 12 {
-		t.Errorf("Nachholen gelingt %v: schließt nach %s, %d-mal geladen", nachholen, nach, geladen)
+	if nach := b.jetzt.Sub(erster); nach < von || nach > bis || geladen > hoechstens {
+		t.Errorf("schließt nach %s, %d-mal geladen", nach, geladen)
 	}
 	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]; !strings.Contains(s, " 540 ") {
-		t.Errorf("Nachholen gelingt %v: Fakten %q", nachholen, s)
+		t.Errorf("Fakten %q", s)
+	}
+	if l := b.a.Zustand().Luecken; len(l) > 0 {
+		t.Errorf("/health nennt danach noch %q", l)
 	}
 }
 

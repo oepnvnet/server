@@ -55,30 +55,32 @@ type Auskunft struct {
 	genutzt map[Datum]time.Time
 	fehler  string
 
-	spaeter      spaetererPlan           // neuer Fahrplan, der heute noch keine Fahrt hat (Aktualisiere)
-	planVersuch  versuch                 // Fehlversuche am neuen Fahrplan
-	ladeMu       sync.Mutex              // erstes Laden von Tagen und Laden von Fahrplänen nacheinander
-	versuche     map[tagSache]versuch    // Fehlversuche je Tag (mu, tagesbetrieb.go)
-	ganzMu       sync.Mutex              // höchstens ein Laden am Stück zugleich; vor ladeMu nehmen
-	ganzWarten   atomic.Int32            // so viele Fahrpläne warten auf ganzMu
-	ganzStop     context.CancelCauseFunc // bricht das laufende Laden am Stück ab (mu)
-	ladungen     map[Datum]*tagLadung    // laufendes Laden je Tag; alle Anfragen nach dem Tag warten darauf (mu)
-	karte        kartenSpeicher
-	halte        kartenHalteSpeicher                                        // Halte der Karte (/karte/halte)
-	linien       *zwischenspeicher.Speicher[linieSchluessel, []*linienNetz] // Linien der Karte (/karte/linie)
-	baustellen   baustellenSpeicher                                         // Autobahn-Ereignisse der Karte (/karte/baustellen/{z}/{x}/{y})
-	ebenen       map[string]any                                             // Ebenen der Karte aus weiteren Diensten (MitEbenen)
-	linienEinmal sync.Once
-	nina         *Nina
-	zeitraum     zeitraumSpeicher
-	zusatz       []func(*frische.Mux) // weitere Routen, etwa der Abfrage-Editor
-	intern       []func(*frische.Mux) // weitere Routen nur am internen Port
-	start        startSpeicher
-	dateiMu      sync.Mutex     // Lesen der Tagesdateien nacheinander, unabhängig vom Laden aus ClickHouse (ladeMu)
-	reise        reiseSpeicher  // Reisezeiten abgeschlossener Tage
-	plaetze      rechenplaetze  // begrenzt, wie viele Reisen zugleich rechnen
-	auftraege    reiseAuftraege // laufende und kürzlich fertige Rechnungen der Reisezeiten
-	prognose     prognoseSpeicher
+	spaeter     spaetererPlan        // neuer Fahrplan, der heute noch keine Fahrt hat (Aktualisiere)
+	planVersuch versuch              // Fehlversuche am neuen Fahrplan
+	ladeMu      sync.Mutex           // erstes Laden von Tagen und Laden von Fahrplänen nacheinander
+	versuche    map[tagSache]versuch // Fehlversuche je Tag (mu, tagesbetrieb.go)
+	// fruehereLuecken: Tage mit früherem Fahrplan, denen nach ihrer Frist noch etwas fehlt (mu, nenneLuecke)
+	fruehereLuecken map[Datum]versuch
+	ganzMu          sync.Mutex              // höchstens ein Laden am Stück zugleich; vor ladeMu nehmen
+	ganzWarten      atomic.Int32            // so viele Fahrpläne warten auf ganzMu
+	ganzStop        context.CancelCauseFunc // bricht das laufende Laden am Stück ab (mu)
+	ladungen        map[Datum]*tagLadung    // laufendes Laden je Tag; alle Anfragen nach dem Tag warten darauf (mu)
+	karte           kartenSpeicher
+	halte           kartenHalteSpeicher                                        // Halte der Karte (/karte/halte)
+	linien          *zwischenspeicher.Speicher[linieSchluessel, []*linienNetz] // Linien der Karte (/karte/linie)
+	baustellen      baustellenSpeicher                                         // Autobahn-Ereignisse der Karte (/karte/baustellen/{z}/{x}/{y})
+	ebenen          map[string]any                                             // Ebenen der Karte aus weiteren Diensten (MitEbenen)
+	linienEinmal    sync.Once
+	nina            *Nina
+	zeitraum        zeitraumSpeicher
+	zusatz          []func(*frische.Mux) // weitere Routen, etwa der Abfrage-Editor
+	intern          []func(*frische.Mux) // weitere Routen nur am internen Port
+	start           startSpeicher
+	dateiMu         sync.Mutex     // Lesen der Tagesdateien nacheinander, unabhängig vom Laden aus ClickHouse (ladeMu)
+	reise           reiseSpeicher  // Reisezeiten abgeschlossener Tage
+	plaetze         rechenplaetze  // begrenzt, wie viele Reisen zugleich rechnen
+	auftraege       reiseAuftraege // laufende und kürzlich fertige Rechnungen der Reisezeiten
+	prognose        prognoseSpeicher
 
 	vorfahrt vorfahrt               // Reisen der Seite vor denen der API
 	sammler  []prometheus.Collector // weitere Werte unter /metrics (MitMetriken)
@@ -447,8 +449,8 @@ func (a *Auskunft) bereiteVor(p *Fahrplan) {
 // ladeFrueheren lädt eine frühere Version des Fahrplans und den Tag d dazu, neben dem geltenden und ohne ihn zu ersetzen: für
 // einen Tag, der noch offen ist und im geltenden nicht mehr vorkommt. Bis der Aufrufer frei ruft, rechnet keine Reise und lädt
 // kein Tag am Stück: Zwei Fahrpläne zugleich brauchen rund ein Gigabyte mehr, solange beide da sind. Kam dabei noch etwas an, kommt
-// errUnruhig, nach Ablauf der Frist (frist) der Tag mit dem, was er hat.
-func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum, frist bool) (p *Fahrplan, z *Zeitleiste, frei func(), err error) {
+// errUnruhig, mit hinnehmen der Tag samt dem, was sich nachholen ließ.
+func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum, hinnehmen bool) (p *Fahrplan, z *Zeitleiste, frei func(), err error) {
 	plaetze, err := a.plaetze.alle(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -472,11 +474,12 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum, f
 	if err = a.ladeEchtzeit(ctx, p, z); err != nil {
 		return nil, nil, nil, err
 	}
-	if !unveraendert() { // aus ihm werden gleich endgültige Fakten
-		if !frist {
+	ganz := unveraendert()
+	if !ganz { // aus ihm werden gleich endgültige Fakten
+		if !hinnehmen {
 			return nil, nil, nil, errUnruhig
 		}
-		a.log.Warn("Tag schließt mit dem, was er hat: Bis auskunft.echtzeit_abschluss_frist lud er nicht in Ruhe am Stück", "tag", d.String(), "fahrplan", version)
+		a.log.Warn("Tag schließt mit dem, was er hat: Bis drei Tage nach seinem Ende lud er nicht in Ruhe am Stück", "tag", d.String(), "fahrplan", version)
 		if fehler := a.holeRest(ctx, p, z); fehler != nil {
 			if err = ctx.Err(); err != nil { // der Dienst endet
 				return nil, nil, nil, err
@@ -486,6 +489,7 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum, f
 	}
 	z.setzeDoppelte(p, p.doppelteAm(d))
 	z.Abschliessen()
+	z.endgueltig.Store(ganz)
 	return p, z, gib, nil
 }
 
@@ -720,6 +724,7 @@ type Zustand struct {
 	Tage           []TagZustand `json:"tage"`
 	Fehler         string       `json:"fehler,omitempty"`
 	Veraltet       []string     `json:"veraltet"` // offene Tage, deren Echtzeit nicht mehr nachlädt
+	Luecken        []string     `json:"luecken"`  // geschlossene Tage, die noch nie ganz luden: Ihre Fakten bleiben so lange vorläufig
 }
 
 type TagZustand struct {
@@ -741,8 +746,19 @@ type TagZustand struct {
 func (a *Auskunft) Zustand() Zustand {
 	a.mu.RLock() // nur zum Abschreiben: Wer hier wartet, hält jede andere Anfrage auf
 	p, tage, versuche := a.p, maps.Clone(a.tage), maps.Clone(a.versuche)
-	z := Zustand{Bereit: p != nil, Fehler: a.fehler, Tage: []TagZustand{}}
+	z := Zustand{Bereit: p != nil, Fehler: a.fehler, Tage: []TagZustand{}, Luecken: []string{}}
+	fruehere := maps.Clone(a.fruehereLuecken)
 	a.mu.RUnlock()
+	nenne := func(d Datum, v versuch) {
+		s := "Echtzeit " + d.String() + " hat Lücken"
+		if v.fehler > 0 {
+			s += fmt.Sprintf(", nächster Versuch %s: %s", v.naechster.In(a.zone).Format("02.01.2006 15:04"), v.text)
+		}
+		z.Luecken = append(z.Luecken, s)
+	}
+	for d, v := range fruehere {
+		nenne(d, v)
+	}
 	z.Veraltet = a.Veraltet()
 	if p != nil {
 		z.Fahrplan, z.Fahrten, z.Halte = p.Quelle+" "+p.Version, len(p.Fahrten), len(p.Halte)
@@ -761,8 +777,12 @@ func (a *Auskunft) Zustand() Zustand {
 				}
 			}
 		}
+		if a.luecken(p, t) {
+			nenne(d, versuche[tagSache{d, tagLuecken}])
+		}
 		z.Tage = append(z.Tage, x)
 	}
+	sort.Strings(z.Luecken)
 	sort.Slice(z.Tage, func(i, j int) bool { return z.Tage[i].Datum < z.Tage[j].Datum })
 	return z
 }
@@ -945,7 +965,7 @@ func (a *Auskunft) verdraenge(behalte Datum) {
 		var aeltester Datum
 		erst, weich := time.Time{}, false // weich: der gefundene Tag ist abgeschlossen
 		for t, g := range a.genutzt {
-			w := a.tage[t] == nil || a.tage[t].Abgeschlossen()
+			w := a.tage[t] == nil || a.tage[t].Abgeschlossen() && !a.luecken(a.p, a.tage[t]) // einer mit Lücken käme auch aus ClickHouse
 			if t != behalte && (erst.IsZero() || w && !weich || w == weich && g.Before(erst)) {
 				aeltester, erst, weich = t, g, w
 			}

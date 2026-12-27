@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math/rand/v2"
 	"strings"
@@ -56,6 +57,9 @@ func (z *zufallsTag) zeile(quelle, trip string, seq uint32, halt string, abruf, 
 
 // Was ankommt, während ein Tag nach seinem Ende am Stück lädt, ergibt dieselben Fakten wie ein Laden danach, auch wenn es ändert, zu
 // welcher Fahrt eine fremde Kennung gehört, wo sie hält, oder welche alten Kennungen es gibt.
+//
+// Das gilt für jeden Weg, auf dem ein Tag fertig wird: beim ersten Laden, beim letzten vor seiner Frist, mit Lücken danach und mit einem
+// früheren Fahrplan. Nachholen genügt nie: Es behält, wie das Laden zugeordnet hat.
 func TestSchliesstInRuheEcht(t *testing.T) {
 	z := ruheTag(t, "fahrtenschreiber_test_ruhe")
 	ctx, p := context.Background(), z.p
@@ -88,17 +92,14 @@ func TestSchliesstInRuheEcht(t *testing.T) {
 			z.schreibe("gtfs_version", "fq", "url", "f", time.Unix(testTag.Basis(p.Zone)-86400, 0).UTC(), "", uint64(1))
 		}},
 	} {
-		if err := z.ch.Loesche(ctx, "echtzeit_aenderung", "quelle != ''"); err != nil {
-			t.Fatal(err)
-		}
-		f.vorher()
-		z.trageEin()
-		jetzt := time.Unix(testTag.Basis(p.Zone)+int64(uhr(60, 0)), 0)
+		var jetzt time.Time
 		var waehrend func()
-		fakten := func() map[string]string {
+		zaehlt := true
+		neu := func() (*Auskunft, *Faktenschreiber, *faktenSpeicher) {
+			jetzt = time.Unix(testTag.Basis(p.Zone)+int64(uhr(60, 0)), 0)
 			es := testEinstellungen()
 			es.FahrplanQuelle = "q"
-			a, err := NeueAuskunft(es, zufallsQuelle{CHQuelle{CH: z.ch}, p, &waehrend}, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.DiscardHandler))
+			a, err := NeueAuskunft(es, ruheQuelle{zufallsQuelle{CHQuelle{CH: z.ch}, p, &waehrend}, &zaehlt}, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.DiscardHandler))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -107,7 +108,10 @@ func TestSchliesstInRuheEcht(t *testing.T) {
 			e := einstellungen.Vorgaben().Editor
 			e.AbTag, e.BisTag = testTag.String(), testTag.String()
 			ziel := &faktenSpeicher{stand: map[Datum][2]int64{}}
-			fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
+			return a, NeuerFaktenschreiber(a, ziel, e, nil, nil), ziel
+		}
+		fakten := func() map[string]string {
+			a, fs, ziel := neu()
 			for range 3 {
 				if err := a.Aktualisiere(ctx); err != nil {
 					t.Fatal(err)
@@ -123,25 +127,136 @@ func TestSchliesstInRuheEcht(t *testing.T) {
 			return faktenText(ziel)
 		}
 		gekommen := false
-		waehrend = func() {
-			if !gekommen {
-				gekommen = true
-				f.danach()
-				z.trageEin()
+		kommt := func() { // beim nächsten Laden am Stück
+			gekommen = false
+			waehrend = func() {
+				if !gekommen {
+					gekommen = true
+					f.danach()
+					z.trageEin()
+				}
 			}
 		}
-		betrieb := fakten()
+		schritt := func(a *Auskunft, um int64) {
+			jetzt = time.Unix(testTag.Basis(p.Zone)+um, 0)
+			a.ladeNach(ctx)
+			if _, err := a.ladeFaellige(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// offen: ein Tag nach seinem Ende, zu dem bis um nicht festzustellen ist, ob noch etwas ankommt
+		offen := func(bis int64) (*Auskunft, *Faktenschreiber, *faktenSpeicher) {
+			a, fs, ziel := neu()
+			zaehlt = false
+			if err := a.Aktualisiere(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := a.tag(ctx, p, testTag); err != nil {
+				t.Fatal(err)
+			}
+			for um := int64(uhr(60, 15)); um <= bis; um += 15 * 60 {
+				schritt(a, um)
+			}
+			zaehlt = true
+			return a, fs, ziel
+		}
+		wege := map[string]func() map[string]string{
+			"erstes Laden": func() map[string]string { kommt(); return fakten() },
+			"kurz vor der Frist": func() map[string]string { // die um 66 Uhr endet
+				a, fs, ziel := offen(int64(uhr(65, 45)))
+				a.gelingt(testTag, tagAmStueck) // gleich noch einmal
+				kommt()
+				schritt(a, int64(uhr(65, 59)))
+				if a.tage[testTag].Abgeschlossen() {
+					t.Fatalf("%s: schließt vor der Frist", f.name)
+				}
+				for um := int64(uhr(66, 1)); um < int64(uhr(66, 4)); um += 60 {
+					schritt(a, um)
+					if err := fs.Runde(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return faktenText(ziel)
+			},
+			"mit Lücken": func() map[string]string {
+				a, fs, ziel := offen(int64(uhr(66, 15)))
+				if !a.luecken(p, a.tage[testTag]) {
+					t.Errorf("%s: keine Lücken", f.name)
+				}
+				a.gelingt(testTag, tagLuecken)
+				kommt()
+				for _, um := range []int32{uhr(66, 20), uhr(73, 0)} {
+					schritt(a, int64(um))
+					if zu := a.tage[testTag].endgueltig.Load(); !a.tage[testTag].Abgeschlossen() || zu != (um == uhr(73, 0)) {
+						t.Errorf("%s: um %d Uhr vollständig %v", f.name, um/3600, zu)
+					}
+					if err := fs.Runde(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return faktenText(ziel)
+			},
+			"früherer Fahrplan": func() map[string]string {
+				a, fs, ziel := neu()
+				kommt()
+				if _, _, frei, err := a.ladeFrueheren(ctx, "v", testTag, false); err == nil {
+					frei()
+					t.Errorf("%s: der Tag gilt, obwohl beim Laden etwas dazukam", f.name)
+				} else if !errors.Is(err, errUnruhig) {
+					t.Errorf("%s: %v", f.name, err)
+				}
+				p, tag, frei, err := a.ladeFrueheren(ctx, "v", testTag, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer frei()
+				k, err := fs.kontext(ctx, p, tag, testTag, jetzt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := fs.schreibeTag(ctx, k, 0, jetzt.Unix(), func(x [][]any) error { return ziel.SchreibeFakten(ctx, x) }); err != nil {
+					t.Fatal(err)
+				}
+				return faktenText(ziel)
+			},
+		}
+		betrieb := map[string]map[string]string{}
+		for weg, laufe := range wege {
+			if err := z.ch.Loesche(ctx, "echtzeit_aenderung", "quelle != ''"); err != nil {
+				t.Fatal(err)
+			}
+			f.vorher()
+			z.trageEin()
+			if betrieb[weg] = laufe(); !gekommen {
+				t.Errorf("%s, %s: Beim Laden kam nichts, der Test prüft nichts", f.name, weg)
+			}
+		}
 		waehrend = nil
 		frisch := fakten()
-		if s := frisch[testTag.String()+" Z2 1"]; !gekommen || !strings.Contains(s, " 540 ") {
+		if s := frisch[testTag.String()+" Z2 1"]; !strings.Contains(s, " 540 ") {
 			t.Errorf("%s: Der frische Dienst kennt die Berichtigung nicht, der Test prüft nichts: %q", f.name, s)
 		}
-		for k, soll := range frisch {
-			if betrieb[k] != soll {
-				t.Errorf("%s, %s: Betrieb %q, frisch %q", f.name, k, betrieb[k], soll)
+		for weg, ist := range betrieb {
+			for k, soll := range frisch {
+				if ist[k] != soll {
+					t.Errorf("%s, %s, %s: Betrieb %q, frisch %q", f.name, weg, k, ist[k], soll)
+				}
 			}
 		}
 	}
+}
+
+// ruheQuelle kann auf Wunsch nicht sagen, ob noch etwas ankommt.
+type ruheQuelle struct {
+	zufallsQuelle
+	zaehlt *bool
+}
+
+func (q ruheQuelle) EchtzeitUmfang(ctx context.Context, p *Fahrplan, d Datum, plan Echtzeitplan) (string, error) {
+	if !*q.zaehlt {
+		return "", errStoerung
+	}
+	return q.zufallsQuelle.EchtzeitUmfang(ctx, p, d, plan)
 }
 
 // Der Umfang ändert sich mit jeder Zeile, die der Tag liest, und nicht mit denen des Folgetags: Dessen Züge melden noch, wenn der Tag

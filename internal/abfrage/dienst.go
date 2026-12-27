@@ -108,6 +108,8 @@ type Stationen interface {
 	// Beiwerk steigt, wenn sich Namen, Fahrplan oder Längen ändern; NamenStehen: Die Namen zum Fahrplan sind da.
 	Beiwerk() uint64
 	NamenStehen() bool
+	// MitLuecken: Der Tag (JJJJ-MM-TT) ist vorbei, seine Echtzeit lud aber noch nicht vollständig.
+	MitLuecken(tag string) bool
 }
 
 // MitStationen gibt dem Dienst die Namen der Halte. Aufruf vor der ersten Anfrage.

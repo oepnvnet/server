@@ -205,6 +205,12 @@ func TestZwischenspeicherJederTag(t *testing.T) {
 			t.Errorf("%s bis %s: %v statt %v", x.von, x.bis, r, x.soll)
 		}
 	}
+	// hat ein Tag Lücken, kommen nicht nur Nachzügler
+	d.MitStationen(&beiwerkTest{stehen: true, luecken: "2026-10-07"})
+	if d.reifeVon("2026-10-07", "2026-10-07") != offen || d.reifeVon("2026-10-06", "2026-10-07") != offen || d.reifeVon("2026-10-06", "2026-10-06") != fest {
+		t.Error("ein Tag mit Lücken zählt wie jeder andere von gestern")
+	}
+	d.MitStationen(nil)
 	d.e.AbTag = "2026-10-03" // der 3. fehlt noch, etwa beim ersten Füllen
 	if d.TageFest("2026-10-01", "2026-10-04") || d.TageFest("2026-10-03", "2026-10-04") || !d.TageFest("2026-10-04", "2026-10-04") {
 		t.Error("ein Tag der Aufzeichnung ohne Fakten zählt nicht als offen")
@@ -224,12 +230,14 @@ func TestZwischenspeicherJederTag(t *testing.T) {
 // beiwerkTest sind Stationen, deren Beiwerk sich ändert.
 type beiwerkTest struct {
 	stationenTest
-	stand  uint64
-	stehen bool
+	stand   uint64
+	stehen  bool
+	luecken string
 }
 
-func (b *beiwerkTest) Beiwerk() uint64   { return b.stand }
-func (b *beiwerkTest) NamenStehen() bool { return b.stehen }
+func (b *beiwerkTest) Beiwerk() uint64            { return b.stand }
+func (b *beiwerkTest) NamenStehen() bool          { return b.stehen }
+func (b *beiwerkTest) MitLuecken(tag string) bool { return tag == b.luecken }
 
 // Neue Namen, Fahrpläne und Längen verwerfen alles im Speicher. Danach gilt fünf Minuten lang nichts als fest, denn so lange kann noch
 // eine Rechnung mit dem Stand davor enden, und ohne Namen nie.

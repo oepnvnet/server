@@ -836,7 +836,7 @@ type reife int
 
 const (
 	offen reife = iota // mindestens ein Tag bekommt noch Zeilen
-	// nahe: Alle Tage sind abgeschlossen oder editor.zwischenspeicher_nachlauf vorbei; Nachzügler sind noch möglich. Der Faktenschreiber
+	// nahe: Alle Tage sind abgeschlossen oder editor.zwischenspeicher_nachlauf vorbei, keiner mit Lücken; Nachzügler sind noch möglich. Der Faktenschreiber
 	// schließt gestern erst um Mitternacht ab; ohne diese Stufe rechnete der Dienst jede Frage nach gestern nach jeder Runde neu
 	nahe
 	fest // der Faktenschreiber hat jeden Tag abgeschlossen
@@ -881,7 +881,7 @@ func (d *Dienst) reifeVon(von, bis string) reife {
 	for ; tag <= bis; tag = t.Format(time.DateOnly) {
 		switch x := d.tage[tag]; {
 		case x.zu:
-		case x.nahe:
+		case x.nahe && !(d.v.stationen != nil && d.v.stationen.MitLuecken(tag)): // lädt der noch einmal, ändern sich viele Fahrten
 			r = nahe
 		default:
 			return offen
