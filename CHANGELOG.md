@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.44 (27.12.2026)
+
 - Karte, Prognosen und einzelne Reisen an abgeschlossenen Tagen: Gleiche Fragen zur selben Zeit rechnen einmal statt jede für sich. Die
   übrigen warten auf das Ergebnis (#213).
 - Eine neue Datei mit Gleisen liest eine Anfrage statt aller, die gerade warten, und danach rechnet alles nur einmal neu. Eine unlesbare
