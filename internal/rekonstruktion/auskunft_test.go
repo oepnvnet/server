@@ -35,6 +35,9 @@ func (q *testQuelle) LadeEchtzeit(_ context.Context, p *Fahrplan, z *Zeitleiste,
 	}
 	return nil
 }
+func (q *testQuelle) EchtzeitUmfang(context.Context, *Fahrplan, Datum, Echtzeitplan) (string, error) {
+	return "", nil
+}
 func (q *testQuelle) Meldungen(_ context.Context, _, fahrten, _ []string, _, _ time.Time) ([]Meldung, error) {
 	if fahrten[0] == "F2" {
 		return []Meldung{{ID: "m", Kopf: "Ersatzverkehr"}, {ID: "n", Kopf: "Bordrestaurant"}, {ID: "o", Kopf: " "}, {ID: "p", Kopf: "Ersatzverkehr"}}, nil

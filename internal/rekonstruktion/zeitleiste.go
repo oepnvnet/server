@@ -244,6 +244,7 @@ type Zeitleiste struct {
 	// geladen: Beginn des letzten Ladens am Stück (Auskunft.ladeGanz). Bis dahin fehlt nichts, auch keine Meldung, die später
 	// eingetragen oder berichtigt wurde; seither kam nur, was jünger ist als das schon Geladene. Nullzeit: unbekannt.
 	geladen time.Time
+	anfang  time.Time    // geladen, als der Tag in den Speicher kam: Ab da zählt auskunft.echtzeit_abschluss_frist, wenn er schon vorbei war
 	frisch  atomic.Int64 // Unix-Sekunden: Beginn des letzten gelungenen Nachladens
 	laden   sync.Mutex   // wer nachlädt oder abschließt, hält sie
 	// abgeloest: Ein am Stück geladener Tag tritt gerade an die Stelle von diesem, er lädt nicht mehr nach. nachStop bricht ein
@@ -251,7 +252,7 @@ type Zeitleiste struct {
 	abgeloest atomic.Bool
 	nachStop  atomic.Pointer[context.CancelCauseFunc]
 	// bestaetigt: Seit dem Laden am Stück lud der Tag mindestens einmal nach, zuletzt mit Erfolg. Erst dann ist auch da, was kam, während er gelesen und
-	// getauscht wurde; so lange wird keine Fahrt endgültig, und der Tag schließt nicht.
+	// getauscht wurde; so lange wird keine Fahrt endgültig.
 	bestaetigt  atomic.Bool
 	nochNach    int          // so viele Nachladen müssen nach dem nächsten noch gelingen, bis der Tag bestätigt ist (holeRest); unter laden
 	gescheitert atomic.Int64 // so oft brach das Nachladen ab; ein Teil kam dabei vielleicht an
@@ -623,16 +624,18 @@ func (z *Zeitleiste) Fuege(p *Fahrplan, quelle string, f int32, seq, t []uint32,
 // stehen, gleich welche Quelle gilt.
 func (z *Zeitleiste) FuegePositionen(p *Fahrplan, quelle string, f int32, pos []int32, t []uint32, an, ab []int64, hst, fst []uint8) {
 	z.fuege(p, quelle, f, pos, t, an, ab, hst, fst, false)
+	if len(t) > 0 {
+		z.MerkeStand(quelle, slices.Max(t))
+	}
 }
 
+// fuege ist FuegePositionen, ohne den Stand der Quelle zu ändern.
 func (z *Zeitleiste) fuege(p *Fahrplan, quelle string, f int32, pos []int32, t []uint32, an, ab []int64, hst, fst []uint8, iris bool) {
 	a, e := p.Positionen(f)
 	basis := z.Datum.Basis(p.Zone)
 	neu := make([]aenderung, 0, len(pos))
-	hoechste := uint32(0)
 	unpassend := 0
 	for i := range pos {
-		hoechste = max(hoechste, t[i])
 		k := pos[i]
 		if k < 0 || k >= e-a {
 			unpassend++
@@ -659,7 +662,6 @@ func (z *Zeitleiste) fuege(p *Fahrplan, quelle string, f int32, pos []int32, t [
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	z.oeffne()
-	z.stand[quelle] = max(z.stand[quelle], hoechste)
 	z.unpassend += unpassend
 	z.ohneHaltJe[quelle] += unpassend
 	z.nimm(quelle, f, neu, iris)

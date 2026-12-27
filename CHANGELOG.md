@@ -42,10 +42,10 @@ in Konfiguration, Datenformat oder API.
 - Reisen: In die Datenbank kommen nur noch Ergebnisse von Tagen, die sich nicht mehr ändern. Bisher blieb gestern für immer so stehen,
   wie er am nächsten Morgen aussah, ohne spätere Berichtigungen. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 16).
   Dasselbe gilt für die Güte der Prognosen im Arbeitsspeicher.
-- Lädt die Auskunft einen Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, holt sie vor dem Abschließen nach, was
-  währenddessen ankam. Bisher fehlte es für immer, auch in den Fakten.
-  Nach jedem Laden am Stück liest sie jetzt 30 Minuten Überlappung, bevor Fakten beendeter Fahrten entstehen: Eine Zeile, die beim Lesen
-  ankam und etwas älter war als die jüngste, fehlte dort für immer.
+- Ein Tag schließt erst, wenn während seines letzten Ladens nichts mehr für ihn ankam; sonst lädt er noch einmal. Bisher konnte eine
+  Berichtigung, die dabei kam, für immer fehlen oder bei der falschen Fahrt landen, auch in den Fakten.
+  Solange er offen ist, liest er nach jedem Laden am Stück 30 Minuten Überlappung, bevor Fakten beendeter Fahrten entstehen: Eine
+  Zeile, die beim Lesen ankam und etwas älter war als die jüngste, fehlte dort für immer.
   Alle Tagesdateien entstehen einmal neu (`auskunft.tag_dateien_stand` 10).
 - Holte der Verarbeiter auf, während die Auskunft Echtzeit las, konnten Zeilen fremder Quellen (gtfs.de, VBB, VBN) und Meldungen aus
   IRIS bis zum nächsten Laden am Stück fehlen.

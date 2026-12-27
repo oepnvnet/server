@@ -90,6 +90,17 @@ func irisIndex(p *Fahrplan, d Datum, klassen []string) irisVerzeichnis {
 	return slices.Clip(slices.Clone(idx))
 }
 
+// irisEnde ist die letzte Ankunft der Fahrten, die irisIndex aufnimmt, in Sekunden ab Beginn des Tages.
+func irisEnde(p *Fahrplan, d Datum, klassen []string) (ende int32) {
+	for _, f := range p.Aktiv(d) {
+		if x := p.Fahrten[f]; x.Nummer != "" && slices.Contains(klassen, Verkehrsklasse(p.Linien[x.Linie].Typ)) {
+			_, letzte := p.Spanne(f)
+			ende = max(ende, letzte)
+		}
+	}
+	return ende
+}
+
 // irisErgebnis zählt, was mit den Meldungen geschah.
 type irisErgebnis struct {
 	Zugeordnet, Mehrdeutig, OhneFahrt int

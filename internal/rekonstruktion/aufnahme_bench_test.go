@@ -38,6 +38,9 @@ func (q aufnahmeQuelle) LadeFahrplan(context.Context, string, string, *time.Loca
 func (q aufnahmeQuelle) LadeEchtzeit(context.Context, *Fahrplan, *Zeitleiste, Echtzeitplan) error {
 	return nil
 }
+func (q aufnahmeQuelle) EchtzeitUmfang(context.Context, *Fahrplan, Datum, Echtzeitplan) (string, error) {
+	return "", nil
+}
 func (q aufnahmeQuelle) Meldungen(context.Context, []string, []string, []string, time.Time, time.Time) ([]Meldung, error) {
 	return nil, nil
 }

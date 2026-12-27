@@ -579,7 +579,7 @@ type Auskunft struct {
 	TagLadenZeitlimit        Dauer    `toml:"tag_laden_zeitlimit"`          // Laden der Echtzeit eines Tages bricht nach so langer Zeit ab; endet die Anfrage früher, lädt der Tag trotzdem fertig
 	Nachladen                Dauer    `toml:"nachladen"`                    // Abstand für neue Echtzeit und neue Fahrplanversionen
 	EchtzeitGanzTakt         Dauer    `toml:"echtzeit_ganz_takt"`           // so oft lädt ein offener Tag am Stück neu, damit nichts fehlt, was später mit älterer Zeit kam
-	EchtzeitAbschlussFrist   Dauer    `toml:"echtzeit_abschluss_frist"`     // lässt sich ein Tag so lange nach seinem Ende nicht am Stück laden, schließt er mit dem, was er hat
+	EchtzeitAbschlussFrist   Dauer    `toml:"echtzeit_abschluss_frist"`     // kam bei jedem Laden eines Tages so lange nach seinem Ende noch etwas an oder scheiterte es, schließt er mit dem, was er hat
 	EchtzeitVeraltetNach     Dauer    `toml:"echtzeit_veraltet_nach"`       // /health und /bereit nennen einen offenen Tag, dessen Echtzeit so lange nicht nachlädt
 	Suchfenster              Dauer    `toml:"suchfenster"`                  // erstes Fenster der Verbindungssuche
 	MaxReisedauer            Dauer    `toml:"max_reisedauer"`               // längste betrachtete Reise
