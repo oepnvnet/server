@@ -18,6 +18,24 @@ in Konfiguration, Datenformat oder API.
 - Fernzüge behalten ihre Gattung, auch wenn sie in den letzten Tagen nicht fuhren: Der ICE 1525 vom 18. Dezember hieß nach Weihnachten
   nur noch „91“, und die Suche fand ihn nicht. Die Einstellung `auskunft.iris_gattungen_tage` entfällt; wer sie gesetzt hat, muss sie
   löschen (#214).
+- Reisen: In die Datenbank kommen nur noch Ergebnisse von Tagen, die sich nicht mehr ändern. Bisher blieb gestern für immer so stehen,
+  wie er am nächsten Morgen aussah, ohne spätere Berichtigungen. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 16).
+  Dasselbe gilt für die Güte der Prognosen im Arbeitsspeicher.
+- Ein Tag schließt erst, wenn während seines letzten Ladens nichts mehr für ihn ankam; sonst lädt er noch einmal. Bisher konnte eine
+  Berichtigung oder ein Fahrplan einer anderen Quelle, der dabei kam, für immer fehlen, auch in den Fakten, oder eine Meldung landete bei
+  der falschen Fahrt.
+  Solange er offen ist, liest er nach jedem Laden am Stück 30 Minuten Überlappung, bevor Fakten beendeter Fahrten entstehen: Eine
+  Zeile, die beim Lesen ankam und etwas älter war als die jüngste, fehlte dort für immer.
+  Alle Tagesdateien entstehen einmal neu (`auskunft.tag_dateien_stand` 10).
+- Filtert `auskunft.iris_echtzeit_kategorien` die Meldungen aus IRIS, zählt die Gattung, die zuletzt im Plan stand.
+- Holte der Verarbeiter auf, während die Auskunft Echtzeit las, konnten Zeilen fremder Quellen (gtfs.de, VBB, VBN) und Meldungen aus
+  IRIS bis zum nächsten Laden am Stück fehlen.
+- Endet die letzte Fahrt eines Tages am Folgetag vor 21 Uhr, zählte schon ein Laden vor Mitternacht als das letzte, und die Fakten schlossen
+  den Tag vor ihm. Beides wartet jetzt auf Mitternacht.
+- Fehlt einer Tagesdatei wegen geänderter Sollzeiten die Echtzeit einzelner Fahrten, entsteht sie neu, sobald Fakten, eine Reise oder die
+  Prognosen den Tag brauchen.
+- Ein Absturz beim Rechnen der Karte, der Fahrzeuge oder einer von mehreren Abfragen einer Seite ist nur noch ein Fehler dieser Anfrage
+  und beendet nicht mehr den Dienst (#205).
 
 ## 0.18.32 (27.12.2026)
 
@@ -39,24 +57,6 @@ in Konfiguration, Datenformat oder API.
   Vorher konnte dort einen Tag lang der falsche Tag stehen.
 - `oepnv` und die Antworten des MCP-Servers geben keine Steuerzeichen aus Namen weiter, und `oepnv` folgt keiner Weiterleitung von
   https auf http.
-- Reisen: In die Datenbank kommen nur noch Ergebnisse von Tagen, die sich nicht mehr ändern. Bisher blieb gestern für immer so stehen,
-  wie er am nächsten Morgen aussah, ohne spätere Berichtigungen. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 16).
-  Dasselbe gilt für die Güte der Prognosen im Arbeitsspeicher.
-- Ein Tag schließt erst, wenn während seines letzten Ladens nichts mehr für ihn ankam; sonst lädt er noch einmal. Bisher konnte eine
-  Berichtigung oder ein Fahrplan einer anderen Quelle, der dabei kam, für immer fehlen, auch in den Fakten, oder eine Meldung landete bei
-  der falschen Fahrt.
-  Solange er offen ist, liest er nach jedem Laden am Stück 30 Minuten Überlappung, bevor Fakten beendeter Fahrten entstehen: Eine
-  Zeile, die beim Lesen ankam und etwas älter war als die jüngste, fehlte dort für immer.
-  Alle Tagesdateien entstehen einmal neu (`auskunft.tag_dateien_stand` 10).
-- Filtert `auskunft.iris_echtzeit_kategorien` die Meldungen aus IRIS, zählt die Gattung, die zuletzt im Plan stand.
-- Holte der Verarbeiter auf, während die Auskunft Echtzeit las, konnten Zeilen fremder Quellen (gtfs.de, VBB, VBN) und Meldungen aus
-  IRIS bis zum nächsten Laden am Stück fehlen.
-- Endet die letzte Fahrt eines Tages am Folgetag vor 21 Uhr, zählte schon ein Laden vor Mitternacht als das letzte, und die Fakten schlossen
-  den Tag vor ihm. Beides wartet jetzt auf Mitternacht.
-- Fehlt einer Tagesdatei wegen geänderter Sollzeiten die Echtzeit einzelner Fahrten, entsteht sie neu, sobald Fakten, eine Reise oder die
-  Prognosen den Tag brauchen.
-- Ein Absturz beim Rechnen der Karte, der Fahrzeuge oder einer von mehreren Abfragen einer Seite ist nur noch ein Fehler dieser Anfrage
-  und beendet nicht mehr den Dienst (#205).
 
 ## 0.18.31 (27.12.2026)
 
