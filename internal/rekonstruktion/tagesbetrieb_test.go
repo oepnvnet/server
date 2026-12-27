@@ -430,7 +430,7 @@ func TestLetztesNachladenScheitert(t *testing.T) {
 // Endgültig wird eine Fahrt nur zwischen zwei ganzen Abrufen (Befund 82): nicht, während ein Nachladen läuft, und nicht, wenn eins
 // scheitert, das beim Schreiben begann. Der Rest eines Tages, der vorbei ist, wartet, bis der Tag schließt.
 func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
-	for _, wann := range []string{"Nachladen läuft", "beim Schreiben am Stück", "beim ersten Stapel", "beim letzten Stapel", "vor dem Schließen"} {
+	for _, wann := range []string{"Nachladen läuft", "beim Schreiben am Stück", "beim ersten Stapel", "beim letzten Stapel", "vorgemerkt", "vor dem Schließen"} {
 		t.Run(wann, func(t *testing.T) {
 			p, q := einfacheQuelle(t)
 			h, f, pos, soll := 14, int32(0), int32(1), " F1 1"
@@ -483,7 +483,23 @@ func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
 				if wann != "beim Schreiben am Stück" {
 					b.fs.e.SchreibStapel = 1 // je Fahrt einer, sieben sind vorbei
 				}
-				if wann == "beim letzten Stapel" {
+				fertig := make(chan struct{})
+				close(fertig)
+				if wann == "vorgemerkt" { // ladeNach hält schon laden, aber noch nicht abruf, und scheitert erst danach
+					z := b.a.tage[testTag]
+					fertig = make(chan struct{})
+					gestoert = func() {
+						z.laden.Lock()
+						go func() {
+							defer close(fertig)
+							time.Sleep(20 * time.Millisecond)
+							z.gescheitert.Add(1)
+							z.bestaetigt.Store(false)
+							z.laden.Unlock()
+						}()
+					}
+				}
+				if wann == "beim letzten Stapel" || wann == "vorgemerkt" {
 					beim, soll = 7, 7
 				}
 				b.ziel.stoere = func(was string, _ Datum) error {
@@ -497,6 +513,7 @@ func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
 				if err := b.fs.Runde(ctx); err == nil || stapel != soll {
 					t.Errorf("Die Runde zählt, obwohl das Nachladen scheiterte: %v, %d Stapel", err, stapel)
 				}
+				<-fertig
 				b.ziel.stoere = nil
 			}
 			if s := b.ziel.stand[testTag]; strings.Contains(halteJe(b.ziel.zeilen, testTag), strings.Fields(soll)[0]+":") || s[1] == 1 {

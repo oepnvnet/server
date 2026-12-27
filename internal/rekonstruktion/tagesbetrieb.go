@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -290,22 +291,34 @@ func (z *Zeitleiste) haltAn() {
 	}
 }
 
-// zwischenAbrufen ruft f auf, während der Tag nicht nachlädt; ein Nachladen, das beginnen will, wartet so lange. f soll kurz sein. Lädt der
-// Tag gerade nach, wartet es höchstens hoechstens lang; danach liefert es false, und f lief nicht.
+// zwischenAbrufen ruft f auf, während kein Nachladen des Tages etwas ändert; eins, das beginnen will, wartet so lange. f soll kurz sein.
+// Lädt der Tag gerade nach, wartet es höchstens hoechstens lang; danach liefert es false, und f lief nicht. Vielleicht ist schon das
+// nächste vorgemerkt: ladeNach hält laden, bevor es abruf nimmt. Ob eins scheiterte, sagt darum nur ohneNachladen.
 func (z *Zeitleiste) zwischenAbrufen(ctx context.Context, hoechstens time.Duration, f func()) bool {
+	return mitSperre(ctx, &z.abruf, hoechstens, f)
+}
+
+// ohneNachladen ruft f auf, während kein Nachladen des Tages läuft oder vorgemerkt ist, und wartet darauf wie zwischenAbrufen. Der Tag
+// lässt dieses Nachladen aus, wenn eins beginnen will.
+func (z *Zeitleiste) ohneNachladen(ctx context.Context, hoechstens time.Duration, f func()) bool {
+	return mitSperre(ctx, &z.laden, hoechstens, f)
+}
+
+// mitSperre ruft f mit gehaltenem mu auf und wartet höchstens hoechstens lang darauf; false: f lief nicht.
+func mitSperre(ctx context.Context, mu *sync.Mutex, hoechstens time.Duration, f func()) bool {
 	ctx, stop := context.WithTimeout(ctx, hoechstens)
 	defer stop()
 	if ctx.Err() != nil {
 		return false
 	}
-	for !z.abruf.TryLock() {
+	for !mu.TryLock() {
 		select {
 		case <-ctx.Done():
 			return false
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	defer z.abruf.Unlock()
+	defer mu.Unlock()
 	f()
 	return true
 }

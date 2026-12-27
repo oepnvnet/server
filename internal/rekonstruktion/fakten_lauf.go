@@ -376,7 +376,7 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 		}
 		stand = FaktenStand{Fahrplan: fahrplan}
 	}
-	ruhig := k.z.zwischenAbrufen(ctx, a.e.Nachladen.D(), func() { k.gescheitert = k.z.gescheitert.Load() })
+	ruhig := k.z.ohneNachladen(ctx, a.e.Nachladen.D(), func() { k.gescheitert = k.z.gescheitert.Load() })
 	if !k.z.Abgeschlossen() {
 		// Endgültig wird eine Fahrt nur, wenn der Tag nach ihrem Ende und dem Puffer am Stück geladen ist (Auskunft.ladeFaellige):
 		// Nachgeladen fehlte ihr vielleicht eine Meldung, die später mit älterer Zeit kam. Die übrigen bleiben bis dahin vorläufig.
@@ -613,12 +613,13 @@ func (fs *Faktenschreiber) fahrten(k *faktenKontext, passt func(erste, letzte in
 
 // schreibeTag gibt die endgültigen Zeilen der Fahrten, deren letzte Soll-Ankunft in (von, bis] liegt, an ab.
 // Gelesen wird stapelweise und nur zwischen zwei ganzen Abrufen: Mitten in einem kennt eine Fahrt vielleicht ihre Verspätung schon und
-// ihren Ausfall noch nicht. Scheitert inzwischen ein Nachladen, endet es mit einem Fehler: Von ihm kam nur ein Teil an.
+// ihren Ausfall noch nicht. Scheitert inzwischen ein Nachladen, endet es mit einem Fehler: Von ihm kam nur ein Teil an. Das entscheidet
+// sich am Ende, wenn keins mehr läuft oder vorgemerkt ist; vor jedem Stapel spart die Frage nur Arbeit.
 func (fs *Faktenschreiber) schreibeTag(ctx context.Context, k *faktenKontext, von, bis int64, ab func([][]any) error) (uint64, error) {
 	fahrten := fs.fahrten(k, func(_, letzte int64) bool { return letzte > von && letzte <= bis })
-	lesen := func(lies func()) error {
+	wenn := func(warte func(context.Context, time.Duration, func()) bool, lies func()) error {
 		ganz := false
-		k.z.zwischenAbrufen(ctx, fs.a.e.Nachladen.D(), func() {
+		warte(ctx, fs.a.e.Nachladen.D(), func() {
 			if ganz = k.z.gescheitert.Load() == k.gescheitert; ganz {
 				lies()
 			}
@@ -631,11 +632,11 @@ func (fs *Faktenschreiber) schreibeTag(ctx context.Context, k *faktenKontext, vo
 		}
 		return nil
 	}
-	n, err := fs.schreibe(ctx, k, fahrten, k.tag.Basis(k.p.Zone), fs.e.SchreibStapel, lesen, ab)
+	n, err := fs.schreibe(ctx, k, fahrten, k.tag.Basis(k.p.Zone), fs.e.SchreibStapel, func(lies func()) error { return wenn(k.z.zwischenAbrufen, lies) }, ab)
 	if err != nil || n == 0 {
 		return n, err
 	}
-	return n, lesen(func() {}) // auch ein Nachladen, das erst beim Schreiben des letzten Stapels begann
+	return n, wenn(k.z.ohneNachladen, func() {})
 }
 
 // offenerStapel: höchstens so viele vorläufige Zeilen hält eine Runde zugleich. Zwischen den Runden der vollsten Stunde
