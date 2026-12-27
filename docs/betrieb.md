@@ -646,6 +646,12 @@ Weiteres auf der VM:
   nicht (dann einmal das Aufwärmen unten).
   Kommt von einer Quelle seit 48 Stunden nichts mehr, bleibt ihre Sicherung
   ungelesen liegen und belegt keinen Speicher.
+- Ein Bündel geht Tabelle für Tabelle nach ClickHouse, der Stand zuletzt. Endet
+  der Verarbeiter dazwischen, sucht er nach dem Neustart Zeilen ab seinem Stand
+  und schreibt so weit nur, was noch fehlt (Log „standen schon da“), ebenso beim
+  zweiten Versuch nach einem Schreibfehler. Der Stand folgt jedem Bündel, auch
+  beim Aufholen. Bis zum 27.12.2026 blieben solche Zeilen doppelt, siehe
+  „Doppelte Zeilen finden und entfernen“.
 - GTFS-RT und IRIS merken sich Schlüssel als 64-Bit-Hash statt als Text: bei
   `delfi_original_rt` rund 12 Millionen Halte über drei Betriebstage. Die
   Sicherung von zwei Tagen DELFI ist 127 MiB groß. Eine Kollision zweier
@@ -723,6 +729,32 @@ FROM gbfs_fahrzeug
 WHERE abgerufen <= '2026-10-06 08:00:00'
 GROUP BY system, fahrzeug_id
 HAVING argMax(vorhanden, abgerufen) = 1
+```
+
+### Doppelte Zeilen finden und entfernen
+
+Tabellen mit `ReplacingMergeTree` legen gleiche Zeilen selbst zusammen. In den Tabellen mit `MergeTree` konnte bis zum 27.12.2026 ein
+Neustart mitten in einem Bündel Zeilen verdoppeln: `echtzeit_aenderung`, `echtzeit_fahrt_aenderung`, `iris_aenderung`, `gbfs_*`,
+`autobahn_ereignis`, `anlage_status`, `anlage`, `dokument` und `netex_*`. Auskunft und Fakten fassen gleiche Zeilen zusammen; falsch
+sind nur Zählungen auf diesen Tabellen.
+
+Finden, je Betriebstag (20 Mio. Zeilen: 2,5 s, 330 MiB). Bei `iris_aenderung` heißt der Tag `betriebstag`, sonst hilft
+`toDate(abgerufen)`; `quelle` fehlt dort.
+
+```sql
+SELECT quelle, sum(n - 1) AS zu_viel
+FROM (SELECT quelle, cityHash64(toString(tuple(*))) AS h, count() AS n
+      FROM echtzeit_aenderung WHERE start_datum = '2026-12-25' GROUP BY quelle, h HAVING n > 1)
+GROUP BY quelle
+SETTINGS max_threads = 2, max_bytes_before_external_group_by = 500000000
+```
+
+Entfernen, je Monat. ClickHouse schreibt den Monat dafür neu und braucht so lange noch einmal seinen Platz; `DEDUPLICATE` entfernt nur
+Zeilen, die in jeder Spalte gleich sind. Vorher eine Sicherung prüfen, nicht während eines Neuaufbaus. Tabellen ohne Partitionen
+(`anlage`, `gbfs_station`, `netex_*`) ohne `PARTITION` nennen.
+
+```sql
+OPTIMIZE TABLE echtzeit_aenderung PARTITION 202612 FINAL DEDUPLICATE
 ```
 
 | Zweck | Befehl |
@@ -1425,7 +1457,8 @@ hält fest, woher die Echtzeit einer Fahrt stammt (Editor-Dimension „Echtzeitq
   `tag_dateien_stand` stieg dafür auf 2.
 - Echtzeit noch nicht zugeordneter Fahrten wartet im Speicher (höchstens `zuordnung_max_offen`
   Zeilen je Quelle und Tag) und wird bei neuen Angaben erneut geprüft.
-- Zustand je Tag und Quelle in `/health` (`fahrten_je_quelle`, `gewichen`, `ohne_halt`, `zuordnung`).
+- Zustand je Tag und Quelle in `/health` (`fahrten_je_quelle`, `gewichen`, `ohne_halt`, `zuordnung`). Jede Zeile zählt einmal, auch wenn
+  ein Tag sie überlappend noch einmal liest; nur ein Laden, das abbrach, zählt beim nächsten Mal zum Teil doppelt.
 - Probelauf ohne Schreiben: `docker compose run --rm --no-deps auskunft zuordnung -konfig
   /konfig/fahrtenschreiber.toml -tag 2026-10-07` (lädt Fahrplan und Echtzeit des Tages und zeigt
   je Quelle Fahrten mit Echtzeit, gewichene Angaben und die Zuordnung).
@@ -1599,8 +1632,8 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
 - Solange ein Tag offen ist, liest er nach jedem Laden am Stück zweimal nach, was währenddessen ankam: je Quelle ab 30 Minuten vor ihrem
   Stand davor, spätestens ab der letzten Soll-Ankunft des Tages. Erst dann werden Fahrten endgültig. Der Verarbeiter schreibt die Zeilen
   einer Quelle in der Reihenfolge ihrer Abrufzeit, auch wenn er aufholt, denn der Sammler holt je Quelle einen Abruf nach dem anderen
-  (auch bei IRIS) und stempelt ihn, wenn die Antwort da ist. Bricht er zwischen zwei Tabellen eines Bündels ab, schreibt er nach dem
-  Neustart ab der letzten gemerkten Stelle noch einmal; beim Aufholen deckt ein Bündel mehr als 30 Minuten ab, und dann folgen ältere
+  (auch bei IRIS) und stempelt ihn, wenn die Antwort da ist. Bricht er zwischen zwei Tabellen eines Bündels ab, schreibt er die
+  fehlenden nach dem Neustart; beim Aufholen deckt ein Bündel mehr als 30 Minuten ab, und dann folgen ältere
   Zeilen auf neuere. Auch eine zurückgestellte Uhr oder ein Ordner `<quelle>.nachtrag` für eine Echtzeitquelle bricht die Reihenfolge.
   In der Zeitleiste holt das nächste Laden am Stück solche Zeilen, in den Fakten schon endgültiger Fahrten fehlen sie.
 - Fehlt einer Tagesdatei wegen geänderter Sollzeiten Echtzeit, ersetzen Fakten, Reisen und Prognosen sie: Der Tag lädt einmal aus

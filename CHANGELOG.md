@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Verarbeiter: Ein Neustart oder ein Schreibfehler mitten in einem Bündel verdoppelt keine Zeilen mehr, auch nicht beim Aufholen. Wie
+  man ältere doppelte Zeilen findet und entfernt, steht in `docs/betrieb.md` (#212).
+- `/health`: Die Zähler `unpassend`, `gewichen`, `ohne_halt` und die Zuordnung aus IRIS zählen jede Zeile einmal. Bisher zählten sie nach
+  jedem Laden am Stück die letzten 30 Minuten noch einmal (#212).
+
 ## 0.18.42 (27.12.2026)
 
 - Der Beginn der Aufzeichnung ist in 0,2 statt bis zu 4 Sekunden gelesen. Auf ihn wartete einmal in der Stunde, wer die Karte öffnete.

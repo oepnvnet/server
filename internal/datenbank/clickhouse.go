@@ -103,7 +103,7 @@ func (c *ClickHouse) schreibeNach(ctx context.Context, tabelle, ziel string, zei
 		return nil
 	}
 	kennung := tabelle // Name in den Metriken: vorläufige Zeilen getrennt von den endgültigen
-	if ziel != tabelle {
+	if ziel != tabelle && tabelle == "ankunft" {
 		kennung = Offen(tabelle)
 	}
 	m := einfuegenFuer(kennung)
