@@ -1,14 +1,39 @@
 {
-  "stand": "2026-12-22T17:01:56+01:00",
+  "stand": "2026-12-27T06:56:39+01:00",
   "halt": {
     "name": "Köln Hbf",
     "ort": "Köln",
     "lat": 50.94303,
     "lon": 6.95873
   },
-  "gesamt": 0,
+  "gesamt": 7,
   "ausser_betrieb": 0,
-  "anlagen": [],
-  "weiter": null,
+  "anlagen": [
+    {
+      "kennung": "10988138",
+      "art": "aufzug",
+      "halt": "Köln Hbf",
+      "beschreibung": "Lastenaufzug Gleis 1",
+      "in_betrieb": true,
+      "aus_seit": null
+    },
+    {
+      "kennung": "10482243",
+      "art": "aufzug",
+      "halt": "Köln Hbf",
+      "beschreibung": "zu Gleis 1",
+      "in_betrieb": true,
+      "aus_seit": null
+    },
+    {
+      "kennung": "10801912",
+      "art": "aufzug",
+      "halt": "Köln Hbf",
+      "beschreibung": "zu Gleis 10/11",
+      "in_betrieb": true,
+      "aus_seit": null
+    }
+  ],
+  "weiter": "/api/v1/aufzuege?halt=K%C3%B6ln%20Hbf&art=aufzug&anzahl=3&ab_eintrag=3",
   "nennung": "Daten: oepnv.net, CC BY-SA 4.0, Quellen: https://oepnv.net/api/v1/daten. Die Daten der Deutschen Bahn (IRIS) kommen ohne Lizenzangabe und fallen nicht unter diese Lizenz."
 }

@@ -2,29 +2,43 @@
   "gefragt": {
     "linie": "RE5 · National Express"
   },
-  "von": "2026-12-18",
+  "von": "2026-12-17",
   "bis": "2026-12-20",
   "puenktlich_bis_min": 5,
   "gesamt": {
-    "puenktlich_prozent": 69.1,
-    "verspaetung_mittel_min": 7,
-    "ausgefallen_prozent": 3.6,
-    "halte": 948,
-    "halte_mit_echtzeit": 913
+    "puenktlich_prozent": 60.9,
+    "verspaetung_mittel_min": 7.4,
+    "ausgefallen_prozent": 4.8,
+    "halte": 3646,
+    "halte_mit_echtzeit": 3646
   },
   "je": "tag",
   "werte": [
     {
+      "wert": "2026-12-17",
+      "puenktlich_prozent": 54.6,
+      "verspaetung_mittel_min": 8.9,
+      "ausgefallen_prozent": 0,
+      "halte": 943,
+      "halte_mit_echtzeit": 943
+    },
+    {
       "wert": "2026-12-18",
-      "puenktlich_prozent": 69.1,
-      "verspaetung_mittel_min": 7,
-      "ausgefallen_prozent": 3.6,
+      "puenktlich_prozent": 55.6,
+      "verspaetung_mittel_min": 8.4,
+      "ausgefallen_prozent": 15.9,
       "halte": 948,
-      "halte_mit_echtzeit": 913
+      "halte_mit_echtzeit": 948
+    },
+    {
+      "wert": "2026-12-19",
+      "puenktlich_prozent": 56,
+      "verspaetung_mittel_min": 7.6,
+      "ausgefallen_prozent": 1.7,
+      "halte": 900,
+      "halte_mit_echtzeit": 900
     }
   ],
-  "hinweise": [
-    "Zahlen gibt es erst ab dem 2026-12-18."
-  ],
+  "hinweise": [],
   "nennung": "Daten: oepnv.net, CC BY-SA 4.0, Quellen: https://oepnv.net/api/v1/daten. Die Daten der Deutschen Bahn (IRIS) kommen ohne Lizenzangabe und fallen nicht unter diese Lizenz."
 }
