@@ -56,10 +56,7 @@ func (c *ClickHouse) FuelleNach(ctx context.Context, zone string, ganz bool, nac
 	n := 0
 	schritt := func(tabelle string, tag time.Time, baue func() error) error {
 		beginn := time.Now()
-		c.bauMu.Lock()
-		err := baue()
-		c.bauMu.Unlock()
-		if err != nil {
+		if err := c.allein(baue); err != nil {
 			return err
 		}
 		n++
@@ -69,10 +66,12 @@ func (c *ClickHouse) FuelleNach(ctx context.Context, zone string, ganz bool, nac
 		if !v.Nachfuellen {
 			continue
 		}
-		c.bauMu.Lock() // zwischen den Runden: Mitten in einer hätte eine Tabelle die neuen Zeilen schon und die andere nicht
-		soll, tage, err := c.abweichendVomTag(ctx, v.Tabelle)
-		c.bauMu.Unlock()
-		if err != nil {
+		var soll map[string]uint64
+		var tage []time.Time
+		if err := c.allein(func() (err error) { // zwischen den Runden: Mitten in einer hätte eine Tabelle die neuen Zeilen schon und die andere nicht
+			soll, tage, err = c.abweichendVomTag(ctx, v.Tabelle)
+			return err
+		}); err != nil {
 			return n, err
 		}
 		for _, tag := range tage {
@@ -105,6 +104,13 @@ func (c *ClickHouse) FuelleNach(ctx context.Context, zone string, ganz bool, nac
 		}
 	}
 	return n, c.GleicheAktuelleAb(ctx)
+}
+
+// allein ruft f auf, während niemand sonst verdichtete Tabellen schreibt.
+func (c *ClickHouse) allein(f func() error) error {
+	c.bauMu.Lock()
+	defer c.bauMu.Unlock() // auch nach einem Absturz: Der Faktenschreiber wartete sonst für immer
+	return f()
 }
 
 // WarteNachgefuellt wartet, bis ankunft_drittel und gleis_tag jeden Tag vor gestern kennen, höchstens so lang. Andere schwere

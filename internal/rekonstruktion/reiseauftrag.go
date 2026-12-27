@@ -4,13 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/nutzung"
 )
 
@@ -270,9 +269,8 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 // fange macht aus einem Absturz den Fehler err. Eine Rechnung läuft ohne Anfrage in eigenen Goroutinen; dort beendete ein
 // Absturz sonst den ganzen Dienst. Aufruf nur mit defer.
 func (a *Auskunft) fange(was string, err *error) {
-	if r := recover(); r != nil {
-		a.log.Error(was+" abgestürzt", "fehler", r, "stapel", string(debug.Stack()))
-		*err = fmt.Errorf("%s: Absturz: %v", was, r)
+	if r := recover(); r != nil { // nicht absturz.Fange: recover wirkt nur in der Funktion, die mit defer aufgerufen ist
+		*err = absturz.Melde(a.log, was, r)
 	}
 }
 

@@ -433,6 +433,22 @@ func (a *Auskunft) liesFahrzeugWege(p *Fahrplan, alt *fahrzeugWege) *fahrzeugWeg
 	return w
 }
 
+// liesWegeSicher ist liesFahrzeugWege in einer eigenen Goroutine: Stürzt es ab, bleiben die bisherigen Verläufe (alt) oder keine, und
+// weil ihr Stand nicht zur Datei passt, liest die nächste Prüfung (auskunft.karte_gleise_pruefen) sie noch einmal.
+func (a *Auskunft) liesWegeSicher(p *Fahrplan, alt *fahrzeugWege) (w *fahrzeugWege) {
+	var err error
+	defer func() {
+		if err == nil {
+			return
+		}
+		if w = alt; w == nil {
+			w = &fahrzeugWege{p: p}
+		}
+	}()
+	defer a.fange("Lesen der Verläufe", &err)
+	return a.liesFahrzeugWege(p, alt)
+}
+
 // fahrzeugWegeVon liefert die Verläufe zum Fahrplan p und liest sie beim ersten Aufruf (beide Dateien, einige Sekunden).
 // Liegt später eine neue Datei da, gelten die bisherigen Verläufe weiter, bis die neue gelesen ist.
 func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
@@ -446,14 +462,14 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 		l.p, l.fertig, l.w, l.geprueft = p, make(chan struct{}), nil, time.Now()
 		fertig := l.fertig
 		go func() {
-			w := a.liesFahrzeugWege(p, nil)
+			defer close(fertig)
+			w := a.liesWegeSicher(p, nil)
 			l.mu.Lock()
 			if l.p == p {
 				l.w = w
 			}
 			l.mu.Unlock()
 			a.wegeNeu(nil, w)
-			close(fertig)
 		}()
 	case l.w != nil && l.liest == nil && time.Since(l.geprueft) >= a.e.KarteGleisePruefen.D():
 		l.geprueft = time.Now()
@@ -461,7 +477,8 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 			gelesen := make(chan struct{})
 			l.liest = gelesen
 			go func() {
-				neu := a.liesFahrzeugWege(p, w)
+				defer close(gelesen)
+				neu := a.liesWegeSicher(p, w)
 				l.mu.Lock()
 				if l.p == p {
 					l.w = neu
@@ -474,7 +491,6 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 				l.mu.Lock()
 				l.liest = nil
 				l.mu.Unlock()
-				close(gelesen)
 			}()
 		}
 	}

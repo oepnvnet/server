@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
@@ -108,6 +109,7 @@ type Auskunft struct {
 	// streckenLaufen: Es rechnet gerade jemand
 	strecken       atomic.Pointer[fahrtStrecken]
 	streckenLaufen atomic.Bool
+	streckenErst   atomic.Int64 // Unix-Nanosekunden: Nach einem Absturz rechnet vorher niemand wieder
 }
 
 func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger) (*Auskunft, error) {
@@ -320,7 +322,10 @@ func (a *Auskunft) aktualisiereFahrplan(ctx context.Context) (err error) {
 }
 
 // tauscheFahrplan lädt die Version v neben dem bisherigen Fahrplan und setzt sie an seine Stelle.
-func (a *Auskunft) tauscheFahrplan(ctx context.Context, alt *Fahrplan, v string, heute Datum) error {
+//
+// Stürzt es ab, gilt der bisherige weiter, und der nächste Versuch folgt in wachsendem Abstand: Bis zum Tausch hängt nichts am neuen.
+func (a *Auskunft) tauscheFahrplan(ctx context.Context, alt *Fahrplan, v string, heute Datum) (err error) {
+	defer a.fange("Laden des Fahrplans", &err)
 	// Rechnet dabei noch eine Reise, reicht der Speicher nicht. Erst die Plätze, dann ladeMu: Eine rechnende Reise wartet selbst
 	// auf Tage, die unter ladeMu laden.
 	frei, err := a.plaetze.alle(ctx)
@@ -354,11 +359,16 @@ func (a *Auskunft) tauscheFahrplan(ctx context.Context, alt *Fahrplan, v string,
 		}
 	}
 	// Musterindex für Tafel, Karte und Suche, bevor die erste Anfrage kommt; neben den Fußwegen gebaut (je rund 1,3 s)
-	indexFertig := make(chan struct{})
-	go func() { p.index(); close(indexFertig) }()
+	indexFertig := make(chan error, 1)
+	go func() {
+		indexFertig <- absturz.Sicher(a.log, "Bau des Musterindex", func() error { p.index(); return nil })
+	}()
 	n := NeuesNetz(p, a.e)
 	n.gemeinde = a.gemeindeAn
-	<-indexFertig
+	if err := <-indexFertig; err != nil {
+		return err
+	}
+	r := NeuerRouter(p, n, a.e)
 	var namen *stationsnamen // gleich mit, damit gleichnamige Halte nach dem Tausch nicht ohne Stadt dastehen
 	if g := a.gemeinden.Load(); g != nil {
 		namen = baueStationsnamen(p, *g, float64(a.e.BahnhofUmkreis))
@@ -367,7 +377,7 @@ func (a *Auskunft) tauscheFahrplan(ctx context.Context, alt *Fahrplan, v string,
 		defer debug.FreeOSMemory() // nach dem Tausch: der alte Fahrplan ist dann frei
 	}
 	a.mu.Lock()
-	a.p, a.n, a.r = p, n, NeuerRouter(p, n, a.e)
+	a.p, a.n, a.r = p, n, r
 	a.tage, a.genutzt, a.versuche = map[Datum]*Zeitleiste{}, map[Datum]time.Time{}, map[tagSache]versuch{}
 	a.mu.Unlock()
 	if namen != nil {

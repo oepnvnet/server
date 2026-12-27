@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/gleise"
 	"github.com/oepnvnet/server/internal/zwischenspeicher"
@@ -254,7 +255,10 @@ func (a *Auskunft) fahrzeugeVoraus(ctx context.Context) {
 		if a.jetzt().Unix()-a.fahrzeuge.gefragt.Load() > int64(a.e.KarteFahrzeugeRuhe.D().Seconds()) {
 			continue
 		}
-		if _, err := a.fahrzeugStand(ctx, time.Unix(naechster, 0)); err != nil && ctx.Err() == nil {
+		if err := absturz.Sicher(a.log, "Rechnen der Fahrzeuge", func() error {
+			_, err := a.fahrzeugStand(ctx, time.Unix(naechster, 0))
+			return err
+		}); err != nil && ctx.Err() == nil {
 			a.log.Warn("Stand der Fahrzeugkarte nicht vorab gerechnet; die nächste Anfrage rechnet ihn", "fehler", err)
 		}
 	}

@@ -823,6 +823,15 @@ und rückblickend bestmöglich.
   immer nur eine: Die zweite bekommt `editor.fakten_schreiben = false`, sonst zählten verdichtete Tabellen doppelt.
 - Der zweite Stapel macht das beim Ausrollen selbst, siehe „Einrichten, ausrollen, zurück“ im Abschnitt „Zweiter Stapel“.
 
+### Abstürze
+
+Stürzt eine Anfrage oder eine Arbeit im Hintergrund ab, ist das nur ein Fehler dieser Anfrage oder dieses Durchlaufs
+(`internal/absturz`). Es gilt weiter, was vorher galt, und der nächste Durchlauf versucht es wieder. Im Log steht „… abgestürzt“ mit
+dem Stapel: `docker logs <container> 2>&1 | grep abgestürzt`.
+
+An zwei Stellen beendet ein Absturz mit Absicht den Dienst: beim Laden eines Tages und beim Schreiben der Fakten. Dort könnte ein halber
+Stand bleiben; nach dem Neustart prüft die Auskunft alles neu.
+
 ### Eingang mit Zwischenspeicher (vorbereitet, nicht in Betrieb)
 
 `deploy/proxy/cache/` enthält einen Eingang, der die Antworten der öffentlichen Seite nach ihren Köpfen

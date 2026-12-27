@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/api/vertrag"
 )
 
@@ -226,7 +228,12 @@ func (s *Server) Stdio(ctx context.Context, ein io.Reader, aus io.Writer, auslau
 		laufend[string(n.ID)] = stopp
 		mu.Unlock()
 		wg.Go(func() {
-			wert, f := s.bearbeite(actx, n, a)
+			var wert any
+			f := &fehler{internerFehler, "Interner Fehler.", nil, 500}
+			absturz.Sicher(slog.Default(), "Anfrage an den MCP-Server", func() error {
+				wert, f = s.bearbeite(actx, n, a)
+				return nil
+			})
 			abgebrochen := actx.Err() != nil
 			mu.Lock()
 			delete(laufend, string(n.ID))

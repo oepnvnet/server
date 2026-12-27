@@ -6,6 +6,7 @@
 package nutzung
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -22,6 +23,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/oepnvnet/server/internal/absturz"
 )
 
 // Schreiber nimmt die Summen entgegen (datenbank.ClickHouse).
@@ -247,7 +250,7 @@ func (z *Zaehler) schreibe(ctx context.Context) error {
 	if len(zeilen) == 0 || z.s == nil {
 		return nil
 	}
-	if err := z.s.Schreibe(ctx, "nutzung", zeilen); err != nil {
+	if err := absturz.Sicher(cmp.Or(z.log, slog.Default()), "Schreiben der Nutzungszahlen", func() error { return z.s.Schreibe(ctx, "nutzung", zeilen) }); err != nil {
 		z.mu.Lock()
 		for _, m := range gemerkt {
 			m.e.neu += m.a

@@ -101,7 +101,8 @@ type liveSpeicher struct {
 // Bei einem Fehler gilt der letzte Stand weiter, bis er eine Stunde alt ist.
 func (a *Auskunft) Live(ctx context.Context) (*Livestand, error) { return a.liveStand(ctx, true) }
 
-func (a *Auskunft) liveStand(ctx context.Context, besucher bool) (*Livestand, error) {
+func (a *Auskunft) liveStand(ctx context.Context, besucher bool) (_ *Livestand, err error) {
+	defer a.fange("Messen der Livezahlen", &err) // auch im Takt, ohne Anfrage
 	lq, ok := a.q.(LiveQuelle)
 	if !ok {
 		return nil, fmt.Errorf("Diese Auskunft hat keinen Zugriff auf die Aufzeichnung; die Livezahlen fehlen.")

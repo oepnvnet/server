@@ -177,12 +177,12 @@ func (a *Auskunft) Startzahlen(ctx context.Context) (*Startzahlen, error) {
 	return s.z, nil
 }
 
-func (a *Auskunft) berechneStart(ctx context.Context) (*Startzahlen, error) {
+func (a *Auskunft) berechneStart(ctx context.Context) (z *Startzahlen, err error) {
 	s := &a.start
 	defer func() { s.mu.Lock(); s.laeuft = false; s.mu.Unlock() }()
-	z := &Startzahlen{Autobahn: map[string]uint64{}}
+	defer a.fange("Rechnen der Startseite", &err) // läuft ohne Anfrage
+	z = &Startzahlen{Autobahn: map[string]uint64{}}
 	if sq, ok := a.q.(Statistikquelle); ok {
-		var err error
 		// Tage vor gestern ändern sich kaum noch: einmal je Stunde zählen, bei jedem Auffrischen nur heute und gestern
 		// (vorher alle auskunft.startseite_tage Tage je Minute: 79 Mio. gelesene Zeilen)
 		alt, frisch := a.alteTageszahlen(ctx, sq)
@@ -223,11 +223,11 @@ func (a *Auskunft) berechneStart(ctx context.Context) (*Startzahlen, error) {
 		}
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if alt := s.z; alt != nil {
 		zuwachsRaten(alt, z)
 	}
 	s.z, s.bis = z, a.jetzt().Add(a.e.StartseiteTakt.D())
-	s.mu.Unlock()
 	return z, nil
 }
 

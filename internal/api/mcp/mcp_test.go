@@ -24,6 +24,8 @@ func testServer() *Server {
 		switch q.Get("text") {
 		case "fehler":
 			return Ergebnis{Status: 429, Roh: []byte(`{"fehler":"Zu viele Fragen.","hilfe":"Warte 30 Sekunden.","art":"zu_viele"}`)}
+		case "absturz":
+			panic("kaputt")
 		case "warte":
 			<-ctx.Done()
 		}
@@ -175,6 +177,10 @@ func TestStdio(t *testing.T) {
 		t.Errorf("erste Antwort: %s", a)
 	}
 	fmt.Fprintln(schreib, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}`)
+	fmt.Fprintln(schreib, `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"suche","arguments":{"text":"absturz"},`+meta+`}}`)
+	if a := <-antworten; !strings.Contains(a, `"id":9`) || !strings.Contains(a, "-32603") { // der Server läuft weiter
+		t.Errorf("Antwort nach dem Absturz: %s", a)
+	}
 	fmt.Fprintln(schreib, `kein JSON`)
 	if a := <-antworten; !strings.Contains(a, "-32700") {
 		t.Errorf("Antwort auf Unlesbares: %s", a)
@@ -183,7 +189,7 @@ func TestStdio(t *testing.T) {
 	if err := <-ende; err != nil {
 		t.Error(err)
 	}
-	if strings.Contains(aus.String(), `"id":7`) || strings.Count(aus.String(), "\n") != 2 {
+	if strings.Contains(aus.String(), `"id":7`) || strings.Count(aus.String(), "\n") != 3 {
 		t.Errorf("Ausgabe: %s", aus.String())
 	}
 }
