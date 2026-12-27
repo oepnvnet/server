@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"compress/gzip"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -386,7 +387,7 @@ type wegeLaden struct {
 	fertig   chan struct{}
 	w        *fahrzeugWege
 	geprueft time.Time
-	liest    bool // eine neue Datei wird gerade gelesen
+	liest    chan struct{} // offen, solange jemand eine neue Datei liest, sonst nil
 }
 
 // dateiStand erkennt eine neue Datei an Zeitstempel und Größe; leer, wenn sie fehlt.
@@ -454,22 +455,26 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 			a.wegeNeu(nil, w)
 			close(fertig)
 		}()
-	case l.w != nil && !l.liest && time.Since(l.geprueft) >= a.e.KarteGleisePruefen.D():
+	case l.w != nil && l.liest == nil && time.Since(l.geprueft) >= a.e.KarteGleisePruefen.D():
 		l.geprueft = time.Now()
 		if w := l.w; w.veraltet(a.e.KarteStreckenDatei, a.e.KarteStrassenDatei) {
-			l.liest = true
+			gelesen := make(chan struct{})
+			l.liest = gelesen
 			go func() {
 				neu := a.liesFahrzeugWege(p, w)
 				l.mu.Lock()
 				if l.p == p {
 					l.w = neu
 				}
-				l.liest = false
 				l.mu.Unlock()
 				a.wegeNeu(w, neu)
 				// Stände und Kacheln vergangener Zeitpunkte zeigen sonst weiter die alten Verläufe und halten sie im Speicher
 				a.fahrzeuge.alt.Leere()
 				a.fahrzeuge.kacheln.Leere()
+				l.mu.Lock()
+				l.liest = nil
+				l.mu.Unlock()
+				close(gelesen)
 			}()
 		}
 	}
@@ -484,17 +489,32 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 	return l.w
 }
 
+// neueFahrzeugWege ist fahrzeugWegeVon für alles, was lange gilt: Liegt eine neue Datei da, wartet es, bis sie gelesen ist. Alle
+// warten auf dasselbe Lesen. Für den laufenden Stand taugt das nicht, er kommt in ein paar Sekunden ohnehin neu.
+func (a *Auskunft) neueFahrzeugWege(ctx context.Context, p *Fahrplan) (*fahrzeugWege, error) {
+	w := a.fahrzeugWegeVon(p)
+	l := &a.fahrzeuge.wege
+	l.mu.Lock()
+	gelesen := l.liest
+	l.mu.Unlock()
+	if gelesen == nil {
+		return w, nil
+	}
+	select {
+	case <-gelesen:
+		return a.fahrzeugWegeVon(p), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // wegeNeu meldet geladene Verläufe als Beiwerk: Sie bestimmen auch, wo ein Fahrzeug steht und in welcher Kachel.
 func (a *Auskunft) wegeNeu(alt, neu *fahrzeugWege) {
-	geladen := alt != nil
-	if !geladen {
+	if alt == nil {
 		alt = &fahrzeugWege{}
 	}
 	if neu.gleis != alt.gleis || neu.strasse != alt.strasse {
 		a.BeiwerkNeu()
-		if geladen && a.strecken.Load() != nil { // die Längen der Fahrten stammen aus denselben Dateien
-			a.rechneFahrtStrecken(neu.p)
-		}
 	}
 }
 
@@ -505,11 +525,12 @@ func (w *fahrzeugWege) fehlen(e einstellungen.Auskunft) bool {
 
 // veraltet sagt, ob eine der Dateien da ist und einen anderen Stand hat als beim Lesen.
 func (w *fahrzeugWege) veraltet(gleis, strasse string) bool {
-	neu := func(pfad string, gelesen dateiStand) bool {
-		jetzt := dateiStandVon(pfad)
-		return jetzt != dateiStand{} && jetzt != gelesen
-	}
-	return neu(gleis, w.gleisStand) || neu(strasse, w.strasseStand)
+	return neueDatei(gleis, w.gleisStand) || neueDatei(strasse, w.strasseStand)
+}
+
+func neueDatei(pfad string, gelesen dateiStand) bool {
+	jetzt := dateiStandVon(pfad)
+	return jetzt != dateiStand{} && jetzt != gelesen
 }
 
 func (n *wegNetz) anzahlPaare() int {

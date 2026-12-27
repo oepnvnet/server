@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/frische"
 	"github.com/oepnvnet/server/internal/gattung"
 )
 
@@ -81,14 +82,17 @@ type Statistikquelle interface {
 	Statistik(ctx context.Context, tage int, toleranz time.Duration, dienste []string, g gattung.Regeln) (*Startzahlen, error)
 }
 
-// alteZahlen sind die Zahlen der Tage vor gestern, gezählt am Tag stand.
+// alteZahlen sind die Zahlen der Tage vor gestern, gezählt am Tag stand. Sie gelten frische.Hoechstens und nur, bis der Faktenschreiber
+// einen Tag zurücksetzt (beiwerk).
 type alteZahlen struct {
 	stand     Datum
+	bis       time.Time
+	beiwerk   uint64
 	tage      []Tageszahl
 	gattungen []Gattungszahl
 }
 
-// alteTageszahlen liefert die Zahlen der Tage vor gestern (einmal am Tag gezählt) und wie viele Tage zurück die
+// alteTageszahlen liefert die Zahlen der Tage vor gestern (höchstens eine Stunde alt) und wie viele Tage zurück die
 // Statistik selbst zählen muss. Ohne Tageszahlquelle oder bei einem Fehler zählt die Statistik alle Tage.
 func (a *Auskunft) alteTageszahlen(ctx context.Context, sq Statistikquelle) (alteZahlen, int) {
 	tq, ok := sq.(Tageszahlquelle)
@@ -100,13 +104,13 @@ func (a *Auskunft) alteTageszahlen(ctx context.Context, sq Statistikquelle) (alt
 	s.mu.Lock()
 	alt := s.alt
 	s.mu.Unlock()
-	if alt.stand != heute {
+	if beiwerk, jetzt := a.beiwerk.Load(), a.jetzt(); alt.stand != heute || !jetzt.Before(alt.bis) || alt.beiwerk != beiwerk {
 		t, g, err := tq.Tageszahlen(ctx, a.e.StartseiteTage, 2, a.e.StartseiteToleranz.D(), a.gattungen)
 		if err != nil {
 			a.log.Warn("Zahlen der älteren Tage nicht gezählt; die Startseite zählt dann alle Tage", "fehler", err)
 			return alteZahlen{}, a.e.StartseiteTage
 		}
-		alt = alteZahlen{stand: heute, tage: t, gattungen: g}
+		alt = alteZahlen{stand: heute, bis: jetzt.Add(frische.Hoechstens), beiwerk: beiwerk, tage: t, gattungen: g}
 		s.mu.Lock()
 		s.alt = alt
 		s.mu.Unlock()
@@ -124,13 +128,21 @@ type startSpeicher struct {
 	fehler error         // warum die erste Rechnung keinen Stand ergab
 }
 
+// letzte liefert den letzten Stand, wenn er jünger ist als frische.Hoechstens, sonst nil. Aufruf mit gehaltenem s.mu.
+func (s *startSpeicher) letzte(jetzt time.Time) *Startzahlen {
+	if s.z == nil || jetzt.Sub(s.z.Stand) >= frische.Hoechstens {
+		return nil
+	}
+	return s.z
+}
+
 // Startzahlen liefert die Kennzahlen; neu berechnet höchstens alle auskunft.startseite_takt. Ein veralteter
-// Stand wird sofort geliefert und im Hintergrund erneuert, damit Besucher nie auf die Datenbank warten.
+// Stand wird sofort geliefert und im Hintergrund erneuert, damit Besucher nicht auf die Datenbank warten. Ist er älter als eine Stunde,
+// warten sie wie nach dem Start.
 func (a *Auskunft) Startzahlen(ctx context.Context) (*Startzahlen, error) {
 	s := &a.start
 	s.mu.Lock()
-	if s.z != nil {
-		z := s.z
+	if z := s.letzte(a.jetzt()); z != nil {
 		if a.jetzt().After(s.bis) && !s.laeuft {
 			s.laeuft = true
 			go a.berechneStart(context.WithoutCancel(ctx))
@@ -138,7 +150,7 @@ func (a *Auskunft) Startzahlen(ctx context.Context) (*Startzahlen, error) {
 		s.mu.Unlock()
 		return z, nil
 	}
-	// noch kein Stand: alle Anfragen warten auf dieselbe Rechnung, statt jede selbst zu zählen
+	// kein Stand: alle Anfragen warten auf dieselbe Rechnung, statt jede selbst zu zählen
 	warte := s.erste
 	if warte == nil {
 		warte = make(chan struct{})
@@ -159,7 +171,7 @@ func (a *Auskunft) Startzahlen(ctx context.Context) (*Startzahlen, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.z == nil {
+	if s.fehler != nil {
 		return nil, s.fehler
 	}
 	return s.z, nil
@@ -171,7 +183,7 @@ func (a *Auskunft) berechneStart(ctx context.Context) (*Startzahlen, error) {
 	z := &Startzahlen{Autobahn: map[string]uint64{}}
 	if sq, ok := a.q.(Statistikquelle); ok {
 		var err error
-		// Tage vor gestern ändern sich nicht mehr: einmal am Tag zählen, bei jedem Auffrischen nur heute und gestern
+		// Tage vor gestern ändern sich kaum noch: einmal je Stunde zählen, bei jedem Auffrischen nur heute und gestern
 		// (vorher alle auskunft.startseite_tage Tage je Minute: 79 Mio. gelesene Zeilen)
 		alt, frisch := a.alteTageszahlen(ctx, sq)
 		z, err = sq.Statistik(ctx, frisch, a.e.StartseiteToleranz.D(), a.e.BaustellenDienste, a.gattungen)
@@ -181,7 +193,7 @@ func (a *Auskunft) berechneStart(ctx context.Context) (*Startzahlen, error) {
 		if err != nil {
 			a.log.Warn("Zahlen der Startseite nicht berechnet; neuer Versuch beim nächsten Aufruf", "fehler", err)
 			s.mu.Lock()
-			alt := s.z
+			alt := s.letzte(a.jetzt())
 			s.mu.Unlock()
 			if alt != nil {
 				return alt, nil

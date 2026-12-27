@@ -69,9 +69,6 @@ func (a *Auskunft) vergissFahrplan(neu *Fahrplan) {
 	if fs := a.strecken.Load(); fs != nil && fs.p != neu {
 		a.strecken.CompareAndSwap(fs, nil)
 	}
-	if p := a.streckenFuer.Load(); p != nil && p != neu {
-		a.streckenFuer.CompareAndSwap(p, nil)
-	}
 	if x := a.stationen.Load(); x != nil && x.p != neu {
 		a.stationen.CompareAndSwap(x, nil)
 	}

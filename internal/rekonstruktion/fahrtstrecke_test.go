@@ -53,3 +53,51 @@ func TestFahrtStrecke(t *testing.T) {
 		t.Fatal("unbekannte Fahrt hat eine Länge")
 	}
 }
+
+// Die Längen gehören zu den Streckendateien, aus denen sie stammen: Kommt die erste, oder ersetzt sie eine andere, merkt das die nächste
+// Frage nach ihnen, auch wenn niemand nach Fahrzeugen fragt. Eine unlesbare oder fehlende ändert nichts.
+func TestLaengenFolgenDerDatei(t *testing.T) {
+	a := testAuskunft(t)
+	datei := filepath.Join(t.TempDir(), "strecken.json")
+	a.e.KarteStreckenDatei = datei
+	warte := func() float64 {
+		t.Helper()
+		for ende := time.Now().Add(5 * time.Second); !a.StreckenBereit(); time.Sleep(time.Millisecond) {
+			if time.Now().After(ende) {
+				t.Fatal("die Längen werden nicht fertig")
+			}
+		}
+		s, _ := a.FahrtStrecke(1000)
+		return s.WegMeter
+	}
+	if m := warte(); m != 0 {
+		t.Fatalf("ohne Datei: %.0f m Weg", m)
+	}
+	for _, x := range []struct {
+		inhalt string
+		soll   float64
+	}{
+		{`{"strecken":[{"von":"A","nach":"B","meter":15000}]}`, 15000}, // die erste Datei
+		{`{"strecken":[{"von":"A","nach":"B","meter":150000}]}`, 150000},
+		{`{"strecken":[{"von":"A","nach":"B","me`, 150000}, // halb kopiert
+		{`{"strecken":[{"von":"A","nach":"B","meter":1600}]}`, 1600},
+	} {
+		if err := os.WriteFile(datei, []byte(x.inhalt), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		vorher := a.Beiwerk()
+		if a.StreckenBereit() {
+			t.Errorf("%s: die alten Längen gelten weiter", x.inhalt)
+		}
+		if m := warte(); m != x.soll {
+			t.Errorf("%s: %.0f m Weg statt %.0f", x.inhalt, m, x.soll)
+		}
+		if a.Beiwerk() == vorher {
+			t.Errorf("%s: der Zähler steht", x.inhalt)
+		}
+	}
+	os.Remove(datei)
+	if !a.StreckenBereit() {
+		t.Error("ohne die Datei gelten die letzten Längen nicht weiter")
+	}
+}

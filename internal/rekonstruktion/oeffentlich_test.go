@@ -137,14 +137,30 @@ func TestAufzeichnungsbeginn(t *testing.T) {
 	if zq.abrufe != 1 {
 		t.Fatalf("Zwischenspeicher für auskunft.nachladen erwartet: %d Abrufe", zq.abrufe)
 	}
-	// Am nächsten Tag lässt er sich nicht lesen: Der vorige gilt weiter. Ohne einen ist er unbekannt.
-	zq.fehler, a.jetzt = errStoerung, func() time.Time { return heute.AddDate(0, 0, 1) }
-	if d, bekannt := a.aufzeichnungAb(context.Background()); !bekannt || d.Format(time.RFC3339) != "2026-10-06T02:09:03+02:00" {
-		t.Fatalf("nach einem Fehler: %v %v", d, bekannt)
+	// Er gilt eine Stunde ab dem Lesen, und nur, bis der Zähler des Beiwerks steigt
+	jetzt := heute
+	a.jetzt = func() time.Time { return jetzt }
+	frage := func(was, soll string, abrufe int, gilt time.Duration) {
+		t.Helper()
+		d, bis := a.aufzeichnungAb(context.Background())
+		if d.Format(time.RFC3339) != soll || zq.abrufe != abrufe || !bis.Equal(jetzt.Add(gilt)) {
+			t.Errorf("%s: %v, gilt noch %v, %d Abrufe", was, d, bis.Sub(jetzt), zq.abrufe)
+		}
 	}
+	const alt, neu = "2026-10-06T02:09:03+02:00", "2026-10-05T02:09:03+02:00"
+	a.BeiwerkNeu()
+	frage("Zähler", alt, 2, time.Hour)
+	zq.erster = zq.erster.AddDate(0, 0, -1) // ein früherer Tag kommt dazu
+	jetzt = heute.Add(59 * time.Minute)
+	frage("nach 59 Minuten", alt, 2, time.Minute)
+	jetzt = heute.Add(time.Hour)
+	frage("nach einer Stunde", neu, 3, time.Hour)
+	// Lässt er sich nicht lesen, gilt der vorige weiter, aber was aus ihm entsteht, nur eine Minute. Ohne einen gilt der Ersatz.
+	zq.fehler, jetzt = errStoerung, heute.AddDate(0, 0, 1)
+	frage("Fehler", neu, 4, time.Minute)
 	a.zeitraum.erster = time.Time{}
-	if _, bekannt := a.aufzeichnungAb(context.Background()); bekannt {
-		t.Fatal("ohne einen vorigen gilt der Ersatz als bekannt")
+	if d, bis := a.aufzeichnungAb(context.Background()); d.Equal(zq.erster) || !bis.Equal(jetzt.Add(time.Minute)) {
+		t.Errorf("Fehler ohne einen vorigen: %v, gilt noch %v", d, bis.Sub(jetzt))
 	}
 }
 

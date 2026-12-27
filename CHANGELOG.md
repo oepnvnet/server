@@ -5,6 +5,15 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Weitere Zahlen sind höchstens eine Stunde alt: die älteren Tage der Startseite, die Liste der Gemeinden der API und der Beginn der
+  Aufzeichnung. Bisher blieben sie sechs Stunden oder bis Mitternacht, auch wenn alte Tage dazukamen. Antwortet die Datenbank nicht, zeigt
+  die Startseite nach einer Stunde einen Fehler statt des letzten Stands.
+- Die Längen der Fahrten auf der Seite „Zahlen“ entstehen neu, sobald eine neue Datei mit Gleisen oder Straßen da ist, auch wenn niemand
+  die Karte öffnet. Fragt lange niemand nach Fahrzeugen, zeigt schon die erste Antwort zu einem alten Zeitpunkt die neuen Wege.
+- `auskunft.cache_abgeschlossen` und `cache_abgeschlossen_veraltet` dürfen höchstens `1h` sein. Mit einem größeren Wert startet der Dienst
+  nicht.
+- Der Eingang mit Zwischenspeicher (`deploy/proxy/cache`) liefert abgelaufene Antworten nur noch, solange die Auskunft es erlaubt.
+
 ## 0.18.38 (27.12.2026)
 
 - Kommen die Verspätung und der Ausfall einer Fahrt mit demselben Nachladen, steht sie in den Fakten nicht mehr als gefahren, wenn der

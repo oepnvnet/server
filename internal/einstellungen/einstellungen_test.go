@@ -623,6 +623,15 @@ func TestSucheGleichEinstellung(t *testing.T) {
 	erwarteFehler(t, err, "editor.suche_gleich", "weniger als zwei")
 }
 
+// Länger als eine Stunde darf kein Browser und kein Proxy eine Antwort behalten.
+func TestLebensdauerHoechstensEineStunde(t *testing.T) {
+	if _, err := Lade(schreibeDatei(t, "[auskunft]\ncache_abgeschlossen = \"1h\"\ncache_abgeschlossen_veraltet = \"1h\"\n"), nil); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Lade(schreibeDatei(t, "[auskunft]\ncache_abgeschlossen = \"24h\"\ncache_abgeschlossen_veraltet = \"61m\"\n"), nil)
+	erwarteFehler(t, err, "auskunft.cache_abgeschlossen = 24h", "auskunft.cache_abgeschlossen_veraltet = 1h1m0s", "0s bis 1h0m0s")
+}
+
 func TestZwischenspeicherEinstellungen(t *testing.T) {
 	e, err := Lade(schreibeDatei(t, "[editor]\nzwischenspeicher_max_mb = 64\nzwischenspeicher_nachlauf = \"30m\"\n"), nil)
 	if err != nil || e.Editor.ZwischenspeicherMaxMB != 64 || e.Editor.ZwischenspeicherNachlauf.D() != 30*time.Minute {

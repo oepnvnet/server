@@ -103,9 +103,9 @@ type Auskunft struct {
 	// stationen: Namen der Halte in den Fakten (benenneStationen), nil bis zur ersten Runde des Faktenschreibers
 	stationen atomic.Pointer[stationsnamen]
 	// strecken: Länge jeder Fahrt des Fahrplans (FahrtStrecke), bei der ersten Frage im Hintergrund gerechnet;
-	// streckenFuer: Fahrplan, für den das Rechnen läuft oder lief
-	strecken     atomic.Pointer[fahrtStrecken]
-	streckenFuer atomic.Pointer[Fahrplan]
+	// streckenLaufen: Es rechnet gerade jemand
+	strecken       atomic.Pointer[fahrtStrecken]
+	streckenLaufen atomic.Bool
 }
 
 func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger) (*Auskunft, error) {

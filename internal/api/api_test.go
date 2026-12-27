@@ -123,16 +123,20 @@ func (f *testFahrplan) APIReise(ctx context.Context, von, nach string, _, _ int,
 }
 
 type testZahlen struct {
-	fragen  []abfrage.Pfrage
-	belegt  chan struct{}
-	beginnt chan struct{}
-	fehler  error
+	mehrOrte func() ([]abfrage.Gemeinde, error) // statt der festen Liste
+	fragen   []abfrage.Pfrage
+	belegt   chan struct{}
+	beginnt  chan struct{}
+	fehler   error
 }
 
 func (t *testZahlen) Datenstand(context.Context) (string, string, error) {
 	return "2026-12-14", "2026-12-20", nil
 }
 func (t *testZahlen) Gemeinden(context.Context) ([]abfrage.Gemeinde, error) {
+	if t.mehrOrte != nil {
+		return t.mehrOrte()
+	}
 	return []abfrage.Gemeinde{{Name: "Köln", Kreis: "Kreisfreie Stadt Köln", Land: "Nordrhein-Westfalen", Halte: 9}, {Name: "Frankfurt am Main", Halte: 8}, {Name: "Frankfurt (Oder)", Halte: 3}}, nil
 }
 func (t *testZahlen) Puenktlichkeit(_ context.Context, f abfrage.Pfrage) (abfrage.Pkennzahlen, []abfrage.Pkennzahlen, error) {
@@ -692,4 +696,38 @@ func TestPauseNachReise(t *testing.T) {
 			t.Errorf("anderer Besucher: %d %s", w.Code, w.Body)
 		}
 	}
+}
+
+// Die Liste der Gemeinden gilt eine Stunde ab dem Lesen und nur, bis der Zähler des Beiwerks steigt, auch wenn die Datenbank nicht
+// antwortet.
+func TestGemeindenHoechstensEineStunde(t *testing.T) {
+	jetzt, liste, gelesen := time.Date(2026, 12, 16, 12, 0, 0, 0, berlin), []abfrage.Gemeinde{{Name: "Köln"}}, 0
+	var fehler error
+	f := &testFahrplan{uhr: func() time.Time { return jetzt }}
+	a := Neu(einstellungen.Vorgaben().API, "https://oepnv.example", f, &testZahlen{mehrOrte: func() ([]abfrage.Gemeinde, error) { gelesen++; return liste, fehler }}, slog.New(slog.DiscardHandler))
+	frage := func(was string, soll, abfragen int) {
+		t.Helper()
+		o, err := a.alleOrte(context.Background())
+		if len(o) != soll || (err != nil) != (soll == 0) || gelesen != abfragen {
+			t.Errorf("%s: %d Gemeinden, %v, %d Abfragen", was, len(o), err, gelesen)
+		}
+	}
+	frage("erste", 1, 1)
+	liste = append(liste, abfrage.Gemeinde{Name: "Bonn"})
+	jetzt = jetzt.Add(59 * time.Minute)
+	frage("nach 59 Minuten", 1, 1)
+	jetzt = jetzt.Add(time.Minute)
+	frage("nach einer Stunde", 2, 2)
+	liste = append(liste, abfrage.Gemeinde{Name: "Aachen"})
+	f.beiwerk++
+	frage("Zähler", 3, 3)
+	frage("danach", 3, 3)
+	fehler = errors.New("weg")
+	f.beiwerk++
+	jetzt = jetzt.Add(58 * time.Minute)
+	frage("Datenbank weg", 3, 4)
+	jetzt = jetzt.Add(time.Minute)
+	frage("fünf Minuten lang kein neuer Versuch", 3, 4)
+	jetzt = jetzt.Add(time.Minute)
+	frage("Datenbank weg, eine Stunde alt", 0, 5)
 }

@@ -18,11 +18,15 @@ type statistikQuelle struct {
 	*testQuelle
 	abrufe int
 	tage   int
+	fehler error
 }
 
 func (q *statistikQuelle) Statistik(_ context.Context, tage int, toleranz time.Duration, _ []string, _ gattung.Regeln) (*Startzahlen, error) {
 	q.abrufe++
 	q.tage = tage
+	if q.fehler != nil {
+		return nil, q.fehler
+	}
 	return &Startzahlen{
 		Tabellen: []TabellenZahl{{Name: "echtzeit_aenderung", Zeilen: 1000, Bytes: 2000}, {Name: "ankunft", Zeilen: 10, Bytes: 20}},
 		Tage:     []Tageszahl{{Tag: "2026-10-06", Halte: 100, MitEchtzeit: 80, Puenktlich: 90, MittelMin: 1.5, Ausfaelle: 2}},
@@ -110,6 +114,39 @@ func TestStartzahlenEinmalNachDemStart(t *testing.T) {
 	}
 }
 
+// Ein Stand gilt höchstens eine Stunde, auch wenn die Datenbank nicht antwortet oder lange niemand fragte.
+func TestStartzahlenHoechstensEineStunde(t *testing.T) {
+	a := testAuskunft(t)
+	q := &statistikQuelle{testQuelle: a.q.(*testQuelle)}
+	a.q = q
+	jetzt := a.jetzt()
+	a.jetzt = func() time.Time { return jetzt }
+	erster, err := a.Startzahlen(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	jetzt = jetzt.Add(3 * time.Hour) // niemand fragte
+	z, err := a.Startzahlen(context.Background())
+	if err != nil || z == erster || !z.Stand.Equal(jetzt) {
+		t.Fatalf("nach drei Stunden der Stand von %v, %v", z.Stand, err)
+	}
+	q.fehler = errStoerung
+	jetzt = jetzt.Add(59 * time.Minute)
+	if x, err := a.berechneStart(context.Background()); err != nil || x != z {
+		t.Errorf("Datenbank weg, Stand 59 Minuten alt: %v", err)
+	}
+	jetzt = jetzt.Add(time.Minute)
+	for range 2 {
+		if x, err := a.Startzahlen(context.Background()); err == nil {
+			t.Errorf("Datenbank weg, nach einer Stunde noch der Stand von %v", x.Stand)
+		}
+	}
+	q.fehler = nil
+	if x, err := a.Startzahlen(context.Background()); err != nil || !x.Stand.Equal(jetzt) {
+		t.Errorf("Datenbank wieder da: %v", err)
+	}
+}
+
 func TestStartzahlenOhneStatistik(t *testing.T) {
 	a := testAuskunft(t)
 	z, err := a.Startzahlen(context.Background())
@@ -147,7 +184,7 @@ func TestStartzahlenRaten(t *testing.T) {
 	}
 }
 
-// mit Tageszahlquelle: Tage vor gestern einmal am Tag gezählt, sonst nur heute und gestern
+// mit Tageszahlquelle: Tage vor gestern höchstens einmal je Stunde gezählt, sonst nur heute und gestern
 type tageszahlQuelle struct {
 	statistikQuelle
 	alteAbrufe int
@@ -160,7 +197,7 @@ func (q *tageszahlQuelle) Tageszahlen(_ context.Context, von, bis int, _ time.Du
 	return []Tageszahl{{Tag: "2026-10-04", Halte: 50}}, []Gattungszahl{{Tag: "2026-10-04", Bereich: "Fernverkehr", Halte: 5}}, nil
 }
 
-func TestStartzahlenAlteTageEinmalAmTag(t *testing.T) {
+func TestStartzahlenAlteTageEinmalJeStunde(t *testing.T) {
 	a := testAuskunft(t)
 	sq := &tageszahlQuelle{statistikQuelle: statistikQuelle{testQuelle: a.q.(*testQuelle)}}
 	a.q = sq
@@ -168,10 +205,14 @@ func TestStartzahlenAlteTageEinmalAmTag(t *testing.T) {
 	jetzt := a.jetzt()
 	for i, f := range []struct {
 		vor    time.Duration
+		neu    bool // der Faktenschreiber setzte einen Tag zurück
 		alte   int
 		frisch int
-	}{{0, 1, 1}, {time.Minute, 1, 1}, {24 * time.Hour, 2, 1}} {
+	}{{0, false, 1, 1}, {59 * time.Minute, false, 1, 1}, {time.Hour, false, 2, 1}, {61 * time.Minute, true, 3, 1}, {62 * time.Minute, false, 3, 1}, {24 * time.Hour, false, 4, 1}} {
 		a.jetzt = func() time.Time { return jetzt.Add(f.vor) }
+		if f.neu {
+			a.BeiwerkNeu()
+		}
 		z, err := a.berechneStart(context.Background())
 		if err != nil {
 			t.Fatal(err)

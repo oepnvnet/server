@@ -159,6 +159,11 @@ func (a *Auskunft) fahrzeugStand(ctx context.Context, t time.Time) (*fahrzeugSta
 	if laufend {
 		s.gefragt.Store(a.jetzt().Unix())
 	}
+	if !laufend { // vor dem Platz: Der laufende Stand soll nicht auf eine Datei warten
+		if _, err := a.neueFahrzeugWege(ctx, p); err != nil {
+			return nil, err
+		}
+	}
 	hole := func() (*fahrzeugStand, bool) {
 		var x *fahrzeugStand
 		ok := false
