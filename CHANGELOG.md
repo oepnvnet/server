@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.43 (27.12.2026)
+
 - Ein Absturz im Hintergrund beendet nicht mehr die ganze Auskunft: Wege der Karte, Längen der Fahrten, NINA, Zahlen der Startseite,
   Livezahlen, ein neuer Fahrplan, Fahrplan- und Tagesdatei, nächtliche Reisen, Nachfüllen, Nutzungszahlen, Länder-Sperre und Grenzen. Es
   gilt weiter, was vorher galt, der Stapel steht im Log, und der nächste Durchlauf versucht es wieder. Beim Laden eines Tages und beim
