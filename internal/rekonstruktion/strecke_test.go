@@ -89,7 +89,7 @@ func TestGleisStrecken(t *testing.T) {
 	if err := gleise.Schreibe(pfad, &gleise.Datei{Strecken: []gleise.Strecke{{Von: "C", Nach: "A", Meter: 22500, Stufen: []string{gleise.Kodiere(fein), gleise.Kodiere(grob)}}}}); err != nil {
 		t.Fatal(err)
 	}
-	g := a.gleisStreckenVon(p)
+	g := a.gleisStreckenVon(context.Background(), p)
 	ia, ic := p.HaltNach["A"], p.HaltNach["C"]
 	v := g.gleisVerlauf(ia, ic, 0)
 	if len(v) != 5 || v[0] != [2]float64{13.0, 52.0} || v[4] != [2]float64{13.0, 52.2} {

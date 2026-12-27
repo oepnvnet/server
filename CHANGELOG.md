@@ -5,6 +5,13 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Karte, Prognosen und einzelne Reisen an abgeschlossenen Tagen: Gleiche Fragen zur selben Zeit rechnen einmal statt jede für sich. Die
+  übrigen warten auf das Ergebnis (#213).
+- Eine neue Datei mit Gleisen liest eine Anfrage statt aller, die gerade warten, und danach rechnet alles nur einmal neu. Eine unlesbare
+  Datei versucht die Auskunft erst nach `auskunft.karte_gleise_pruefen` wieder (#213).
+- Auch ein Absturz bei der Suche nach einem neuen Fahrplan beendet die Auskunft nicht mehr, und die Livezahlen zeigen nach einem den
+  letzten Stand, wie nach einem Fehler der Datenbank.
+
 ## 0.18.43 (27.12.2026)
 
 - Ein Absturz im Hintergrund beendet nicht mehr die ganze Auskunft: Wege der Karte, Längen der Fahrten, NINA, Zahlen der Startseite,

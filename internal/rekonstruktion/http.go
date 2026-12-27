@@ -402,7 +402,7 @@ func (a *Auskunft) tafelHTTP(w http.ResponseWriter, r *http.Request) {
 	if q.Get("verkehr") != "" {
 		verkehr = verkehrAus(q.Get("verkehr"))
 	}
-	if a.kenntFertiges(w, r) {
+	if a.kenntFertiges(w, r, t) {
 		return
 	}
 	ctx, s := a.mitHerkunft(r.Context())
@@ -436,7 +436,7 @@ func (a *Auskunft) reiseHTTP(w http.ResponseWriter, r *http.Request) {
 		schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})
 		return
 	}
-	if a.kenntFertiges(w, r) {
+	if a.kenntFertiges(w, r, ab) {
 		return
 	}
 	ctx, s := a.mitHerkunft(r.Context())
@@ -467,8 +467,12 @@ func (a *Auskunft) lebensdauern() frische.Lebensdauern {
 
 // kenntFertiges schreibt 304, wenn der Browser oder Proxy die Antwort schon mit dem ETag aus datenVersion hat. Den bekam er nur, wenn sie
 // aus endgültigen Tagen entstand (kopf); dann stimmt sie noch, und niemand muss rechnen. Das geht höchstens eine Stunde lang gut
-// (frische.Hoechstens), danach rechnet die nächste Frage neu.
-func (a *Auskunft) kenntFertiges(w http.ResponseWriter, r *http.Request) bool {
+// (frische.Hoechstens), danach rechnet die nächste Frage neu. t ist der Zeitpunkt, nach dem sie fragt: Gestern und heute sind immer
+// noch offen, da gibt es keinen solchen ETag, und niemand baut ihn umsonst.
+func (a *Auskunft) kenntFertiges(w http.ResponseWriter, r *http.Request, t time.Time) bool {
+	if a.jetzt().Sub(t) < 24*time.Hour {
+		return false
+	}
 	v, ok := a.datenVersion()
 	return ok && frische.Vorab(w, r, v, a.jetzt())
 }

@@ -82,7 +82,12 @@ type kartenSpeicher struct {
 	netz  *Streckennetz
 	gleis *gleisStrecken
 	// berechnete Lagen je Minute, Wissen und Verkehr, begrenzt nach Bytes (auskunft.karte_zwischenspeicher_mb)
-	lagen *zwischenspeicher.Speicher[kartenSchluessel, gemerkt[*Kartenlage]]
+	lagen   *zwischenspeicher.Speicher[kartenSchluessel, gemerkt[*Kartenlage]]
+	gleiche rechnungen[kartenSchluessel, *Kartenlage]
+	// gleisLesen hält, wer die Streckendatei liest (gleisStreckenVon); kaputt und kaputtUm: ihr Stand, als sie zuletzt nicht lesbar war
+	gleisLesen sync.Mutex
+	kaputt     dateiStand
+	kaputtUm   time.Time
 }
 
 // groesse schätzt den Speicher einer Lage: je Halt Eintrag und Zähler, je Abschnitt Eintrag, Zähler und die Map der
@@ -243,11 +248,11 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 		}
 		drin = func(h int32) bool { return imRahmen(p.Halte[h], *rahmen) }
 	}
-	a.gleisStreckenVon(p) // eine neue Datei hebt den Zähler des Beiwerks, bevor die Rechnung ihn liest
-	return merke(ctx, a, p, sch.bis > 0, func() (gemerkt[*Kartenlage], bool) { return a.karte.lagen.Hole(sch) },
+	a.gleisStreckenVon(ctx, p) // eine neue Datei hebt den Zähler des Beiwerks, bevor die Rechnung ihn liest
+	return merke(ctx, a, p, &a.karte.gleiche, sch, sch.bis > 0, func() (gemerkt[*Kartenlage], bool) { return a.karte.lagen.Hole(sch) },
 		func(x gemerkt[*Kartenlage]) { a.karte.lagen.Lege(sch, x, x.wert.groesse()) },
 		func(ctx context.Context) (*Kartenlage, error) {
-			gleis := a.gleisStreckenVon(p)
+			gleis := a.gleisStreckenVon(ctx, p)
 			brauchtWege(ctx, gleis == nil && a.e.KarteStreckenDatei != "")
 			return a.rechneLage(ctx, p, a.streckennetz(p), gleis, t, ist, verkehr, muster, drin, bisJetzt)
 		})
