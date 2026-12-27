@@ -83,6 +83,29 @@ func TestKreiszahlen(t *testing.T) {
 	}
 }
 
+func TestGemeindezahlen(t *testing.T) {
+	z, err := Gemeindezahlen("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	werte := map[string]float64{}
+	for _, g := range z {
+		werte[g.Merkmal+"|"+g.AGS] = g.Wert
+	}
+	// zwei Merkmale für alle rund 10.900 Gemeinden, auch die ohne Ampel
+	if len(werte) != len(z) || len(z) < 21000 {
+		t.Fatalf("%d Zeilen, %d verschieden", len(z), len(werte))
+	}
+	// Berlin zählt selbst über 2.000 Ampelanlagen
+	if b := werte["ampeln|11000000"]; b < 2000 || b > 2800 {
+		t.Errorf("Berlin: %v Ampeln", b)
+	}
+	// ein eigener Ordner ohne die Tabelle hält den Umweltlauf nicht auf
+	if z, err := Gemeindezahlen(t.TempDir()); err != nil || len(z) != 0 {
+		t.Errorf("Ordner ohne Tabelle: %d Zeilen, %v", len(z), err)
+	}
+}
+
 func TestNaechster(t *testing.T) {
 	orte := []Punkt{{"kassel", 51.297, 9.444}, {"goettingen", 51.500, 9.951}}
 	n := Naechster([]Punkt{{"06611000", 51.3127, 9.4797}, {"03159016", 51.5413, 9.9158}, {"09162000", 48.137, 11.575}}, orte, 30000)
