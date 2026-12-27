@@ -43,6 +43,7 @@ in Konfiguration, Datenformat oder API.
   meist spätestens alle 20 Minuten, solange dort Züge fahren.
   Neue Einstellungen unter `quellen.iris`: `gross_ab`, `gross_abstand`, `voll_abstand`, `vor_halt`, `hoechst_abstand`, `ruhe_abstand`;
   `pro_takt` zählt jetzt Abrufe statt Bahnhöfe.
+
 ## 0.18.24 (25.12.2026)
 
 - Neuaufbau: `tauschen` wartet, bis jeder der letzten Tage endgültige Zeilen hat, und hält den Schreiber erst nach einer ganzen Runde

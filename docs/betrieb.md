@@ -1508,9 +1508,12 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
   kommt in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit dem, was
   er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch hängt, bricht dafür ab.
 - Endgültige Fahrten liest der Faktenschreiber nur zwischen zwei ganzen Abrufen, je `editor.schreib_stapel` Zeilen; ein Nachladen, das
-  dann beginnt, wartet so lange. Scheitert eins, während sie entstehen, schreibt die nächste Runde sie noch einmal (Log „lud die
-  Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages, der vorbei ist, warten,
-  bis er geschlossen ist.
+  dann beginnt, wartet so lange. Scheitert eins, während sie entstehen, auch noch beim Schreiben der letzten Zeilen, schreibt die
+  nächste Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“).
+- Bricht das Lesen aus IRIS oder von Ausfällen ganzer Fahrten ab, verfällt, was noch nicht vollständig gelesen ist: Zu einem Ausfall
+  fehlt sonst vielleicht die Rücknahme oder die Fahrt, die an seiner Stelle fährt. Große IRIS-Abfragen übernimmt die Auskunft in
+  Stapeln von 200.000 Meldungen; fertige Stapel bleiben.
+- Die letzten Fahrten eines Tages, der vorbei ist, warten, bis er geschlossen ist.
 - Der Faktenschreiber schreibt jeden Tag für sich. Scheitert einer, während andere gelingen, kommt er nach ihnen wieder dran,
   höchstens eine Stunde später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt.
 
