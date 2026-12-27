@@ -54,6 +54,7 @@ func TestVerdraengeLaesstOffeneTage(t *testing.T) {
 		a.tage[d], a.genutzt[d] = NeueZeitleiste(d), time.Now().Add(time.Duration(i-10)*time.Minute)
 		if d < heute-1 {
 			a.tage[d].Abschliessen()
+			a.tage[d].endgueltig.Store(true)
 		}
 	}
 	a.verdraenge(heute - 3)

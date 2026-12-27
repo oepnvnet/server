@@ -184,6 +184,12 @@ letzte_tage() {
     FROM $NEU.ankunft_lauf WHERE tag BETWEEN '$1' AND '$2' GROUP BY tag)"
 }
 
+# ohne_feste AB HEUTE: die Tage ohne endgültige Zeilen
+ohne_feste() {
+  frage "SELECT arrayStringConcat(arraySort(groupArray(toString(p.tag))), ', ') FROM (SELECT toDate('$1') + number AS tag FROM numbers(dateDiff('day', toDate('$1'), toDate('$2')) + 1)) AS p
+    LEFT JOIN (SELECT tag, argMax(bis, geschrieben) AS b FROM $NEU.ankunft_lauf GROUP BY tag) AS l ON l.tag = p.tag WHERE NOT l.b > '2000-01-01'"
+}
+
 # schlechte_gleise PLAN [offen]: Tage aus PLAN, an denen gleis_tag nicht dieselben Halte und Gleiswechsel zählt wie iris_plan und
 # iris_aenderung. Gerechnet mit derselben Abfrage wie in der Auskunft (datenbank.GleisHalte, TestNeuaufbauPrueftJedeTabelle):
 # Der Abdruck in gleis_tag taugt nicht dafür, er ändert sich auch, wenn ClickHouse nur Zeilen zusammenlegt. Mit „offen“ genügt,
@@ -250,7 +256,7 @@ schlechte_fakten_block() {
     WHERE grund != '' ORDER BY p.tag"
 }
 
-# unfertig VON BIS: Zahl der Tage, die noch nicht abgeschlossen, nicht ganz verdichtet oder für Auswertungen nicht vollständig sind
+# unfertig VON BIS [WAS]: Zahl der Tage (oder WAS, etwa welche), die noch nicht abgeschlossen, nicht ganz verdichtet oder für Auswertungen nicht vollständig sind
 # (billig, für die Warteschleife)
 unfertig() {
   local t weicht="" joins=""
@@ -258,13 +264,20 @@ unfertig() {
     weicht="$weicht OR a.n != $t.h"
     joins="$joins LEFT JOIN (SELECT tag, $([ "$t" = ankunft_aktuell ] && echo 'count()' || echo 'sum(halte)') AS h FROM $NEU.$t WHERE tag BETWEEN '$1' AND '$2' GROUP BY tag) AS $t ON $t.tag = p.tag"
   done
-  frage "SELECT count() FROM (SELECT toDate('$1') + number AS tag FROM numbers(dateDiff('day', toDate('$1'), toDate('$2')) + 1)) AS p
+  frage "SELECT ${3:-count()} FROM (SELECT toDate('$1') + number AS tag FROM numbers(dateDiff('day', toDate('$1'), toDate('$2')) + 1)) AS p
     LEFT JOIN (SELECT tag, argMax(abgeschlossen, geschrieben) AS fertig FROM $NEU.ankunft_lauf GROUP BY tag) AS l ON l.tag = p.tag
     LEFT JOIN (SELECT tag, count() AS n FROM $NEU.ankunft WHERE tag BETWEEN '$1' AND '$2' GROUP BY tag) AS a ON a.tag = p.tag
     $joins
     LEFT JOIN (SELECT betriebstag AS tag, 1 AS da FROM $NEU.iris_plan WHERE betriebstag BETWEEN '$1' AND '$2' GROUP BY tag) AS i ON i.tag = p.tag
     LEFT JOIN (SELECT tag, 1 AS da FROM $NEU.gleis_tag GROUP BY tag) AS g ON g.tag = p.tag
     WHERE l.fertig != 1$weicht OR i.da > g.da"
+}
+
+# mit_luecken: was /health der Auskunft des Neuaufbaus über Tage sagt, deren Echtzeit noch nie ganz lud; ihre Fakten schließen erst danach,
+# spätestens drei Tage nach ihrem Ende. Leer, wenn es keine gibt oder sie nicht antwortet
+mit_luecken() {
+  curl -s --max-time 10 "http://127.0.0.1:${NEU_PORT_AUSKUNFT:-18292}/health" 2>/dev/null \
+    | python3 -c 'import json, sys; print("; ".join(json.load(sys.stdin).get("luecken") or []))' 2>/dev/null || true
 }
 
 # verwerfen TAG…: Fakten, Stand und Tagesdatei dieser Tage im Neuaufbau löschen; der nächste Lauf schreibt sie neu. Die
@@ -336,7 +349,7 @@ pruefen() {
 
 fakten() {
   gibt_db $NEU || fehler "$NEU gibt es nicht. Beginnen mit „beginnen“."
-  local letzter p schlecht runde weg geholt von bis offen vorher seit laengste ziel gleise
+  local letzter p schlecht runde weg geholt von bis offen vorher seit laengste ziel gleise luecken
   letzter=$(date -u -d "-$NEU_OFFEN_TAGE days" +%F)
   laengste=$(laengste_fahrt)
   ziel=$(ende_von "$letzter" "$laengste")
@@ -376,7 +389,8 @@ fakten() {
           vorher=$offen seit=$(date +%s)
         elif [ $(($(date +%s) - seit)) -gt "$NEU_STILLSTAND" ]; then
           dcn logs --tail 20 auskunft >&2 || true
-          fehler "Seit $NEU_STILLSTAND s kein fertiger Tag (Protokoll oben). Danach erneut „fakten“ aufrufen; gute Tage bleiben."
+          luecken=$(mit_luecken)
+          fehler "Seit $NEU_STILLSTAND s kein fertiger Tag (Protokoll oben). Offen: $(unfertig "$von" "$bis" "arrayStringConcat(arraySort(groupArray(toString(p.tag))), ', ')").${luecken:+ $luecken.} Danach erneut „fakten“ aufrufen; gute Tage bleiben."
         fi
       done
       dcn stop auskunft >/dev/null 2>&1
@@ -557,7 +571,7 @@ rette() {
 tauschen() {
   gibt_db $NEU || fehler "$NEU gibt es nicht."
   gibt_db $ALT && fehler "$ALT gibt es noch; erst wegräumen."
-  local letzter ab gestern heute p schlecht offene beginn seit vorher jetzt versuch deckt ziel ende
+  local letzter ab gestern heute p schlecht offene beginn seit vorher jetzt versuch deckt ziel ende luecken
   if [ -n "$(docker ps -q --filter name=oepnv-zweit-auskunft-b-)" ]; then fehler "Ein Ausrollen blieb unfertig, auskunft-b läuft noch. Erst ausrollen.sh."; fi
   dc config -q || fehler "compose.yml oder .env sind ungültig (Meldung oben), nichts getauscht."
   # sonst ließe sich nach dem Tausch nicht unterscheiden, ob er schuld ist
@@ -603,7 +617,8 @@ tauschen() {
       fi
       if [ "$(date +%s)" -ge "$ende" ] || [ $(($(date +%s) - seit)) -gt "$NEU_STILLSTAND" ]; then
         dcn logs --tail 20 auskunft >&2 || true
-        fehler "Die letzten Tage werden nicht fertig: ${jetzt%%$'\t'*} von $NEU_OFFEN_TAGE mit endgültigen Zeilen nach $((($(date +%s) - ende + NEU_SCHREIBEN) / 60)) min (Grenze NEU_SCHREIBEN $((NEU_SCHREIBEN / 60)) min), seit $((($(date +%s) - seit) / 60)) min nichts Neues (Protokoll oben; Rückstand: $(rueckstand $(($(date +%s) - 600)) | paste -sd,)). Nichts getauscht."
+        luecken=$(mit_luecken)
+        fehler "Die letzten Tage werden nicht fertig: ${jetzt%%$'\t'*} von $NEU_OFFEN_TAGE mit endgültigen Zeilen nach $((($(date +%s) - ende + NEU_SCHREIBEN) / 60)) min (Grenze NEU_SCHREIBEN $((NEU_SCHREIBEN / 60)) min), seit $((($(date +%s) - seit) / 60)) min nichts Neues. Ohne endgültige Zeilen: $(ohne_feste "$ab" "$heute").${luecken:+ $luecken.} (Protokoll oben; Rückstand: $(rueckstand $(($(date +%s) - 600)) | paste -sd,)). Nichts getauscht."
       fi
     done
     dcn stop auskunft verarbeiter >/dev/null 2>&1
