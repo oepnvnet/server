@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.34 (27.12.2026)
+
 ## 0.18.33 (27.12.2026)
 
 - Fernzüge behalten ihre Gattung, auch wenn sie in den letzten Tagen nicht fuhren: Der ICE 1525 vom 18. Dezember hieß nach Weihnachten
