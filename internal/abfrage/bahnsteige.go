@@ -74,7 +74,7 @@ func (d *Dienst) BahnsteigeAm(ctx context.Context, f Musterfrage) (*Bahnsteige, 
 	}
 	if len(evas) == 0 {
 		ant.Hinweis = fmt.Sprintf("Für %s liegen keine Angaben zu Bahnsteigen vor. Sie kommen von der DB InfraGO und gibt es nur für Bahnhöfe der DB.", b)
-		d.inSpeicher(schluessel, ant, bis)
+		d.inSpeicher(schluessel, ant, von, bis)
 		return ant, nil
 	}
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageBahnsteigeAm, `WITH b AS (SELECT stopplace_id FROM netex_bahnhof WHERE stopplace_id IN (SELECT stopplace_id FROM netex_bahnhof WHERE eva IN (@evas))
@@ -107,7 +107,7 @@ FROM netex_steig AS s INNER JOIN j ON j.stopplace_id = s.stopplace_id AND j.ab =
 	} else {
 		ant.Hinweis = fmt.Sprintf("Die DB InfraGO nennt für %s noch keine Bahnsteige. Die Angaben kommen einmal am Tag.", b)
 	}
-	d.inSpeicher(schluessel, ant, bis)
+	d.inSpeicher(schluessel, ant, von, bis)
 	return ant, nil
 }
 

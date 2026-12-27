@@ -49,7 +49,7 @@ type testLeser struct {
 }
 
 func (l *testLeser) Zeilen(_ context.Context, _ *datenbank.Abfrage, sql string, _ ...any) (driver.Rows, error) {
-	if strings.Contains(sql, "HAVING argMax(abgeschlossen") { // Stand der abgeschlossenen Tage (Zwischenspeicher): keine, zählt nicht mit
+	if strings.Contains(sql, "argMax(abgeschlossen") { // Stand der Tage (Zwischenspeicher): keiner, zählt nicht mit
 		return &testZeilen{}, nil
 	}
 	l.n.Add(1)

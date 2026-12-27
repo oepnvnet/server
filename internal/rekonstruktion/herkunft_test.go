@@ -55,8 +55,8 @@ func lange(x tagAntwort) bool {
 	return strings.HasPrefix(x.dauer, "public, max-age=86400,") || strings.HasPrefix(x.dauer, "public, max-age=3600,")
 }
 
-// herkunftBetrieb ist eine Auskunft acht Tage nach dem Testtag. F1 und F5 kommen eine Minute später an, das erste Nachholen des
-// Testtags scheitert, wenn scheitert das sagt.
+// herkunftBetrieb ist eine Auskunft acht Tage nach dem Testtag. F1 und F5 kommen eine Minute später an, und der Testtag
+// bleibt nach dem ersten Laden offen, wenn scheitert das sagt: Es ist nicht festzustellen, ob dabei noch etwas ankam.
 func herkunftBetrieb(t *testing.T, scheitert bool) (*Fahrplan, *betrieb) {
 	p, q := einfacheQuelle(t)
 	q.meldungen = []betriebsMeldung{melde(p, testTag, 0, 2, uhr(8, 0), uhr(8, 0), 1), melde(p, testTag, 4, 1, uhr(8, 0), uhr(8, 0), 1)}
@@ -67,7 +67,7 @@ func herkunftBetrieb(t *testing.T, scheitert bool) (*Fahrplan, *betrieb) {
 		t.Fatal(err)
 	}
 	q.stoere = func(was string, d Datum) error {
-		if scheitert && was == "nachladen" && d == testTag {
+		if scheitert && was == "zaehlen" && d == testTag {
 			scheitert = false
 			return errStoerung
 		}
@@ -103,6 +103,9 @@ func (b *betrieb) schliesseTesttag() {
 			b.t.Error(err)
 		}
 	}
+	b.a.mu.RLock()
+	z = b.a.tage[testTag]
+	b.a.mu.RUnlock()
 	if !z.endgueltig.Load() {
 		b.t.Error("der Testtag schließt nicht")
 	}
@@ -252,5 +255,160 @@ func TestFertigeTageRechnenEinmal(t *testing.T) {
 		if b.a.karte.lagen.Laenge() != lagen || b.a.reisen.Laenge() != reisen || zaehlerStaende.Load() != staende {
 			t.Errorf("%s legt noch einmal ab", name)
 		}
+	}
+}
+
+// Eine Frage gilt auf die Minute: Mit Sekunden gestellt, bekommt sie dieselbe Antwort, und sie hinterlässt im Speicher keine, die
+// um diese Sekunden verschoben ist.
+func TestFrageGiltAufDieMinute(t *testing.T) {
+	p, _ := einfacheQuelle(t)
+	for name, pfad := range tagFragen(p) {
+		mit := strings.NewReplacer("%2008:00", "%2008:00:40", "%2008:20", "%2008:20:40").Replace(pfad)
+		if mit == pfad {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, b := herkunftBetrieb(t, false)
+			_, erste := b.frage(mit, "")
+			_, zweite := b.frage(pfad, "")
+			if _, soll := b.frisch().frage(pfad, ""); erste.inhalt != soll.inhalt || zweite.inhalt != soll.inhalt {
+				t.Errorf("mit Sekunden:\n%s\ndanach ohne:\n%s\nstatt\n%s", erste.inhalt, zweite.inhalt, soll.inhalt)
+			}
+		})
+	}
+	_, b := herkunftBetrieb(t, false)
+	b.vor(40 * time.Second)
+	for _, pfad := range []string{"/karte/lage?", "/karte/tafel?bahnhof=Christusplatz"} { // ohne Zeit: jetzt, auch auf die Minute
+		if _, x := b.frage(pfad, ""); !strings.Contains(x.inhalt, `"zeit":"`+b.jetzt.Truncate(time.Minute).In(b.a.zone).Format(time.RFC3339)+`"`) {
+			t.Errorf("%s: %.300s", pfad, x.inhalt)
+		}
+	}
+}
+
+// nebenQuelle ist eine Quelle, deren Gleise und Meldungen auf Wunsch fehlen.
+type nebenQuelle struct {
+	*betriebsQuelle
+	gleise, meldungen error
+}
+
+func (q *nebenQuelle) TafelGleise(context.Context, Datum, Datum, []string) (map[irisSchluessel][2]string, error) {
+	return nil, q.gleise
+}
+
+func (q *nebenQuelle) Meldungen(context.Context, []string, []string, []string, time.Time, time.Time) ([]Meldung, error) {
+	return nil, q.meldungen
+}
+
+// Scheitert eine Abfrage nebenbei, kommt die Antwort trotzdem. Sie gilt aber nur kurz und bleibt in keinem Speicher, auch wenn alle
+// Tage geschlossen sind: Die nächste Frage bekommt das Fehlende.
+func TestFehlendeAngabeBleibtVorlaeufig(t *testing.T) {
+	ctx := context.Background()
+	for name, stoere := range map[string]func(*Auskunft, *nebenQuelle, bool){
+		"Gleise": func(_ *Auskunft, q *nebenQuelle, ja bool) {
+			if q.gleise = nil; ja {
+				q.gleise = errStoerung
+			}
+		},
+		"Meldungen": func(_ *Auskunft, q *nebenQuelle, ja bool) {
+			if q.meldungen = nil; ja {
+				q.meldungen = errStoerung
+			}
+		},
+		"Gemeinden": func(a *Auskunft, _ *nebenQuelle, ja bool) { a.NamenFolgen(ja) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, b := herkunftBetrieb(t, false)
+			for i := range p.Fahrten {
+				p.Fahrten[i].Nummer = fmt.Sprint(100 + i)
+			}
+			q := &nebenQuelle{betriebsQuelle: b.q}
+			b.a.q = q
+			api := func() map[string]bool {
+				_, _, ab, err := b.a.APIAbfahrten(ctx, "Anfang", time.Unix(zeit(p, 7, 55), 0), time.Hour, false, "")
+				_, fahrt, err2 := b.a.APIFahrt(ctx, p.fahrzeugID(testTag, 0), "", "")
+				if err != nil || err2 != nil {
+					t.Fatal(err, err2)
+				}
+				return map[string]bool{"API Abfahrten": ab, "API Fahrt": fahrt}
+			}
+			fragen := map[string]string{"Reise": tagFragen(p)["Reise"]}
+			if name != "Meldungen" { // die nennt nur die Reise
+				fragen["Tafel"] = tagFragen(p)["Tafel"]
+			}
+			if name == "Gemeinden" {
+				fragen["Fahrzeug"] = tagFragen(p)["Fahrzeug"]
+			}
+			stoere(b.a, q, true)
+			for was, pfad := range fragen {
+				if _, x := b.frage(pfad, ""); lange(x) || strings.HasPrefix(x.etag, `"v`) {
+					t.Errorf("%s, gestört: %s %s", was, x.dauer, x.etag)
+				}
+			}
+			for was, fest := range api() {
+				if fest && name != "Meldungen" {
+					t.Errorf("%s, gestört: fest", was)
+				}
+			}
+			if b.a.reisen.Laenge() != 0 {
+				t.Error("die Reise ohne die Angabe liegt im Speicher")
+			}
+			stoere(b.a, q, false)
+			for was, pfad := range fragen {
+				if _, x := b.frage(pfad, ""); !lange(x) {
+					t.Errorf("%s, wieder da: %s", was, x.dauer)
+				}
+			}
+			for was, fest := range api() {
+				if !fest {
+					t.Errorf("%s, wieder da: nicht fest", was)
+				}
+			}
+		})
+	}
+}
+
+// Was noch kommt, gilt nur kurz: ein späterer Stand der Fahrzeugkarte und Tage, die der Fahrplan nicht mehr kennt. Ein neuer Fahrplan
+// kann sie kennen. Sind sie vorbei, ändert sich daran nichts mehr.
+func TestZukunftGiltKurz(t *testing.T) {
+	p, b := herkunftBetrieb(t, false)
+	x, y := kachelXY(10, 52.2, 13.0)
+	danach := testTag + 40
+	if p.Gueltig(danach) == nil {
+		t.Fatal("der Fahrplan kennt den Tag: Der Test prüft nichts")
+	}
+	kachel := func(zeit string) tagAntwort {
+		_, a := b.frage(fmt.Sprintf("/karte/fahrzeuge/10/%d/%d?zeit=%s", x, y, zeit), "")
+		return a
+	}
+	_, laufend := b.frage("/karte/lage", "")
+	for _, zeit := range []string{(testTag + 8).String() + "%2015:00", (testTag + 9).String() + "%2008:20", danach.String() + "%2008:20"} {
+		if a := kachel(zeit); a.dauer != laufend.dauer {
+			t.Errorf("Fahrzeuge um %s: %s statt %s", zeit, a.dauer, laufend.dauer)
+		}
+	}
+	lage := "/karte/lage?zeit=" + danach.String() + "%2008:20"
+	if _, a := b.frage(lage, ""); lange(a) {
+		t.Errorf("Tag nach dem Fahrplan: %s", a.dauer)
+	}
+	b.vor(40 * 24 * time.Hour)
+	if _, a := b.frage(lage, ""); !lange(a) {
+		t.Errorf("derselbe Tag, inzwischen vorbei: %s", a.dauer)
+	}
+}
+
+// Ein Tag, der inzwischen schloss und dem Speicher schon wieder weichen musste, macht die Reisezeiten von davor ungültig.
+func TestGeschlossenerTagWeicht(t *testing.T) {
+	p, b := herkunftBetrieb(t, true)
+	pfad := tagFragen(p)["Reisen je Woche"]
+	_, erste := b.frage(pfad, "")
+	b.berichtige(p)
+	b.schliesseTesttag()
+	b.a.mu.Lock()
+	delete(b.a.tage, testTag)
+	b.a.mu.Unlock()
+	_, zweite := b.frage(pfad, "")
+	if _, soll := b.frisch().frage(pfad, ""); zweite.inhalt != soll.inhalt || zweite.inhalt == erste.inhalt {
+		t.Errorf("nach der Berichtigung:\n%s\nstatt\n%s", zweite.inhalt, soll.inhalt)
 	}
 }

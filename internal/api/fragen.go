@@ -220,7 +220,7 @@ func (a *API) abfahrten(ctx context.Context, b besucher, g vertrag.Angaben) (any
 		return nil, gilt{}, err
 	}
 	jetzt := a.f.Jetzt()
-	ab := g.Zeit("zeit", jetzt).Truncate(time.Second)
+	ab := g.Zeit("zeit", jetzt).Truncate(time.Minute) // wie rekonstruktion.aufMinute
 	dauer := time.Duration(g.Zahl("stunden")) * time.Hour
 	if !a.f.TageImSpeicher(ab, ab.Add(dauer)) {
 		frei, err := a.teuer(ctx, b)
@@ -359,7 +359,7 @@ func (a *API) puenktlichkeit(ctx context.Context, b besucher, g vertrag.Angaben)
 	if p := gesamt.MitEchtzeit * 100 / gesamt.Halte; p < 80 {
 		aus.Hinweise = append(aus.Hinweise, fmt.Sprintf("Nur für %d %% der Halte gab es Echtzeit. Die Anteile gelten für diesen Teil.", p))
 	}
-	if a.z.TagFest(aus.Bis) {
+	if a.z.TageFest(aus.Von, aus.Bis) {
 		return aus, gilt{dauer: time.Hour, fest: true}, nil
 	}
 	return aus, gilt{dauer: 2 * time.Minute}, nil

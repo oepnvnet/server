@@ -169,7 +169,10 @@ func (b antwortBauer) abschnitt(a Abschnitt) AbschnittAusgabe {
 	x.Betriebstag, x.SollAb, x.SollAn, x.Betreiber = a.Datum.String(), &sollAb, &sollAn, betreiberAnzeige(l.Betreiber)
 	x.Echtzeit = b.zeitleiste(a.Datum).HatEchtzeit(a.Fahrt)
 	x.Halte, x.Ausgefallen = b.halteZeiten(a, basis, s)
-	if m, err := b.a.q.Meldungen(b.ctx, b.a.e.EchtzeitVorrang, []string{f.ID}, []string{l.ID}, b.zeit(a.Ab), b.zeit(a.An)); err == nil {
+	if m, err := b.a.q.Meldungen(b.ctx, b.a.e.EchtzeitVorrang, []string{f.ID}, []string{l.ID}, b.zeit(a.Ab), b.zeit(a.An)); err != nil {
+		b.a.log.Warn("Meldungen zu einer Fahrt der Reise nicht gelesen", "fehler", err)
+		vermisst(b.ctx)
+	} else {
 		gesehen := map[string]bool{}
 		for _, y := range m {
 			kopf := strings.TrimSpace(y.Kopf)

@@ -312,7 +312,7 @@ func (a *Auskunft) halteRouten(mux *frische.Mux) {
 			a.kartenFehler(w, err)
 			return
 		}
-		t, err := a.kartenZeit(r.URL.Query().Get("zeit"))
+		t, err := a.fahrzeugZeit(r.URL.Query().Get("zeit"))
 		if err != nil {
 			a.kartenFehler(w, err)
 			return

@@ -127,6 +127,7 @@ func (a *Auskunft) Bahntafel(ctx context.Context, name string, t, ende time.Time
 	if len(station) == 0 {
 		return nil, EingabeFehler{fmt.Errorf("Den Bahnhof %q kennt der Fahrplan nicht. Den Namen aus der Suche wählen.", name)}
 	}
+	a.vermisstNamen(ctx)
 	jetzt := a.jetzt()
 	var bisWissen uint32
 	switch {
@@ -353,6 +354,7 @@ func (a *Auskunft) tafelGleise(ctx context.Context, t *Tafel, von, bis Datum) {
 	g, err := gq.TafelGleise(ctx, von, bis, zuege)
 	if err != nil {
 		a.log.Warn("Gleise für die Tafel nicht gelesen", "bahnhof", t.Bahnhof, "fehler", err)
+		vermisst(ctx)
 		t.Hinweise = append(t.Hinweise, "Die Gleise ließen sich gerade nicht laden; die Tafel zeigt Zeiten und Züge.")
 		return
 	}

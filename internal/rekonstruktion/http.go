@@ -381,13 +381,10 @@ func (a *Auskunft) tafelHTTP(w http.ResponseWriter, r *http.Request) {
 		schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{"Einen Bahnhof angeben, etwa /karte/tafel?bahnhof=Hamburg%20Hbf.", "eingabe"})
 		return
 	}
-	t := a.jetzt()
-	if s := q.Get("zeit"); s != "" {
-		var err error
-		if t, err = a.ParseZeit(s); err != nil {
-			schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})
-			return
-		}
+	t, err := a.kartenZeit(q.Get("zeit"))
+	if err != nil {
+		schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})
+		return
 	}
 	var bis time.Time
 	if s := q.Get("bis"); s != "" {
