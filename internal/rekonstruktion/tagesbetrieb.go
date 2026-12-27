@@ -74,16 +74,18 @@ func (a *Auskunft) gelingt(d Datum, was int) {
 	a.mu.Unlock()
 }
 
-// vorbei meldet, ob der Tag d schließen darf, und ab wann seine Fahrten samt auskunft.verspaetung_puffer vorbei sind.
-func (a *Auskunft) vorbei(p *Fahrplan, d Datum) (bool, time.Time) {
-	return a.vorbeiUm(p, d, a.jetzt())
+// vorbeiAb liefert, ab wann der Tag d schließen darf: Seine Fahrten samt auskunft.verspaetung_puffer sind vorbei, und der Folgetag ist
+// zu Ende, je nachdem, was später ist. Nur ein Laden am Stück, das danach beginnt, zählt für das Schließen.
+func (a *Auskunft) vorbeiAb(p *Fahrplan, d Datum) time.Time {
+	fahrten := time.Unix(d.Basis(p.Zone)+int64(p.TagesEnde(d)), 0).Add(a.e.VerspaetungPuffer.D())
+	j, m, t := (d + 2).Zeit().Date()
+	if folgetag := time.Date(j, m, t, 0, 0, 0, 0, a.zone); folgetag.After(fahrten) {
+		return folgetag
+	}
+	return fahrten
 }
 
-// vorbeiUm ist vorbei zum Zeitpunkt jetzt.
-func (a *Auskunft) vorbeiUm(p *Fahrplan, d Datum, jetzt time.Time) (bool, time.Time) {
-	ab := time.Unix(d.Basis(p.Zone)+int64(p.TagesEnde(d)), 0).Add(a.e.VerspaetungPuffer.D())
-	return DatumAus(jetzt.In(a.zone)) > d+1 && !jetzt.Before(ab), ab
-}
+func (a *Auskunft) vorbei(p *Fahrplan, d Datum) bool { return !a.jetzt().Before(a.vorbeiAb(p, d)) }
 
 // tagZu meldet, ob sich die Echtzeit des Tages d und aller davor nicht mehr ändert. Ein Tag, dessen letztes Laden am Stück
 // scheitert, ist noch offen, auch wenn seine Zeit vorbei ist.
@@ -98,8 +100,7 @@ func (a *Auskunft) tagZu(d Datum) bool {
 	if _, spaet := p.Zeitraum(); a.jetzt().Unix() >= d.Basis(p.Zone)+int64(max(spaet, uhrFolgetag))+int64(a.e.VerspaetungPuffer.D().Seconds()) {
 		return true // ohne die Fahrten des Tages zu suchen: Anfragen nennen beliebige Tage
 	}
-	zu, _ := a.vorbei(p, d)
-	return zu
+	return a.vorbei(p, d)
 }
 
 const uhrFolgetag = 49 * 3600 // Sekunden ab Beginn eines Tages, nach denen auch der Folgetag vorbei ist, mit Zeitumstellung
@@ -231,7 +232,8 @@ func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) 
 	}
 	var dran []kandidat
 	for _, z := range offen {
-		zu, ab := a.vorbei(p, z.Datum)
+		ab := a.vorbeiAb(p, z.Datum)
+		zu := !jetzt.Before(ab)
 		v := a.stand(z.Datum, tagAmStueck)
 		switch {
 		case zu && !z.geladen.Before(ab): // die Frist zählt ab dem Laden: Ein Tag, der erst nach ihr zum ersten Mal lädt, soll noch nachholen
@@ -367,19 +369,25 @@ func (a *Auskunft) holeNach(ctx context.Context, p *Fahrplan, neu *Zeitleiste, a
 	return nil
 }
 
-// holeRest macht einen Tag, dessen Fahrten schon beim ersten Laden vorbei waren, so vollständig wie einen, der vor dem Schließen am
-// Stück neu lud: Es holt nach, was ankam, während er las, und danach noch einmal, was dabei kam (bestaetigt). Beides liest ab dem
-// Ende seiner Fahrten: Wann das Laden welche Zeile sah, weiß niemand, und was jetzt noch kommt, ist jünger. Scheitert es, bleibt der
-// Tag offen und lädt weiter nach. Er schließt auch dann erst nach zwei gelungenen (nochNach) oder nach auskunft.echtzeit_abschluss_frist.
+// holeRest macht einen zum ersten Mal geladenen Tag so vollständig wie einen, der am Stück neu lud (ladeGanz): Es holt nach, was ankam,
+// während er las. Was dabei kommt, bringt das nächste Nachladen (bestaetigt). Lädt er nicht mehr nach (zu), holt es auch das gleich.
+// Beides liest noch einmal ab dem Ende seiner Fahrten, bei einem offenen Tag ab nachholenZurueck vor dem Laden: Wann das Laden welche
+// Zeile sah, weiß niemand, und was jetzt noch kommt, ist jünger. Scheitert es, bleibt der Tag offen, und es müssen ebenso viele
+// Nachladen gelingen (nochNach), bis er schließt oder Fakten endgültig werden, längstens bis auskunft.echtzeit_abschluss_frist.
 //
-// Eine Zeile mit älterer Abrufzeit fehlt, wenn sie jetzt erst kommt, also mehr als auskunft.verspaetung_puffer nach der letzten Fahrt.
-// Das gilt für ladeGanz ebenso und für jede Zeile, die nach dem Schließen kommt: Wann eine Zeile ankam, steht nicht in der Datenbank.
-func (a *Auskunft) holeRest(ctx context.Context, p *Fahrplan, z *Zeitleiste) error {
-	ab, ende := z.staende(), uint32(z.Datum.Basis(p.Zone)+int64(p.TagesEnde(z.Datum)))
-	for quelle, t := range ab {
-		ab[quelle] = min(t, ende)
+// Eine Zeile mit älterer Abrufzeit fehlt, wenn sie jetzt erst kommt, bei einem Tag, der vorbei ist, also mehr als
+// auskunft.verspaetung_puffer nach der letzten Fahrt. Das gilt für ladeGanz ebenso und für jede Zeile, die nach dem Schließen kommt:
+// Wann eine Zeile ankam, steht nicht in der Datenbank.
+func (a *Auskunft) holeRest(ctx context.Context, p *Fahrplan, z *Zeitleiste, zu bool) error {
+	grenze, mal := z.geladen.Add(-nachholenZurueck).Unix(), 1
+	if zu {
+		grenze, mal = z.Datum.Basis(p.Zone)+int64(p.TagesEnde(z.Datum)), 2
 	}
-	for i := range 2 {
+	ab := z.staende()
+	for quelle, t := range ab {
+		ab[quelle] = min(t, uint32(grenze))
+	}
+	for i := range mal {
 		if err := a.holeNach(ctx, p, z, ab); err != nil {
 			z.nochNach = 1 - i
 			return fmt.Errorf("Der %s ist geladen, aber nicht, was dabei dazukam: %w", z.Datum, err)
@@ -387,6 +395,9 @@ func (a *Auskunft) holeRest(ctx context.Context, p *Fahrplan, z *Zeitleiste) err
 	}
 	return nil
 }
+
+// nachholenZurueck: Älter ist eine Meldung selten, wenn sie in die Datenbank kommt. Der Verarbeiter liest Abrufe binnen Sekunden.
+const nachholenZurueck = 30 * time.Minute
 
 // Veraltet nennt die offenen Tage, deren Echtzeit seit auskunft.echtzeit_veraltet_nach nicht mehr nachlädt.
 func (a *Auskunft) Veraltet() []string {

@@ -377,18 +377,20 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 	}
 	var ruhig bool
 	k.gescheitert, ruhig = k.z.warteAufNachladen(ctx, a.e.Nachladen.D())
-	if !k.z.Abgeschlossen() {
+	geschlossen := k.z.Abgeschlossen()
+	if !geschlossen {
 		// Endgültig wird eine Fahrt nur, wenn der Tag nach ihrem Ende und dem Puffer am Stück geladen ist (Auskunft.ladeFaellige):
 		// Nachgeladen fehlte ihr vielleicht eine Meldung, die später mit älterer Zeit kam. Die übrigen bleiben bis dahin vorläufig.
-		neuBis = min(neuBis, k.z.geladen.Unix()-puffer)
-		// Nicht, während er nachlädt: Scheitert das, fehlt ein Teil (schreibeTag prüft es danach noch einmal). Den Rest eines Tages, der
-		// vorbei ist, erst, wenn er geschlossen ist: Dann ändert ihn kein Nachladen mehr.
-		if zu, _ := a.vorbei(p, tag); !ruhig || !k.z.bestaetigt.Load() || zu && neuBis >= ende {
+		// Die mit der letzten Ankunft warten, bis er geschlossen ist: So schließen die Fakten nie einen Tag, der noch nachlädt.
+		neuBis = min(neuBis, k.z.geladen.Unix()-puffer, ende-1)
+		// Nicht, während er nachlädt: Scheitert das, fehlt ein Teil (schreibeTag prüft es danach noch einmal).
+		if !ruhig || !k.z.bestaetigt.Load() || neuBis < stand.Bis {
 			neuBis = stand.Bis
 		}
 	}
 	// Reihenfolge: endgültige Zeilen, verdichtete, der ganze Tag für die Leser, zuletzt der Stand. Was davor abbricht, holt die nächste
 	// Runde nach; die Leser behalten so lange den Tag von vorher. Erst mit dem Stand merkt sich der Editor Antworten für länger.
+	fertig := geschlossen && neuBis >= ende
 	var n uint64
 	switch {
 	case neu:
@@ -399,7 +401,7 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 			fs.meldeNeu(tag)
 		}
 	case neuBis > stand.Bis || stand.Bis >= ende:
-		if n, err = fs.setzeTagFort(ctx, r, k, stand.Bis, neuBis, neuBis >= ende); err != nil {
+		if n, err = fs.setzeTagFort(ctx, r, k, stand.Bis, neuBis, fertig); err != nil {
 			fs.merkePruefen(tag)
 			return err
 		}
@@ -410,7 +412,7 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 	default:
 		return fs.zeigeTag(ctx, r, k, stand.Bis)
 	}
-	fertig := neuBis >= ende // erst, wenn auch die verdichteten Tabellen stimmen und die Leser den ganzen Tag sehen (neuaufbau.sh tauscht danach)
+	// fertig erst hier: Dann stimmen auch die verdichteten Tabellen, und die Leser sehen den ganzen Tag (neuaufbau.sh tauscht danach)
 	if err = fs.zeigeTag(ctx, r, k, neuBis); err == nil {
 		err = fs.ziel.SetzeFaktenStand(ctx, tag, fahrplan, neuBis, fertig, stand.Zeilen+n)
 	}
@@ -584,8 +586,11 @@ func (fs *Faktenschreiber) merkePruefen(tag Datum) {
 func (fs *Faktenschreiber) kontext(ctx context.Context, p *Fahrplan, z *Zeitleiste, tag Datum, jetzt time.Time) (*faktenKontext, error) {
 	if z == nil {
 		var err error
-		if z, err = fs.a.tagFuerFakten(ctx, p, tag); err != nil {
+		if z, err = fs.a.ganzerTag(ctx, p, tag); err != nil {
 			return nil, err
+		}
+		if z.ohneEchtzeit > 0 {
+			return nil, fmt.Errorf("Der Tagesdatei fehlt die Echtzeit von %d Fahrten, und sie ließ sich nicht ersetzen.", z.ohneEchtzeit)
 		}
 	}
 	_, spaet := p.Zeitraum()

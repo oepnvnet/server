@@ -289,8 +289,11 @@ func TestEndgueltig(t *testing.T) {
 	luecke := testPlan(t)
 	luecke.Kalender[0].Minus = []Datum{testTag - 5}
 	for _, ausDatei := range []bool{false, true} {
-		if z := tag(luecke, testTag-5); z.endgueltig.Load() || !z.Abgeschlossen() || z.ausDatei != ausDatei {
-			t.Errorf("ein Tag ohne Fahrt im Fahrplan ist nicht endgültig (aus der Datei: %v)", z.ausDatei)
+		if _, err := os.Stat(filepath.Join(e.TagDateien, "tag-"+(testTag-5).String()+tagDateiEndung)); (err == nil) != ausDatei {
+			t.Fatalf("Datei: %v", err)
+		}
+		if z := tag(luecke, testTag-5); z.endgueltig.Load() || !z.Abgeschlossen() {
+			t.Errorf("ein Tag ohne Fahrt im Fahrplan ist nicht endgültig (aus der Datei: %v)", ausDatei)
 		}
 	}
 	p.Kalender[0].Von = testTag

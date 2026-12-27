@@ -118,7 +118,7 @@ func TestFaktenNeuSchreiben(t *testing.T) {
 	e.AbTag = testTag.String()
 	e.SchreibStapel = 3
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
-	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+2*86400, 0) }
 	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
@@ -209,8 +209,8 @@ func TestFaktenRunde(t *testing.T) {
 	if ziel.stand[testTag][1] != 0 {
 		t.Fatal("Tag noch offen")
 	}
-	// nächster Tag 12:00: der Testtag ist vorbei und wird abgeschlossen, keine Zeile doppelt
-	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
+	// übernächster Tag 12:00: der Testtag ist vorbei und wird abgeschlossen, keine Zeile doppelt
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+2*86400, 0) }
 	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
@@ -282,12 +282,17 @@ func TestFaktenAbschlussJeTag(t *testing.T) {
 	if ziel.stand[testTag][1] != 0 {
 		t.Fatal("Testtag vor dem Ende von F6 offen erwartet")
 	}
-	a.jetzt = func() time.Time { return time.Unix(zeit(p, 10, 0), 0) }
-	if err := rundeGanz(fs); err != nil {
-		t.Fatal(err)
-	}
-	if ziel.stand[testTag][1] != 1 {
-		t.Fatalf("Testtag um 10:00 abgeschlossen erwartet: %v", ziel.stand)
+	for _, x := range []struct {
+		h  int
+		zu bool
+	}{{10, false}, {47, false}, {48, true}} { // auch ohne weitere Fahrt erst, wenn der Folgetag vorbei ist und er nicht mehr nachlädt
+		a.jetzt = func() time.Time { return time.Unix(zeit(p, x.h, 1), 0) }
+		if err := rundeGanz(fs); err != nil {
+			t.Fatal(err)
+		}
+		if (ziel.stand[testTag][1] == 1) != x.zu || ziel.stand[testTag+1][1] == 1 {
+			t.Fatalf("um %d:01 abgeschlossen erwartet: %v, Stand %v", x.h, x.zu, ziel.stand)
+		}
 	}
 }
 
@@ -339,7 +344,7 @@ func (v *verdichtungsSpeicher) AbweichendeTage(context.Context) ([]Datum, error)
 // Aufruf, außer der Tag schließt.
 func TestFaktenVerdichtungJeRunde(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
-	e.AbTag = testTag.String()
+	e.AbTag, e.BisTag = testTag.String(), testTag.String()
 	e.Verdichten = true
 	e.VerdichtenZusammenfassen = 3.5 // anderer Wert als die Vorgabe
 	alt := testTag - 3
@@ -382,7 +387,7 @@ func TestFaktenVerdichtungJeRunde(t *testing.T) {
 	fs = NeuerFaktenschreiber(a, ziel, e, nil, nil)
 	um(11, 52)
 	runde(alt.String()+" prüfen false", testTag.String()+" "+a.jetzt().UTC().Format(time.DateTime)+" genau false")
-	um(12, 0) // der Testtag schließt mit seiner letzten Fahrt
+	um(60, 0) // der Testtag schließt nach dem Folgetag mit seiner letzten Fahrt
 	runde(testTag.String() + " " + a.jetzt().UTC().Format(time.DateTime) + " true")
 }
 
@@ -555,7 +560,7 @@ func TestFaktenLaufenderTag(t *testing.T) {
 		{"unterwegs", zeit(p, 8, 12), "map[]", "map[F1:2 F3:1 F5:1]"},
 		// Puffer 3 h: was bis 8:40 ankam, ist endgültig
 		{"zum Teil endgültig", zeit(p, 11, 40), "map[F1:3 F2:2 F4:2 F5:2]", "map[F3:2 F6:2 F7:2]"},
-		{"vorbei", zeit(p, 12, 0) + 86400, "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]", "map[]"},
+		{"vorbei", zeit(p, 12, 0) + 2*86400, "map[F1:3 F2:2 F3:2 F4:2 F5:2 F6:2 F7:2]", "map[]"},
 	} {
 		a.jetzt = func() time.Time { return time.Unix(f.jetzt, 0) }
 		if err := rundeGanz(fs); err != nil {
@@ -601,6 +606,7 @@ func TestFaktenVorlaeufigScheitert(t *testing.T) {
 		}
 	}
 	ziel.abbruch = nil
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 60, 0), 0) } // jetzt schließt er
 	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
@@ -676,7 +682,7 @@ func TestFaktenNeuerFahrplanAmOffenenTag(t *testing.T) {
 	p.An[letzter-1] += 20 * 60
 	p.Ab[letzter-1] += 20 * 60
 	p.Indexe(p.fahrtHash)
-	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+2*86400, 0) }
 	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}
@@ -697,7 +703,7 @@ func TestFaktenAbschlussNachVerdichten(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	e.AbTag, e.BisTag, e.Verdichten = testTag.String(), testTag.String(), true
 	ziel := &verdichtungsSpeicher{faktenSpeicher: &faktenSpeicher{stand: map[Datum][2]int64{}}, scheitern: 1}
-	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+86400, 0) }
+	a.jetzt = func() time.Time { return time.Unix(zeit(a.p, 12, 0)+2*86400, 0) }
 	if err := rundeGanz(NeuerFaktenschreiber(a, ziel, e, nil, nil)); err == nil {
 		t.Fatal("Fehler beim Verdichten erwartet")
 	}

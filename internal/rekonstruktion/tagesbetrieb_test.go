@@ -459,6 +459,33 @@ func TestErstesLadenNachDemEnde(t *testing.T) {
 	}
 }
 
+// Kommt eine Berichtigung, während ein offener Tag zum ersten Mal lädt, etwa nach einem Neustart am Mittag, steht sie in den Fakten der
+// Fahrten, die da schon vorbei sind.
+func TestErstesLadenOffenerTag(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 12, testTag, nil)
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 8, 1, uhr(11, 59), uhr(11, 59), 1)}
+	if err := b.a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	da := false
+	q.waehrend = func() {
+		if !da {
+			da = true
+			q.meldungen = append(q.meldungen, melde(p, testTag, 4, 1, uhr(12, 0), uhr(11, 50), 9))
+		}
+	}
+	if z, err := b.a.tag(context.Background(), p, testTag); err != nil || z.Abgeschlossen() || !da {
+		t.Fatal(err, da)
+	}
+	for range 2 {
+		b.schritt(time.Minute)
+	}
+	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" F5 1"]; !strings.Contains(s, " 540 ") {
+		t.Errorf("Fakten von F5: %q in %v", s, slices.Sorted(maps.Keys(faktenText(b.ziel.faktenSpeicher))))
+	}
+}
+
 // Endet ein Tag, während sein erstes Laden auf einen anderen wartet, holt er nach wie jeder, der erst nach seinem Ende lädt. Eine
 // Berichtigung, die beim Lesen kommt und älter ist als die jüngste schon gelesene, fehlt sonst für immer.
 func TestTagEndetVorDemErstenLaden(t *testing.T) {
@@ -550,47 +577,164 @@ func TestNachholenZweimalAuchNachFehler(t *testing.T) {
 	}
 }
 
-// Bleibt ein alter Tag nach seinem ersten Laden offen, weil das Nachholen scheiterte, gilt eine Antwort aus ihm nur kurz, auch wenn die
-// Frage davor nach einem abgeschlossenen Tag aussah. Ist er geschlossen, gilt sie lange.
-func TestOffenerAlterTagGiltKurz(t *testing.T) {
-	tag := testTag.Zeit().Format(time.DateOnly)
-	for _, pfad := range []string{"prognosen?tag=" + tag, "tafel?bahnhof=Anfang&zeit=" + tag + "%2008:00", "anschluesse?bahnhof=Anfang&von=" + tag,
-		"lage?zeit=" + tag + "%2008:15", "halt?id=A&zeit=" + tag + "%2008:15", "/reise/einzeln?von=halt:A&nach=halt:D&ab=" + tag + "%2008:00"} {
-		_, q := einfacheQuelle(t)
-		b := neuerBetrieb(t, q, testTag+8, 12, testTag+8, nil)
+// Ist die letzte Fahrt eines Tages samt Puffer vor Mitternacht des Folgetags vorbei, schließt er trotzdem erst danach, und nur mit einem
+// Laden, das dann begann. Eine Berichtigung, die bei einem Laden kurz davor kommt, steht so in den Fakten, und davor schließen sie den
+// Tag nicht.
+func TestSchliesstErstNachMitternacht(t *testing.T) {
+	for _, beginn := range []time.Duration{-4 * time.Minute, -time.Second, time.Second} {
+		p, q := einfacheQuelle(t)
+		_, e := p.Positionen(8)
+		p.An[e-1], p.Ab[e-1] = uhr(44, 0), uhr(44, 0) // die letzte Ankunft um 20 Uhr, mit Puffer 23 Uhr
+		b := neuerBetrieb(t, q, testTag, 48, testTag, nil)
+		mitternacht := b.jetzt
+		if ab := b.a.vorbeiAb(p, testTag); !ab.Equal(mitternacht) {
+			t.Fatalf("schließt ab %v statt %v", ab, mitternacht)
+		}
+		b.vor(beginn)
+		q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(47, 55), uhr(47, 55), 1)}
 		if err := b.a.Aktualisiere(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		gestoert := false
-		q.stoere = func(was string, d Datum) error {
-			if was == "nachladen" && d == testTag && !gestoert {
-				gestoert = true
-				return errStoerung
+		gelesen := false
+		q.waehrend = func() {
+			if !gelesen {
+				gelesen = true
+				m := melde(p, testTag, 8, 2, 0, uhr(47, 50), 9)
+				m.um = q.jetzt().Unix()
+				q.meldungen = append(q.meldungen, m)
 			}
-			return nil
 		}
-		if !strings.HasPrefix(pfad, "/") {
-			pfad = "/karte/" + pfad
+		if _, err := b.a.tag(context.Background(), p, testTag); err != nil || !gelesen {
+			t.Fatal(err, gelesen)
 		}
-		frage := func() (string, string) {
-			w := httptest.NewRecorder()
-			b.a.OeffentlicherHandler().ServeHTTP(w, httptest.NewRequest("GET", pfad, nil))
-			if w.Code != 200 {
-				t.Fatalf("%s: %d %s", pfad, w.Code, w.Body)
-			}
-			return w.Header().Get("Cache-Control"), w.Header().Get("ETag")
-		}
-		if cc, etag := frage(); !gestoert || !strings.HasPrefix(cc, "public, max-age=5,") || strings.HasPrefix(etag, `"v`) {
-			t.Errorf("%s, offen: %q %s", pfad, cc, etag)
-		}
-		if n := b.a.reisen.Laenge(); n != 0 {
-			t.Errorf("%s: die Reise aus dem offenen Tag bleibt im Speicher", pfad)
-		}
-		for range 3 {
+		for b.jetzt.Before(mitternacht.Add(5 * time.Minute)) {
 			b.schritt(time.Minute)
+			if zu := b.ziel.stand[testTag][1] == 1; zu && b.jetzt.Before(mitternacht) || zu != b.a.tage[testTag].Abgeschlossen() {
+				t.Fatalf("Beginn %v: Fakten um %v abgeschlossen: %v, Tag: %v", beginn, b.jetzt.In(b.a.zone), zu, b.a.tage[testTag].Abgeschlossen())
+			}
 		}
-		if cc, _ := frage(); !strings.HasPrefix(cc, "public, max-age=86400") {
-			t.Errorf("%s, geschlossen: %q", pfad, cc)
+		s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]
+		if b.lage(p, testTag, 8) != "+9" || b.ziel.stand[testTag][1] != 1 || !strings.Contains(s, " 540 ") {
+			t.Errorf("Beginn %v: %s, Stand %v, Fakten %q", beginn, b.lage(p, testTag, 8), b.ziel.stand[testTag], s)
+		}
+	}
+}
+
+// Steht der Stand der Fakten schon bei der letzten Ankunft, etwa weil der Tag im neuen Fahrplan früher endet, schließen sie ihn trotzdem
+// erst, wenn er nicht mehr nachlädt.
+func TestFaktenWartenAufOffenenTag(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 47, testTag, nil)
+	b.schritt(0)
+	b.ziel.SetzeFaktenStand(context.Background(), testTag, p.Quelle+" v", testTag.Basis(p.Zone)+int64(p.TagesEnde(testTag)), false, 0)
+	for b.jetzt.Unix() < testTag.Basis(p.Zone)+int64(uhr(49, 10)) {
+		b.schritt(10 * time.Minute)
+		if zu := b.ziel.stand[testTag][1] == 1; zu && !b.a.tage[testTag].Abgeschlossen() {
+			t.Fatalf("Fakten um %v abgeschlossen, der Tag ist offen", b.jetzt.In(b.a.zone))
+		}
+	}
+	for range 3 {
+		b.schritt(time.Minute)
+	}
+	if b.ziel.stand[testTag][1] != 1 {
+		t.Errorf("schließt nicht: %v", b.ziel.stand[testTag])
+	}
+}
+
+// Bleibt ein alter Tag nach seinem ersten Laden offen, weil das Nachholen scheiterte, gilt die Güte seiner Prognosen nur kurz, auch wenn
+// die Frage davor nach einem abgeschlossenen Tag aussah. Ist er geschlossen, gilt sie lange, und eine Berichtigung dazwischen zählt.
+func TestPrognosenOffenerAlterTag(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag+8, 12, testTag+8, nil)
+	if err := b.a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 0, 2, uhr(8, 40), uhr(8, 40), 1)}
+	gestoert := false
+	q.stoere = func(was string, d Datum) error {
+		if was == "nachladen" && d == testTag && !gestoert {
+			gestoert = true
+			return errStoerung
+		}
+		return nil
+	}
+	frage := func() (string, string) {
+		w := httptest.NewRecorder()
+		b.a.OeffentlicherHandler().ServeHTTP(w, httptest.NewRequest("GET", "/karte/prognosen?tag="+testTag.String(), nil))
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return w.Header().Get("Cache-Control"), w.Body.String()
+	}
+	cc, erste := frage()
+	if !gestoert || !strings.HasPrefix(cc, "public, max-age=5,") || !strings.Contains(erste, `"fahrten":1`) {
+		t.Errorf("offen: %q %s", cc, erste)
+	}
+	m := melde(p, testTag, 1, 1, 0, uhr(8, 50), 4) // eine zweite Fahrt bekommt Echtzeit
+	m.um = b.jetzt.Unix()
+	q.meldungen = append(q.meldungen, m)
+	b.a.tage[testTag].setzeZurueck(map[string]uint32{})
+	for range 3 {
+		b.schritt(time.Minute)
+	}
+	if cc, zweite := frage(); !strings.HasPrefix(cc, "public, max-age=86400") || !strings.Contains(zweite, `"fahrten":2`) {
+		t.Errorf("geschlossen: %q %s", cc, zweite)
+	}
+}
+
+// Sind die Fakten eines Tages schon endgültig und fehlt seiner Datei Echtzeit, ersetzt sie die erste Reise oder Prognose, die ihn
+// braucht. Danach bleibt das Ergebnis, statt mit jeder Frage neu zu entstehen.
+func TestReiseErsetztLueckigeDatei(t *testing.T) {
+	for _, reise := range []bool{true, false} {
+		p, bq := einfacheQuelle(t)
+		bq.meldungen = []betriebsMeldung{melde(p, testTag, 0, 2, uhr(8, 0), uhr(8, 0), 3), melde(p, testTag, 4, 1, uhr(8, 0), uhr(8, 0), 3)}
+		dir := t.TempDir()
+		q := &speicherQuelle{zeiten: map[string][]ReiseFahrt{}}
+		neu := func() *betrieb {
+			b := neuerBetrieb(t, bq, testTag+3, 12, testTag+3, func(e *einstellungen.Auskunft) {
+				e.TagDateien, e.TagDateienKompression, e.ReiseZeitenMaxTage, e.ReiseZeitenRasterMin = dir, "schnell", 3, 60
+			})
+			b.a.q = struct {
+				*betriebsQuelle
+				*reiseTabelle
+			}{bq, (*reiseTabelle)(q)}
+			if err := b.a.Aktualisiere(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			return b
+		}
+		b := neu()
+		for d := testTag - 1; d <= testTag+1; d++ {
+			if _, err := b.a.tag(context.Background(), p, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.a.tagDateienLaufen.Wait()
+		os.Remove(b.a.fahrplanDateiPfad())
+		_, e := p.Positionen(4)
+		p.An[e-1] += 60 // F5 kommt laut Plan eine Minute später an
+		b = neu()
+		if z, err := b.a.tag(context.Background(), p, testTag); err != nil || z.ohneEchtzeit != 1 {
+			t.Fatalf("aus der Datei: %+v %v", z, err)
+		}
+		if !reise {
+			if x, err := b.a.Prognosen(context.Background(), testTag.String()); err != nil || !x.endgueltig || x.Fahrten != 2 {
+				t.Errorf("Prognosen: %+v %v", x, err)
+			}
+			b.a.tagDateienLaufen.Wait()
+			continue
+		}
+		x, err := b.a.Reisezeiten(context.Background(), "halt:A", "halt:C", 8, 9, "alle", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := Reiseschluessel{Stand: b.a.e.ReiseZeitenStand, Von: x.Von.Name, Nach: x.Nach.Name}
+		if f, da := q.zeiten[q.schluessel(k, testTag)]; !da || f[0].OhneEchtzeit || f[0].IstMin == nil {
+			t.Errorf("nicht gespeichert: %+v", f)
+		}
+		b.a.tagDateienLaufen.Wait()
+		if z, ok := b.a.ladeAusDatei(p, testTag); !ok || z.ohneEchtzeit != 0 {
+			t.Error("die Datei ist nicht ersetzt")
 		}
 	}
 }
@@ -613,7 +757,7 @@ func TestFaktenNichtAusLueckigerDatei(t *testing.T) {
 	p.An[ende-1] += 120 // dieselbe Fahrt kommt laut Plan zwei Minuten später an
 	b = neuerBetrieb(t, q, testTag, 50, testTag, mitDateien)
 	b.a.Aktualisiere(context.Background())
-	if z, err := b.a.tag(context.Background(), p, testTag); err != nil || b.a.p != p || !z.ausDatei || z.HatEchtzeit(8) {
+	if z, err := b.a.tag(context.Background(), p, testTag); err != nil || b.a.p != p || z.ohneEchtzeit != 1 || z.HatEchtzeit(8) {
 		t.Fatalf("der Tag soll aus der Datei kommen, ohne die Echtzeit des Fernbusses: %v", err)
 	}
 	b.fs.Runde(context.Background())

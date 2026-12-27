@@ -305,13 +305,10 @@ func finde(w http.ResponseWriter) *schreiber {
 	}
 }
 
-// Tag meldet, ob die Antwort nur abgeschlossene Tage betrifft (Klasse NachTag). Vor dem ersten Schreiben aufrufen. Der letzte Aufruf
-// gilt: Ist nach der Rechnung doch noch ein Tag offen, gilt auch der ETag von Vorab nicht, denn er nennt nur Unveränderliches.
+// Tag meldet, ob die Antwort nur abgeschlossene Tage betrifft (Klasse NachTag). Vor dem ersten Schreiben aufrufen.
 func Tag(w http.ResponseWriter, abgeschlossen bool) {
 	if s := finde(w); s != nil {
-		if s.abgeschlossen = abgeschlossen; !abgeschlossen {
-			s.etag = ""
-		}
+		s.abgeschlossen = abgeschlossen
 	}
 }
 

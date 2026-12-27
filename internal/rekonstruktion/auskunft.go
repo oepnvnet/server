@@ -436,7 +436,7 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (
 	if err = a.ladeEchtzeit(ctx, p, z); err != nil {
 		return nil, nil, nil, err
 	}
-	if err = a.holeRest(ctx, p, z); err != nil { // aus ihm werden gleich endgültige Fakten
+	if err = a.holeRest(ctx, p, z, true); err != nil { // aus ihm werden gleich endgültige Fakten
 		return nil, nil, nil, err
 	}
 	z.setzeDoppelte(p, p.doppelteAm(d))
@@ -582,7 +582,7 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 			z.setzeDoppelte(p, p.doppelteAm(d))
 		}
 	}()
-	if zu, _ := a.vorbei(p, d); zu { // lädt nicht mehr nach
+	if a.vorbei(p, d) { // lädt nicht mehr nach
 		if z, ok := a.ladeAusDatei(p, d); ok {
 			return z, nil
 		}
@@ -607,7 +607,7 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	start := time.Now()
 	z = NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
 	z.geladen = a.jetzt()
-	zu, _ := a.vorbeiUm(p, d, z.geladen) // erst hier: Vielleicht endete der Tag, während ein anderer lud
+	zu := !z.geladen.Before(a.vorbeiAb(p, d)) // erst hier: Vielleicht endete der Tag, während ein anderer lud
 	z.frisch.Store(z.geladen.Unix())
 	if err := a.q.LadeEchtzeit(ctx, p, z, a.echtzeit); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -615,11 +615,9 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 		}
 		return nil, err
 	}
-	if zu {
-		if err := a.holeRest(basis, p, z); err != nil {
-			a.log.Warn("Tag bleibt vorerst offen, er schließt nach dem nächsten Nachladen", "tag", d.String(), "fehler", err)
-			zu = false
-		}
+	if err := a.holeRest(basis, p, z, zu); err != nil {
+		a.log.Warn("Nach dem ersten Laden eines Tages fehlt vielleicht, was dabei ankam; er bleibt offen und lädt es nach", "tag", d.String(), "fehler", err)
+		zu = false
 	}
 	z.Straffe()
 	if zu {
@@ -770,7 +768,7 @@ func (a *Auskunft) Reise(ctx context.Context, von, nach string, ab time.Time) (*
 		return ant, nil
 	}
 	ant, err := a.berechneReise(ctx, von, nach, ab.Truncate(time.Minute))
-	if err == nil && a.ReiseAbgeschlossen(ab) { // vielleicht lud eben erst ein Tag, der noch offen blieb
+	if err == nil {
 		b, _ := json.Marshal(ant)
 		a.legeFuer(p, func() { a.reisen.Lege(k, ant, int64(len(b))) })
 	}
