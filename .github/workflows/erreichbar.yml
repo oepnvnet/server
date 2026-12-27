@@ -1,0 +1,46 @@
+# Fragt alle zehn Minuten von außen, ob oepnv.net antwortet. Die übrigen Meldungen kommen vom Dienst waechter auf der VM selbst; fällt die
+# ganze VM aus, merkt es nur dieser Lauf. Schlägt er fehl, schickt GitHub eine Mail an den, der die Datei zuletzt geändert hat (abstellbar unter
+# Settings, Notifications, Actions). Dauert ein Ausfall an, schlägt er höchstens alle drei Stunden wieder fehl, damit nicht jede Runde eine Mail kommt.
+#
+# GitHub startet geplante Läufe manchmal später und stellt sie ab, wenn im Repo 60 Tage lang nichts geschieht.
+name: oepnv.net erreichbar
+
+on:
+  schedule:
+    - cron: "4-59/10 * * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/erreichbar.yml"]
+
+permissions:
+  actions: read
+
+concurrency:
+  group: erreichbar-${{ github.ref }}
+
+jobs:
+  fragen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fragen
+        run: |
+          # Startseite und eine Antwort aus dem Dienst; vier Versuche über drei Minuten, damit ein Ausrollen keine Mail auslöst
+          geht() {
+            curl -fsS -m 20 -o /dev/null https://oepnv.net/ &&
+              curl -fsS -m 20 https://oepnv.net/karte/konfig | jq -e 'type == "object"' >/dev/null
+          }
+          for i in 1 2 3 4; do
+            if geht; then echo "oepnv.net antwortet."; exit 0; fi
+            [ "$i" = 4 ] || sleep 60
+          done
+          seit=$(date -u -d '3 hours ago' +%FT%TZ)
+          schon=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/erreichbar.yml/runs?event=schedule&status=failure&created=>$seit&per_page=1" -q .total_count || echo 0)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$schon" -gt 0 ]; then
+            echo "::warning::oepnv.net antwortet weiter nicht. Die Mail dazu ging in den letzten drei Stunden hinaus."
+            exit 0
+          fi
+          echo "::error::oepnv.net antwortet seit drei Minuten nicht."
+          exit 1
