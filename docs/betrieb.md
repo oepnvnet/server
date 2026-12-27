@@ -644,6 +644,8 @@ Weiteres auf der VM:
   genau, was er ohne Neustart geschrieben hätte. Eine Sicherung, die hinter dem
   Stand liegt (nach `neuaufbau`), gilt nicht; eine ältere Fassung der Datei auch
   nicht (dann einmal das Aufwärmen unten).
+  Kommt von einer Quelle seit 48 Stunden nichts mehr, bleibt ihre Sicherung
+  ungelesen liegen und belegt keinen Speicher.
 - GTFS-RT und IRIS merken sich Schlüssel als 64-Bit-Hash statt als Text: bei
   `delfi_original_rt` rund 12 Millionen Halte über drei Betriebstage. Die
   Sicherung von zwei Tagen DELFI ist 127 MiB groß. Eine Kollision zweier

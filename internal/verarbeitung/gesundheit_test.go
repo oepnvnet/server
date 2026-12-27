@@ -44,6 +44,42 @@ func TestGedaechtnisFolgtDenDaten(t *testing.T) {
 	}
 }
 
+// Die Erkennung einer Quelle, von der nichts mehr kommt, belegt nach einem Neustart keinen Speicher.
+func TestBeendeteQuelleLaedtKeineErkennung(t *testing.T) {
+	e := testEinstellungen(t)
+	e.Verarbeiter.GedaechtnisPfad = t.TempDir()
+	s := schreiberFuer(t, e, "vbb_rt", "keiner")
+	t0 := time.Date(2026, 12, 18, 5, 0, 0, 0, time.UTC)
+	if _, err := s.Schreibe(rohspeicher.Datensatz{Zeit: t0, Strom: "https://x/rt", Art: rohspeicher.ArtAntwort, Inhalt: gtfsrtFeed(t, t0, map[string]int32{"T1": 60})}); err != nil {
+		t.Fatal(err)
+	}
+	ziel := datenbank.NeuerSpeicher()
+	if err := verarbeiter(t, e, ziel).Durchlauf(ctx, "vbb_rt"); err != nil {
+		t.Fatal(err)
+	}
+	pfade, _ := filepath.Glob(filepath.Join(e.Rohspeicher.Pfad, "vbb_rt", "*", "2026-12-18.seg"))
+	if len(pfade) != 1 {
+		t.Fatalf("Segmente: %v", pfade)
+	}
+	for _, f := range []struct {
+		alter time.Duration
+		laedt bool
+	}{{time.Hour, true}, {beendetNach + time.Hour, false}} {
+		zeit := time.Now().Add(-f.alter)
+		if err := os.Chtimes(pfade[0], zeit, zeit); err != nil {
+			t.Fatal(err)
+		}
+		v := verarbeiter(t, e, ziel)
+		z := &zustand{quelle: "vbb_rt", format: "gtfs-rt", parser: v.neuerParser("gtfs-rt")}
+		if err := v.ladeStand(ctx, z); err != nil {
+			t.Fatal(err)
+		}
+		if z.exakt != f.laedt {
+			t.Errorf("letzte Antwort vor %v: Erkennung geladen %v, erwartet %v", f.alter, z.exakt, f.laedt)
+		}
+	}
+}
+
 // Startet der Verarbeiter immer wieder, ohne einen Stand zu sichern, meldet /health das schon im frischen Prozess;
 // der erste gesicherte Stand beendet die Meldung.
 func TestHealthMeldetStartsOhneFortschritt(t *testing.T) {
