@@ -100,7 +100,9 @@ func TestZwischenspeicherNeueFakten(t *testing.T) {
 // bloß lange genug über das Ende geschrieben, bleibt die Antwort höchstens eine Stunde im Speicher, dafür über jede Runde.
 func TestZwischenspeicherJederTag(t *testing.T) {
 	zu := time.Date(2026, 10, 8, 0, 5, 0, 0, time.UTC)
-	d, l := anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"argMax(abgeschlossen", [][]any{
+	e := einstellungen.Vorgaben().Editor
+	e.AbTag = "2026-10-04"
+	d, l := anlagenDienst(t, e, regel{"argMax(abgeschlossen", [][]any{
 		{"2026-10-04", zu, uint8(1), uint8(1)}, {"2026-10-05", zu, uint8(0), uint8(0)}, {"2026-10-06", zu, uint8(1), uint8(1)}, {"2026-10-07", zu, uint8(0), uint8(1)}}})
 	jetzt := time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC)
 	d.jetzt = func() time.Time { return jetzt }
@@ -110,7 +112,7 @@ func TestZwischenspeicherJederTag(t *testing.T) {
 	}{
 		{"2026-10-06", "2026-10-06", fest},
 		{"2026-10-04", "2026-10-06", offen}, // der 5. ist noch offen
-		{"2026-10-01", "2026-10-04", fest},  // vor dem ersten Tag gibt es keine Fakten
+		{"2026-10-01", "2026-10-04", fest},  // vor editor.ab_tag gibt es keine Fakten
 		{"2026-10-01", "2026-10-03", offen},
 		{"2026-10-07", "2026-10-07", nahe},
 		{"2026-10-06", "2026-10-07", nahe},
@@ -119,6 +121,10 @@ func TestZwischenspeicherJederTag(t *testing.T) {
 		if r := d.reifeVon(x.von, x.bis); r != x.soll || d.TageFest(x.von, x.bis) != (x.soll == fest) {
 			t.Errorf("%s bis %s: %v statt %v", x.von, x.bis, r, x.soll)
 		}
+	}
+	d.e.AbTag = "2026-10-03" // der 3. fehlt noch, etwa beim ersten Füllen
+	if d.TageFest("2026-10-01", "2026-10-04") || d.TageFest("2026-10-03", "2026-10-04") || !d.TageFest("2026-10-04", "2026-10-04") {
+		t.Error("ein Tag der Aufzeichnung ohne Fakten zählt nicht als offen")
 	}
 	d.inSpeicher("nahe", "a", "2026-10-06", "2026-10-07")
 	d.inSpeicher("offen", "b", "2026-10-04", "2026-10-06")
@@ -136,5 +142,45 @@ func TestZwischenspeicherJederTag(t *testing.T) {
 	jetzt = jetzt.Add(11 * time.Minute)
 	if d.istFest("2026-10-06", "2026-10-06") || d.ausSpeicher("fest") != nil {
 		t.Fatal("neu geschriebener Tag: alte Antwort gilt weiter")
+	}
+}
+
+// beiwerkTest sind Stationen, deren Beiwerk sich ändert.
+type beiwerkTest struct {
+	stationenTest
+	stand  uint64
+	stehen bool
+}
+
+func (b *beiwerkTest) Beiwerk() uint64   { return b.stand }
+func (b *beiwerkTest) NamenStehen() bool { return b.stehen }
+
+// Neue Namen, Fahrpläne und Längen verwerfen alles im Speicher. Danach gilt fünf Minuten lang nichts als fest, denn so lange kann noch
+// eine Rechnung mit dem Stand davor enden, und ohne Namen nie.
+func TestZwischenspeicherBeiwerk(t *testing.T) {
+	d, _ := anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"argMax(abgeschlossen", [][]any{{"2026-10-06", time.Date(2026, 10, 8, 0, 5, 0, 0, time.UTC), uint8(1), uint8(1)}}})
+	jetzt := time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC)
+	d.jetzt = func() time.Time { return jetzt }
+	b := &beiwerkTest{}
+	d.MitStationen(b)
+	if d.TageFest("2026-10-06", "2026-10-06") {
+		t.Error("fest ohne Namen der Stationen")
+	}
+	b.stehen = true
+	d.inSpeicher("a", 1, "2026-10-06", "2026-10-06")
+	d.teilBilder.lege("bild", teilBild{bis: jetzt.Add(time.Hour)}, 5)
+	if d.ausSpeicher("a") != 1 || d.allgemein["a"].reife != fest {
+		t.Fatalf("vorher: %+v", d.allgemein["a"])
+	}
+	b.stand++
+	if d.ausSpeicher("a") != nil || d.belegt != 0 || len(d.teilBilder.bild) > 0 {
+		t.Error("das alte Beiwerk gilt weiter")
+	}
+	if d.inSpeicher("a", 2, "2026-10-06", "2026-10-06"); d.allgemein["a"].reife != offen {
+		t.Error("gleich danach schon fest")
+	}
+	jetzt = jetzt.Add(5 * time.Minute)
+	if !d.TageFest("2026-10-06", "2026-10-06") {
+		t.Error("nach fünf Minuten nicht fest")
 	}
 }

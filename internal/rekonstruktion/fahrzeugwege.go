@@ -450,6 +450,7 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 				l.w = w
 			}
 			l.mu.Unlock()
+			a.wegeNeu(nil, w)
 			close(fertig)
 		}()
 	case l.w != nil && !l.liest && time.Since(l.geprueft) >= a.e.KarteGleisePruefen.D():
@@ -464,6 +465,7 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 				}
 				l.liest = false
 				l.mu.Unlock()
+				a.wegeNeu(w, neu)
 				// Stände und Kacheln vergangener Zeitpunkte zeigen sonst weiter die alten Verläufe und halten sie im Speicher
 				a.fahrzeuge.alt.Leere()
 				a.fahrzeuge.kacheln.Leere()
@@ -479,6 +481,17 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 		return &fahrzeugWege{p: p}
 	}
 	return l.w
+}
+
+// wegeNeu meldet geladene Verläufe als Beiwerk: Sie bestimmen auch, wo ein Fahrzeug steht und in welcher Kachel.
+func (a *Auskunft) wegeNeu(alt, neu *fahrzeugWege) {
+	a.wegeFehlen.Store(a.e.KarteStreckenDatei != "" && neu.gleis == nil || a.e.KarteStrassenDatei != "" && neu.strasse == nil)
+	if alt == nil {
+		alt = &fahrzeugWege{}
+	}
+	if neu.gleis != alt.gleis || neu.strasse != alt.strasse {
+		a.BeiwerkNeu()
+	}
 }
 
 // veraltet sagt, ob eine der Dateien da ist und einen anderen Stand hat als beim Lesen.

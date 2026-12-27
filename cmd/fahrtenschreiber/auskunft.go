@@ -150,9 +150,9 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 			}
 			if g.MitGemeinden() {
 				ak.MitGemeinden(func(lat, lon float64) string { return g.Bestimme(lat, lon).Gemeinde })
-			}
-			if !g.MitGemeinden() || !ed.FaktenSchreiben {
-				ak.NamenFolgen(false) // sonst benennt der Faktenschreiber gleich die Stationen
+				ak.BenenneStationen()
+			} else {
+				ak.NamenFolgen(false)
 			}
 			if ctx.Err() == nil {
 				var kal *kalender.Kalender
@@ -160,8 +160,8 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 					kal = kalender.Neu(ed.FeiertageURL, ed.FerienURL, e.Abruf.Nutzeragent, ed.KalenderZeitlimit.D(), ed.KalenderPause.D())
 				}
 				fs := rekonstruktion.NeuerFaktenschreiber(ak, quelle, ed, g, kal)
-				fs.BeiLoeschen(dienst.VergissTag) // fakten-neu: feste Antworten des Zwischenspeichers verwerfen
-				fs.NachRunde(dienst.NeueFakten)   // neue Zeilen: Antworten zu offenen Tagen verwerfen
+				fs.BeiLoeschen(func(tag string) { dienst.VergissTag(tag); ak.BeiwerkNeu() }) // fakten-neu: feste Antworten verwerfen
+				fs.NachRunde(dienst.NeueFakten)                                              // neue Zeilen: Antworten zu offenen Tagen verwerfen
 				if !ed.FaktenSchreiben {
 					log.Info("Diese Auskunft schreibt keine Fakten (editor.fakten_schreiben = false)")
 					return

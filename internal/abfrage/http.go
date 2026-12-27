@@ -283,15 +283,15 @@ func (d *Dienst) Routen(mux *frische.Mux) {
 		}
 		schreibe(w, http.StatusOK, u)
 	})
-	mux.HandleFunc("GET /muster/zahlen", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
-		z, err := d.Zahlen(r.Context(), r.URL.Query().Get("tag"))
-		if err != nil {
-			fehlerAntwort(w, err)
-			return
-		}
-		frische.Tag(w, z.vollstaendig && d.istFest(d.zahlenVon(z.Tag), z.Tag))
-		schreibe(w, http.StatusOK, z)
-	})
+	mux.HandleFunc("GET /muster/zahlen", frische.Laufend, // auch zu einem alten Tag stehen darin die Aufzüge von jetzt
+		func(w http.ResponseWriter, r *http.Request) {
+			z, err := d.Zahlen(r.Context(), r.URL.Query().Get("tag"))
+			if err != nil {
+				fehlerAntwort(w, err)
+				return
+			}
+			schreibe(w, http.StatusOK, z)
+		})
 	mux.HandleFunc("POST /erkunden/verbindungen", frische.Minute, func(w http.ResponseWriter, r *http.Request) {
 		var kf Kartenfrage
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&kf); err != nil {

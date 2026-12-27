@@ -730,6 +730,7 @@ var PivotSpalten = []string{"Halte", "Halte mit Echtzeit", "pünktlich", "gefahr
 
 // ausSpeicher liefert eine noch gültige Antwort aus dem Zwischenspeicher des Editors oder nil.
 func (d *Dienst) ausSpeicher(schluessel string) any {
+	d.pruefeBeiwerk()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if s, ok := d.allgemein[schluessel]; ok && d.jetzt().Before(s.bis) {
@@ -738,6 +739,28 @@ func (d *Dienst) ausSpeicher(schluessel string) any {
 	}
 	speicherAbfrage.Zugriff(false)
 	return nil
+}
+
+// pruefeBeiwerk verwirft alles, wenn sich Namen, Fahrplan oder Längen der Fahrten geändert haben, und meldet, ob eine Antwort lange
+// gelten darf: nicht, solange die Namen fehlen, und nicht in den ersten Minuten danach, denn bis dahin endet vielleicht noch eine
+// Rechnung von davor.
+func (d *Dienst) pruefeBeiwerk() bool {
+	s := d.v.stationen
+	if s == nil {
+		return true
+	}
+	stand, stehen := s.Beiwerk(), s.NamenStehen()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.beiwerk == nil || *d.beiwerk != stand {
+		if d.beiwerk != nil {
+			clear(d.allgemein)
+			d.belegt, d.beiwerkSeit = 0, d.jetzt()
+			d.teilBilder.leere()
+		}
+		d.beiwerk = &stand
+	}
+	return stehen && (d.beiwerkSeit.IsZero() || d.jetzt().Sub(d.beiwerkSeit) >= festNach)
 }
 
 var speicherAbfrage = zwischenspeicher.Neu("abfrage")
@@ -816,9 +839,13 @@ type tagStand struct {
 // Lebensdauer.
 func (d *Dienst) istFest(von, bis string) bool { return d.reifeVon(von, bis) == fest }
 
-// reifeVon prüft jeden Tag des Zeitraums, denn ein Tag in der Mitte kann länger offen sein als der letzte. Tage vor dem ersten in
-// ankunft_lauf zählen nicht: Aus ihnen gibt es keine Fakten. Der Stand gilt editor.zwischenspeicher lang.
+// reifeVon prüft jeden Tag des Zeitraums, denn ein Tag in der Mitte kann länger offen sein als der letzte. Tage vor editor.ab_tag zählen
+// nicht: Aus ihnen gibt es keine Fakten. Ein Tag danach, der in ankunft_lauf noch fehlt, ist offen. Der Stand gilt
+// editor.zwischenspeicher lang.
 func (d *Dienst) reifeVon(von, bis string) reife {
+	if !d.pruefeBeiwerk() {
+		return offen
+	}
 	if von == "" || d.e.ZwischenspeicherFest.D() <= d.e.Zwischenspeicher.D() || bis >= d.ortsTag(d.jetzt()) {
 		return offen
 	}
@@ -830,10 +857,7 @@ func (d *Dienst) reifeVon(von, bis string) reife {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.ersterStand == "" || bis < d.ersterStand {
-		return offen
-	}
-	t, err := time.Parse(time.DateOnly, max(von, d.ersterStand))
+	t, err := time.Parse(time.DateOnly, max(von, d.e.AbTag))
 	if err != nil {
 		return offen
 	}
@@ -869,7 +893,7 @@ var abfrageLadeFertig = datenbank.Benenne("lade_fertig")
 func (d *Dienst) ladeTage() {
 	// ohne eigene Frist: grenzen setzt max_execution_time, eine Frist im Kontext erhöhte sie über die Grenze des Nutzers
 	ctx := context.Background()
-	neu, erster := map[string]tagStand{}, ""
+	neu := map[string]tagStand{}
 	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageLadeFertig, "SELECT toString(tag), max(geschrieben), toUInt8(argMax(abgeschlossen, geschrieben) = 1),"+
 		" toUInt8(argMax(bis, geschrieben) >= addSeconds(toDateTime(addDays(tag, 1), @zone), @nachlauf)) FROM ankunft_lauf GROUP BY tag",
 		clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("nachlauf", int64(d.e.ZwischenspeicherNachlauf.D().Seconds())))
@@ -882,9 +906,7 @@ func (d *Dienst) ladeTage() {
 				break
 			}
 			x.zu, x.nahe = zu == 1, nahe == 1
-			if neu[t] = x; erster == "" || t < erster {
-				erster = t
-			}
+			neu[t] = x
 		}
 		if err == nil {
 			err = rows.Err()
@@ -905,7 +927,7 @@ func (d *Dienst) ladeTage() {
 			break
 		}
 	}
-	d.tage, d.ersterStand = neu, erster
+	d.tage = neu
 }
 
 // VergissTag verwirft alle Antworten, die eine Runde überdauern, und liest den Stand beim nächsten Mal neu; der Faktenschreiber

@@ -226,4 +226,6 @@ func (berlinTest) NamenZu(n string) []string {
 	return []string{n}
 }
 
+func (berlinTest) Beiwerk() uint64                           { return 0 }
+func (berlinTest) NamenStehen() bool                         { return true }
 func (berlinTest) StationenZu(n string) ([]string, []string) { return []string{n}, nil }

@@ -12,9 +12,11 @@ import (
 //
 //   - tag und ganzerTag schreiben jede Zeitleiste, die sie herausgeben, in den Kontext (mitHerkunft).
 //   - Ein Speicher legt die Herkunft neben das Ergebnis (merke). Ein vorläufiges gilt nur, bis sich einer seiner Tage ändert oder schließt.
-//   - Fehlt eine Angabe, die nur nebenbei dazukommt (Gleise, Meldungen, Gemeinden), meldet das vermisst. So ein Ergebnis bleibt in
-//     keinem Speicher.
-//   - Lange Lebensdauer und ein ETag aus dem Stand der Daten kommen nur aus fest (Auskunft.kopf), nie aus dem Datum.
+//   - Scheitert eine Abfrage nebenbei (Gleise, Meldungen), meldet das vermisst. So ein Ergebnis bleibt in keinem Speicher.
+//   - Alles andere, was eine Antwort außer den Tagen formt, ist Beiwerk: Fahrplan, Namen der Stationen und Gemeinden, Wege, Längen der
+//     Fahrten, zurückgesetzte Fakten. Wer davon etwas lädt oder ersetzt, ruft danach BeiwerkNeu. Die Zahl steht in jedem ETag aus dem
+//     Stand der Daten und neben jedem Ergebnis im Speicher. Keine Rechnung muss wissen, welches Beiwerk sie braucht.
+//   - Lange Lebensdauer und ein ETag aus dem Stand der Daten kommen nur aus Auskunft.fest (kopf), nie aus dem Datum.
 //
 // Für immer in der Datenbank bleibt nur, was außerdem im Fahrplan steht (bleibt).
 
@@ -41,14 +43,16 @@ type sammler struct {
 	h     tagHerkunft
 	nrn   map[uint64]bool
 	ueber *sammler
+	// beiwerk ist der Zähler zu Beginn der Rechnung. Ist er am Ende höher, mischt sie vielleicht Altes und Neues.
+	beiwerk uint64
 }
 
 type sammlerSchluessel struct{}
 
 // mitHerkunft liefert einen Kontext, der ab hier mitschreibt.
-func mitHerkunft(ctx context.Context) (context.Context, *sammler) {
+func (a *Auskunft) mitHerkunft(ctx context.Context) (context.Context, *sammler) {
 	ueber, _ := ctx.Value(sammlerSchluessel{}).(*sammler)
-	s := &sammler{nrn: map[uint64]bool{}, ueber: ueber}
+	s := &sammler{nrn: map[uint64]bool{}, ueber: ueber, beiwerk: a.beiwerk.Load()}
 	return context.WithValue(ctx, sammlerSchluessel{}, s), s
 }
 
@@ -58,7 +62,18 @@ func (s *sammler) herkunft() tagHerkunft {
 	return tagHerkunft{s.h.tage, append([]tagStand(nil), s.h.offen...), s.h.fehlt}
 }
 
-func (s *sammler) fest() bool { return s.herkunft().fest() }
+// fest meldet, dass sich die Antwort nicht mehr ändert: Alle Tage waren endgültig, das Beiwerk ist vollständig und noch dasselbe wie zu
+// Beginn.
+func (a *Auskunft) fest(s *sammler) bool {
+	return s.herkunft().fest() && s.beiwerk == a.beiwerk.Load() && a.NamenStehen() && !a.wegeFehlen.Load() && !a.gleiseFehlen.Load()
+}
+
+// BeiwerkNeu gehört hinter jede Stelle, die Beiwerk ablegt oder ersetzt: erst ablegen, dann rufen. Eine Rechnung, die danach beginnt,
+// sieht das Neue; eine von davor bekommt weder den neuen ETag noch einen Platz im Speicher.
+func (a *Auskunft) BeiwerkNeu() { a.beiwerk.Add(1) }
+
+// Beiwerk ist der Zähler für Speicher außerhalb (Auswertungen, API).
+func (a *Auskunft) Beiwerk() uint64 { return a.beiwerk.Load() }
 
 // notiere hält z fest, wie es jetzt ist. Aufruf, bevor die Rechnung daraus liest.
 func notiere(ctx context.Context, z *Zeitleiste) {
@@ -127,12 +142,13 @@ type gemerkt[V any] struct {
 	aus  tagHerkunft
 	// kurz: Der Schlüssel nennt die laufende Minute oder den laufenden Takt. Danach fragt niemand mehr nach dem Ergebnis, und bis dahin
 	// gilt es für alle.
-	kurz bool
+	kurz    bool
+	beiwerk uint64 // Zähler zu Beginn der Rechnung
 }
 
 // nimm prüft ein gemerktes Ergebnis und rechnet seine Herkunft der laufenden Rechnung zu.
 func (x gemerkt[V]) nimm(ctx context.Context, a *Auskunft) bool {
-	if !x.kurz && !a.giltNoch(x.aus) {
+	if x.beiwerk != a.beiwerk.Load() || !x.kurz && !a.giltNoch(x.aus) {
 		return false
 	}
 	uebernimm(ctx, x.aus)
@@ -140,10 +156,10 @@ func (x gemerkt[V]) nimm(ctx context.Context, a *Auskunft) bool {
 }
 
 // rechneGemerkt rechnet mit eigener Herkunft.
-func rechneGemerkt[V any](ctx context.Context, kurz bool, rechne func(context.Context) (V, error)) (gemerkt[V], error) {
-	ctx, s := mitHerkunft(ctx)
+func rechneGemerkt[V any](ctx context.Context, a *Auskunft, kurz bool, rechne func(context.Context) (V, error)) (gemerkt[V], error) {
+	ctx, s := a.mitHerkunft(ctx)
 	w, err := rechne(ctx)
-	return gemerkt[V]{w, s.herkunft(), kurz}, err
+	return gemerkt[V]{w, s.herkunft(), kurz, s.beiwerk}, err
 }
 
 // merke liefert ein Ergebnis aus dem Speicher oder rechnet es und legt es für den geltenden Fahrplan ab.
@@ -151,7 +167,7 @@ func merke[V any](ctx context.Context, a *Auskunft, p *Fahrplan, kurz bool, hole
 	if x, ok := hole(); ok && x.nimm(ctx, a) {
 		return x.wert, nil
 	}
-	x, err := rechneGemerkt(ctx, kurz, rechne)
+	x, err := rechneGemerkt(ctx, a, kurz, rechne)
 	if err == nil && !x.aus.fehlt {
 		a.legeFuer(p, func() { lege(x) })
 	}

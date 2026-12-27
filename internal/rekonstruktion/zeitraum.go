@@ -39,15 +39,21 @@ type zeitraumSpeicher struct {
 	geholt time.Time
 }
 
-// aufzeichnungsbeginn liefert den ersten Abruf mit Echtzeit in der Zeitzone der Auskunft. Ohne
-// Zeitraumquelle oder bei einem Fehler gilt der Beginn von heute minus auskunft.tage_im_speicher.
+// aufzeichnungsbeginn ist aufzeichnungAb ohne die Auskunft, ob der Beginn stimmt.
 func (a *Auskunft) aufzeichnungsbeginn(ctx context.Context) time.Time {
+	t, _ := a.aufzeichnungAb(ctx)
+	return t
+}
+
+// aufzeichnungAb liefert den ersten Abruf mit Echtzeit in der Zeitzone der Auskunft. Ohne Zeitraumquelle gilt der Beginn von heute minus
+// auskunft.tage_im_speicher, ebenso, wenn er sich noch nie lesen ließ; dann ist bekannt falsch. Sonst gilt bei einem Fehler der vorige.
+func (a *Auskunft) aufzeichnungAb(ctx context.Context) (_ time.Time, bekannt bool) {
 	jetzt := a.jetzt()
 	heute := time.Date(jetzt.In(a.zone).Year(), jetzt.In(a.zone).Month(), jetzt.In(a.zone).Day(), 0, 0, 0, 0, a.zone)
 	ersatz := heute.AddDate(0, 0, -(a.e.TageImSpeicher - 1))
 	zq, ok := a.q.(Zeitraumquelle)
 	if !ok {
-		return ersatz
+		return ersatz, true
 	}
 	s := &a.zeitraum
 	s.mu.Lock()
@@ -55,16 +61,19 @@ func (a *Auskunft) aufzeichnungsbeginn(ctx context.Context) time.Time {
 	// der Beginn ändert sich nur, wenn alte Daten gelöscht werden: einmal am Tag nachsehen reicht (vorher jede Minute,
 	// 11.10.2026: 1.336 Abfragen am Tag mit je 257 Mio. gelesenen Zeilen)
 	if !s.erster.IsZero() && DatumAus(s.geholt.In(a.zone)) == DatumAus(jetzt.In(a.zone)) {
-		return s.erster
+		return s.erster, true
 	}
 	t, err := zq.Aufzeichnungsbeginn(ctx, a.e.EchtzeitVorrang)
 	if err != nil || t.IsZero() || t.Year() < 2000 {
 		if err != nil {
-			a.log.Warn("Beginn der Aufzeichnung unbekannt; die Karte bietet die Tage im Speicher an", "fehler", err)
+			a.log.Warn("Beginn der Aufzeichnung nicht gelesen; es gilt der vorige, ohne ihn die Tage im Speicher", "fehler", err)
+			if !s.erster.IsZero() {
+				return s.erster, true
+			}
 		}
-		return ersatz
+		return ersatz, err == nil
 	}
 	s.erster = t.In(a.zone)
 	s.geholt = jetzt
-	return s.erster
+	return s.erster, true
 }

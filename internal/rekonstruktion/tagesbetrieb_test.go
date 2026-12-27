@@ -191,6 +191,7 @@ func neuerBetrieb(t *testing.T, q *betriebsQuelle, d Datum, h int, ab Datum, aen
 	q.jetzt = func() time.Time { return time.Unix(0, b.uhr.Load()) }
 	es := testEinstellungen()
 	es.FahrplanQuelle, es.SpeicherZurueckgeben = p.Quelle, false
+	es.KarteStreckenDatei, es.KarteStrassenDatei = "", "" // sonst fehlten sie, und jede Antwort wäre vorläufig
 	if aendere != nil {
 		aendere(&es)
 	}
@@ -773,7 +774,7 @@ func TestPrognosenOffenerAlterTag(t *testing.T) {
 	for range 3 {
 		b.schritt(time.Minute)
 	}
-	if cc, zweite := frage(); !strings.HasPrefix(cc, "public, max-age=86400") || !strings.Contains(zweite, `"fahrten":2`) {
+	if cc, zweite := frage(); !strings.HasPrefix(cc, "public, max-age=3600, stale-while-revalidate=3600") || !strings.Contains(zweite, `"fahrten":2`) {
 		t.Errorf("geschlossen: %q %s", cc, zweite)
 	}
 }

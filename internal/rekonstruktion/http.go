@@ -222,12 +222,12 @@ func (a *Auskunft) seitenRouten(mux *frische.Mux) {
 	mux.HandleFunc("GET /karte/tafel", frische.NachTag, a.tafelHTTP)
 	mux.HandleFunc("GET /karte/anschluesse", frische.NachTag, a.anschluesseHTTP)
 	mux.HandleFunc("GET /karte/prognosen", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
-		ctx, s := mitHerkunft(r.Context())
+		ctx, s := a.mitHerkunft(r.Context())
 		ant, err := a.Prognosen(ctx, r.URL.Query().Get("tag"))
 		var ein EingabeFehler
 		switch {
 		case err == nil:
-			kopf(w, s)
+			a.kopf(w, s)
 			schreibeKompakt(w, r, http.StatusOK, ant)
 		case errors.As(err, &ein):
 			schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})
@@ -405,12 +405,12 @@ func (a *Auskunft) tafelHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.kenntFertiges(w, r) {
 		return
 	}
-	ctx, s := mitHerkunft(r.Context())
+	ctx, s := a.mitHerkunft(r.Context())
 	tafel, err := a.Bahntafel(ctx, q.Get("bahnhof"), t, bis, art, q.Get("wissen"), verkehr)
 	var ein EingabeFehler
 	switch {
 	case err == nil:
-		kopf(w, s)
+		a.kopf(w, s)
 		schreibeKompakt(w, r, http.StatusOK, tafel)
 	case errors.As(err, &ein):
 		schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})
@@ -439,12 +439,12 @@ func (a *Auskunft) reiseHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.kenntFertiges(w, r) {
 		return
 	}
-	ctx, s := mitHerkunft(r.Context())
+	ctx, s := a.mitHerkunft(r.Context())
 	ant, err := a.Reise(ctx, q.Get("von"), q.Get("nach"), ab)
 	var ein EingabeFehler
 	switch {
 	case err == nil:
-		kopf(w, s)
+		a.kopf(w, s)
 		schreibeJSON(w, http.StatusOK, ant)
 	case errors.Is(err, ErrNichtBereit):
 		schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{err.Error(), "nicht_bereit"})
@@ -474,10 +474,10 @@ func (a *Auskunft) kenntFertiges(w http.ResponseWriter, r *http.Request) bool {
 
 // kopf gibt einer Antwort lange Lebensdauer und den ETag aus datenVersion, wenn alle Tage endgültig waren, als die Rechnung sie zum
 // ersten Mal ansah.
-func kopf(w http.ResponseWriter, s *sammler) { frische.Tag(w, s.fest()) }
+func (a *Auskunft) kopf(w http.ResponseWriter, s *sammler) { frische.Tag(w, a.fest(s)) }
 
 // datenVersion nennt alles, wovon Antworten über abgeschlossene Tage außer der Adresse abhängen: Fassung des Programms,
-// Fahrplan und Stand der Tagesdateien. Daraus entsteht ihr ETag, ohne die Antwort zu bauen (frische.Vorab).
+// Fahrplan, Stand der Tagesdateien und Beiwerk. Der Zähler des Beiwerks beginnt mit jedem Start neu, darum steht der Start dabei. Daraus entsteht ihr ETag, ohne die Antwort zu bauen (frische.Vorab).
 func (a *Auskunft) datenVersion() (string, bool) {
 	a.mu.RLock()
 	p := a.p
@@ -486,7 +486,7 @@ func (a *Auskunft) datenVersion() (string, bool) {
 		return "", false
 	}
 	ab, _ := json.Marshal(a.tagAbdruck(p))
-	return version.Version + "|" + string(ab), true
+	return fmt.Sprintf("%s|%s|%d|%d", version.Version, ab, a.anlauf, a.beiwerk.Load()), true
 }
 
 // TagAbgeschlossen meldet, ob die Echtzeit von tag (JJJJ-MM-TT) nicht mehr nachlädt: Er liegt vor gestern, und seine Fahrten sind vorbei.
@@ -525,12 +525,12 @@ func (a *Auskunft) anschluesseHTTP(w http.ResponseWriter, r *http.Request) {
 	if bis == "" {
 		bis = q.Get("von")
 	}
-	ctx, s := mitHerkunft(r.Context())
+	ctx, s := a.mitHerkunft(r.Context())
 	ant, err := a.Anschluesse(ctx, q.Get("bahnhof"), q.Get("von"), bis)
 	var ein EingabeFehler
 	switch {
 	case err == nil:
-		kopf(w, s)
+		a.kopf(w, s)
 		schreibeKompakt(w, r, http.StatusOK, ant)
 	case errors.As(err, &ein):
 		schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})

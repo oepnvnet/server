@@ -288,7 +288,7 @@ func (a *Auskunft) APIAbfahrten(ctx context.Context, halt string, t time.Time, d
 		verkehr = map[string]bool{verkehrsmittel: true}
 	}
 	art := map[bool]string{true: "an", false: "ab"}[ankunft]
-	ctx, s := mitHerkunft(mitNachrang(ctx, &nachrang{}))
+	ctx, s := a.mitHerkunft(mitNachrang(ctx, &nachrang{}))
 	// geplant im Fenster, davor die Verspäteten, die erst nach t fuhren oder noch kommen
 	vorher, err := a.Bahntafel(ctx, halt, t.Add(-a.e.TafelRueckschau.D()), t, art, "", verkehr)
 	if err != nil {
@@ -314,7 +314,7 @@ func (a *Auskunft) APIAbfahrten(ctx context.Context, halt string, t time.Time, d
 		x.EndetIn, x.BeginntIn = oderNil(z.EndetIn), oderNil(z.BeginntIn)
 		aus = append(aus, x)
 	}
-	return aus, tafel.Hinweise, s.fest(), nil
+	return aus, tafel.Hinweise, a.fest(s), nil
 }
 
 // oderNil macht aus dem leeren Text null.
@@ -379,8 +379,7 @@ func (a *Auskunft) APIFahrt(ctx context.Context, kennung, zug, tag string) (_ *v
 	if err := a.pruefeTag(ctx, p, d); err != nil {
 		return nil, false, err
 	}
-	ctx, mit := mitHerkunft(ctx)
-	a.vermisstNamen(ctx)
+	ctx, mit := a.mitHerkunft(ctx)
 	z, err := a.tag(mitNachrang(ctx, &nachrang{}), p, d)
 	if err != nil {
 		return nil, false, err
@@ -423,7 +422,7 @@ func (a *Auskunft) APIFahrt(ctx context.Context, kennung, zug, tag string) (_ *v
 		x.Gleis, x.GleisNeu = oderNil(g[0]), oderNil(g[1])
 		aus.Halte = append(aus.Halte, x)
 	}
-	return aus, mit.fest(), nil
+	return aus, a.fest(mit), nil
 }
 
 // fahrtGleise liest die Gleise eines Zugs; ohne Gleisquelle oder bei einem Fehler keine.

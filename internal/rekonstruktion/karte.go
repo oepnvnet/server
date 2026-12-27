@@ -206,11 +206,16 @@ func (a *Auskunft) Kartenlage(ctx context.Context, t time.Time, ist bool, verkeh
 	return a.KartenlageIm(ctx, t, ist, verkehr, nil)
 }
 
+// volleMinute: Die Lage zählt je Minute, damit alle Besucher derselben Minute sich eine Rechnung teilen. Sie rechnet dann auch mit
+// der vollen Minute, sonst hinge die gemeinsame Antwort an den Sekunden des Ersten.
+func volleMinute(t time.Time) time.Time { return t.Truncate(time.Minute) }
+
 // KartenlageIm berechnet die Lage im Rahmen (w, s, o, n; nil: ganz Deutschland). Sie rechnet nur Fahrten, deren
 // Muster den Rahmen berührt, und zählt nur Halte darin und Abschnitte mit einem Ende darin: Halte, Abschnitte und
 // Summe im Rahmen sind dieselben wie in der Lage für ganz Deutschland. Sie zählt nur, was bis jetzt geschah: Was der
 // Fahrplan oder eine Prognose für später sagt, ist keine Lage.
 func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verkehr map[string]bool, rahmen *[4]float64) (*Kartenlage, error) {
+	t = volleMinute(t)
 	a.mu.RLock()
 	p := a.p
 	a.mu.RUnlock()
@@ -225,7 +230,7 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 	}
 	sort.Strings(namen)
 	sch := kartenSchluessel{plan: p.kennung(), zeit: t.Unix(), ist: ist, verkehr: strings.Join(namen, ",")}
-	bisJetzt := aufMinute(a.jetzt()).Unix()
+	bisJetzt := volleMinute(a.jetzt()).Unix()
 	if t.Unix()+int64(a.e.KarteFenster.D().Seconds()/2) > bisJetzt {
 		sch.bis = bisJetzt
 	}

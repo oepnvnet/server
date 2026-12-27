@@ -34,9 +34,10 @@ type linienNetz struct {
 
 // linieSchluessel: Netze je Name und Tag im Zwischenspeicher.
 type linieSchluessel struct {
-	plan string // Fahrplan.kennung
-	tag  Datum
-	name string
+	plan    string // Fahrplan.kennung
+	beiwerk uint64
+	tag     Datum
+	name    string
 }
 
 // linienSpeicherMB begrenzt die Netze der zuletzt gefragten Linien.
@@ -55,7 +56,7 @@ func (a *Auskunft) linienSpeicher() *zwischenspeicher.Speicher[linieSchluessel, 
 // gelten alle ihre Fahrten im Fahrplan.
 func (a *Auskunft) linienNetze(p *Fahrplan, tag Datum, name string) []*linienNetz {
 	linien := a.linienSpeicher()
-	sch := linieSchluessel{p.kennung(), tag, name}
+	sch := linieSchluessel{p.kennung(), a.beiwerk.Load(), tag, name}
 	if n, ok := linien.Hole(sch); ok {
 		return n
 	}
@@ -259,7 +260,7 @@ func (a *Auskunft) linieFrage(ctx context.Context, r *http.Request) (x *fahrzeug
 		}
 		bei = &[2]float64{b, l}
 	}
-	t, err := a.fahrzeugZeit(r.URL.Query().Get("zeit"))
+	t, err := a.kartenZeit(r.URL.Query().Get("zeit"))
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -296,7 +297,7 @@ func (a *Auskunft) linieRouten(mux *frische.Mux) {
 		if a.kenntFertiges(w, r) {
 			return
 		}
-		ctx, s := mitHerkunft(r.Context())
+		ctx, s := a.mitHerkunft(r.Context())
 		x, n, _, err := a.linieFrage(ctx, r)
 		if err != nil {
 			a.linieFehler(w, err)
