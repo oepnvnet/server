@@ -113,7 +113,7 @@ func TestFaktenUndTafelMitStadt(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	e.AbTag = testTag.String()
 	fs := NeuerFaktenschreiber(a, ziel, e, nil, nil)
-	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+86400, 0) }
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0)+2*86400, 0) }
 	if err := rundeGanz(fs); err != nil {
 		t.Fatal(err)
 	}

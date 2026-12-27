@@ -414,7 +414,6 @@ func (a *Auskunft) tafelHTTP(w http.ResponseWriter, r *http.Request) {
 	var ein EingabeFehler
 	switch {
 	case err == nil:
-		frische.Tag(w, a.TafelAbgeschlossen(t)) // noch einmal: Vielleicht lud eben erst ein Tag, der noch offen blieb
 		schreibeKompakt(w, r, http.StatusOK, tafel)
 	case errors.As(err, &ein):
 		schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})
@@ -450,7 +449,6 @@ func (a *Auskunft) reiseHTTP(w http.ResponseWriter, r *http.Request) {
 	var ein EingabeFehler
 	switch {
 	case err == nil:
-		frische.Tag(w, a.ReiseAbgeschlossen(ab)) // wie bei der Tafel
 		schreibeJSON(w, http.StatusOK, ant)
 	case errors.Is(err, ErrNichtBereit):
 		schreibeJSON(w, http.StatusServiceUnavailable, fehlerAntwort{err.Error(), "nicht_bereit"})
@@ -525,11 +523,11 @@ func (a *Auskunft) anschluesseHTTP(w http.ResponseWriter, r *http.Request) {
 	if bis == "" {
 		bis = q.Get("von")
 	}
+	frische.Tag(w, a.TagAbgeschlossen(bis))
 	ant, err := a.Anschluesse(r.Context(), q.Get("bahnhof"), q.Get("von"), bis)
 	var ein EingabeFehler
 	switch {
 	case err == nil:
-		frische.Tag(w, a.TagAbgeschlossen(bis))
 		schreibeKompakt(w, r, http.StatusOK, ant)
 	case errors.As(err, &ein):
 		schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})

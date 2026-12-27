@@ -257,7 +257,8 @@ type Zeitleiste struct {
 	gescheitert atomic.Int64 // so oft brach das Nachladen ab; ein Teil kam dabei vielleicht an
 	// endgueltig: abgeschlossen, nichts fehlt, und der Fahrplan hat an dem Tag Fahrten. Nur was aus solchen Tagen entsteht, bleibt für immer (reisezeiten, Prognosen).
 	endgueltig atomic.Bool
-	ausDatei   bool // aus einer Tagesdatei; ohne endgueltig fehlt einigen Fahrten die Echtzeit, weil sich ihr Soll änderte
+	// ohneEchtzeit: So viele Fahrten verloren ihre Echtzeit, weil sich ihr Soll änderte, seit die Tagesdatei entstand (ganzerTag).
+	ohneEchtzeit int
 
 	mu         sync.RWMutex
 	jeFahrt    map[int32][]aenderung

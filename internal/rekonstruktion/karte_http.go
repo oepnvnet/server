@@ -115,7 +115,6 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 			a.kartenFehler(w, err)
 			return
 		}
-		frische.Tag(w, a.LageAbgeschlossen(t)) // noch einmal: Vielleicht lud eben erst ein Tag, der noch offen blieb
 		// summe gilt für den ganzen Rahmen, auch über die Grenze der Objekte hinaus; Objekte nur mit Rahmen: ganz
 		// Deutschland als GeoJSON waren 11,8 MB (17.12.2026), die Seite braucht dort nur die Summe
 		summe := k.Summe(rahmen)
@@ -142,12 +141,12 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 			a.kartenFehler(w, err)
 			return
 		}
+		frische.Tag(w, a.LageAbgeschlossen(t))
 		name, liste, err := a.HaltFahrten(r.Context(), q.Get("id"), t, q.Get("wissen") != "stand", verkehrAus(q.Get("verkehr")))
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
-		frische.Tag(w, a.LageAbgeschlossen(t))
 		if len(liste) > a.e.KarteHaltMaxFahrten {
 			liste = liste[:a.e.KarteHaltMaxFahrten]
 		}
