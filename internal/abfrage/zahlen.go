@@ -118,6 +118,7 @@ type Zahlen struct {
 	// Pünktlichkeit nach Länge der Fahrt (editor.zahlen_strecke_stufen_km), alle Gattungen; leer ohne Längen
 	LaengenStufen []ZahlenLaengenStufe `json:"laengen_stufen"`
 	Drittel       []ZahlenDrittel      `json:"drittel"` // Pünktlichkeit nach Lage des Halts in der Fahrt
+	vollstaendig  bool                 // false: Die Auskunft rechnet die Längen noch
 }
 
 // ZahlenSpitze ist die größte Verspätung des Tages: Gattung und Halt, ohne Linie und Zugnummer.
@@ -151,6 +152,15 @@ var (
 	abfrageZahlenSpitze    = datenbank.Benenne("zahlen_spitze")
 	abfrageZahlenVerlauf   = datenbank.Benenne("zahlen_verlauf")
 )
+
+// zahlenVon ist der erste Tag im Verlauf der Sicht „Zahlen“ zu tag.
+func (d *Dienst) zahlenVon(tag string) string {
+	t, err := time.Parse(time.DateOnly, tag)
+	if err != nil {
+		return ""
+	}
+	return t.AddDate(0, 0, 1-d.e.ZahlenTage).Format(time.DateOnly)
+}
 
 // Zahlen liefert die Kennzahlen eines Tages (leer: heute) und den Verlauf der letzten editor.zahlen_tage Tage.
 func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
@@ -197,8 +207,8 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 		return nil, err
 	}
 	fahrten.ergaenze(z)
-	if fahrten.vollstaendig { // ohne die Längen (Auskunft rechnet noch) nicht merken, sonst fehlten sie einen Tag lang
-		d.inSpeicher(schluessel, z, tag)
+	if z.vollstaendig = fahrten.vollstaendig; z.vollstaendig { // sonst fehlten die Längen einen Tag lang
+		d.inSpeicher(schluessel, z, d.zahlenVon(tag), tag)
 	}
 	return z, nil
 }

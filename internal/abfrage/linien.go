@@ -99,6 +99,6 @@ func (d *Dienst) Liste(ctx context.Context, lf Listenfrage) (zeilen []ListenZeil
 	if zeilen == nil {
 		zeilen = []ListenZeile{}
 	}
-	d.inSpeicher("linien|"+string(schluessel), antwort{zeilen, gekappt}, a.bis.Format(time.DateOnly))
+	d.inSpeicher("linien|"+string(schluessel), antwort{zeilen, gekappt}, a.von.Format(time.DateOnly), a.bis.Format(time.DateOnly))
 	return zeilen, gekappt, nil
 }

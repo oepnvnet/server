@@ -94,6 +94,7 @@ func (a *Auskunft) benenneStationen(p *Fahrplan) *stationsnamen {
 	}
 	x := baueStationsnamen(p, *g, float64(a.e.BahnhofUmkreis))
 	a.legeFuer(p, func() { a.stationen.Store(x) })
+	a.NamenFolgen(false)
 	a.log.Info("Gleichnamige Halte verschiedener Städte unterschieden", "namen", len(x.aus), "stationen", len(x.name))
 	return x
 }

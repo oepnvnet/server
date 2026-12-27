@@ -354,7 +354,7 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 		d, beginn := tage[i], a.jetzt()
 		ctx, s := mitHerkunft(ctx)
 		f, fest, err := a.reisezeitenTag(ctx, p, n, r, d, zugang, abgang, direkt, minuten, nurFest, func(s ReiseSchritt) { sage(d.String(), s.Text, i, s) })
-		if bis[i], aus[i] = (time.Time{}), s.herkunft(); !fest {
+		if bis[i], aus[i] = (time.Time{}), s.herkunft(); !fest || aus[i].fehlt {
 			bis[i] = beginn.Add(a.e.ReiseZeitenNachlauf.D())
 		}
 		return f, err

@@ -216,20 +216,25 @@ type teilSpeicher struct {
 }
 
 type teilBild struct {
-	png []byte
-	bis time.Time
+	png  []byte
+	fest bool // aus Tagen, die sich nicht mehr ändern
+	bis  time.Time
 }
 
-func (s *teilSpeicher) hole(z string, jetzt time.Time) []byte {
+func (s *teilSpeicher) hole(z string, jetzt time.Time) (teilBild, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if b, ok := s.bild[z]; ok && jetzt.Before(b.bis) {
-		return b.png
-	}
-	return nil
+	b, ok := s.bild[z]
+	return b, ok && jetzt.Before(b.bis)
 }
 
-func (s *teilSpeicher) lege(z string, png []byte, bis time.Time, max int) {
+func (s *teilSpeicher) leere() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bild, s.reihe = nil, nil
+}
+
+func (s *teilSpeicher) lege(z string, b teilBild, max int) {
 	if max <= 0 {
 		return
 	}
@@ -241,7 +246,7 @@ func (s *teilSpeicher) lege(z string, png []byte, bis time.Time, max int) {
 	if _, da := s.bild[z]; !da {
 		s.reihe = append(s.reihe, z)
 	}
-	s.bild[z] = teilBild{png, bis}
+	s.bild[z] = b
 	for len(s.reihe) > max {
 		delete(s.bild, s.reihe[0])
 		s.reihe = s.reihe[1:]
@@ -430,28 +435,28 @@ func (d *Dienst) vorschauHTTP(w http.ResponseWriter, r *http.Request, z string) 
 	}
 	// ohne eigenen Zeitraum im Link hängt das Bild am Tag, den die Anwendung gerade zeigt
 	schluessel := z + "|" + t.Von + "|" + t.Bis
-	// Bilder abgeschlossener Zeiträume ändern sich nicht mehr; mit dem laufenden Tag gelten sie bis zum nächsten Bild
-	laufend := !d.istFest(t.Bis)
-	frische.Tag(w, !laufend)
-	alter := 24 * time.Hour
-	if laufend {
-		alter = 5 * time.Minute
-	}
-	b := d.teilBilder.hole(schluessel, d.jetzt())
-	if b == nil {
+	b, ok := d.teilBilder.hole(schluessel, d.jetzt())
+	if !ok {
 		k, err := d.teilKarte(r.Context(), t)
 		if err != nil {
 			w.Header().Set("Retry-After", "60")
 			http.Error(w, "Die Zahlen für das Vorschaubild ließen sich gerade nicht laden. In einer Minute erneut versuchen.", http.StatusServiceUnavailable)
 			return
 		}
-		b, err = zeichneTeilbild(k, d.e.AnsichtName, strings.TrimPrefix(strings.TrimPrefix(d.e.SeoAdresse, "https://"), "http://"), d.e.SeoMotto, d.e.AnsichtGutAb, d.e.AnsichtMittelAb)
+		b.png, err = zeichneTeilbild(k, d.e.AnsichtName, strings.TrimPrefix(strings.TrimPrefix(d.e.SeoAdresse, "https://"), "http://"), d.e.SeoMotto, d.e.AnsichtGutAb, d.e.AnsichtMittelAb)
 		if err != nil {
 			http.Error(w, "Das Vorschaubild ließ sich nicht zeichnen. Später erneut versuchen.", http.StatusInternalServerError)
 			return
 		}
-		d.teilBilder.lege(schluessel, b, d.jetzt().Add(alter), d.e.TeilenBilder)
+		// Bilder abgeschlossener Zeiträume ändern sich nicht mehr; die übrigen gelten bis zum nächsten Bild
+		alter := 5 * time.Minute
+		if b.fest = d.istFest(t.Von, t.Bis); b.fest {
+			alter = 24 * time.Hour
+		}
+		b.bis = d.jetzt().Add(alter)
+		d.teilBilder.lege(schluessel, b, d.e.TeilenBilder)
 	}
+	frische.Tag(w, b.fest)
 	w.Header().Set("Content-Type", "image/png")
-	w.Write(b)
+	w.Write(b.png)
 }

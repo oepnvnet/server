@@ -150,6 +150,6 @@ func (d *Dienst) Nutzung(ctx context.Context) (*Nutzung, error) {
 	for _, l := range n.Suchen {
 		sort.SliceStable(l, func(i, j int) bool { return l[i].Besucher > l[j].Besucher })
 	}
-	d.inSpeicher(schluessel, n, heute)
+	d.inSpeicher(schluessel, n, heute, heute)
 	return n, nil
 }

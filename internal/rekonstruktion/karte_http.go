@@ -46,7 +46,16 @@ func rahmenAus(s string) ([4]float64, error) {
 	return r, nil
 }
 
+// kartenZeit liest den Zeitpunkt einer Frage; leer: jetzt.
 func (a *Auskunft) kartenZeit(s string) (time.Time, error) {
+	if s == "" {
+		return aufMinute(a.jetzt()), nil
+	}
+	return a.ParseZeit(s)
+}
+
+// fahrzeugZeit ist kartenZeit für die Fahrzeugkarte: Ohne Angabe zählt der Stand von jetzt, nicht der zu Beginn der Minute.
+func (a *Auskunft) fahrzeugZeit(s string) (time.Time, error) {
 	if s == "" {
 		return a.jetzt(), nil
 	}
@@ -120,7 +129,7 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 			"abschnitte_gesamt": summe.Abschnitte, "grenze": a.e.KarteMaxObjekte}
 		// bis: so weit zählt die Lage; zukunft: der Zeitpunkt kommt erst noch, es gibt nichts zu zählen
 		bis := t.Add(a.e.KarteFenster.D() / 2)
-		if jetzt := a.jetzt(); bis.After(jetzt) {
+		if jetzt := aufMinute(a.jetzt()); bis.After(jetzt) {
 			bis = jetzt
 		}
 		antwort["bis"], antwort["zukunft"] = bis.In(a.zone).Format(time.RFC3339), t.After(a.jetzt())

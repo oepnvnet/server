@@ -136,8 +136,8 @@ func (d *Dienst) Puenktlichkeit(ctx context.Context, f Pfrage) (gesamt Pkennzahl
 	return gesamt, teile, nil
 }
 
-// TagFest meldet, ob sich die Zahlen eines Tages (JJJJ-MM-TT) nicht mehr ändern.
-func (d *Dienst) TagFest(tag string) bool { return d.istFest(tag) }
+// TageFest meldet, ob sich die Zahlen der Tage von bis bis (JJJJ-MM-TT) nicht mehr ändern.
+func (d *Dienst) TageFest(von, bis string) bool { return d.istFest(von, bis) }
 
 // Aufzug ist ein Aufzug oder eine Rolltreppe mit ihrem Zustand jetzt.
 type Aufzug struct {

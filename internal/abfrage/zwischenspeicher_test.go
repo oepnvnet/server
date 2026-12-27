@@ -18,13 +18,13 @@ func TestZwischenspeicherFestUndGrenze(t *testing.T) {
 	e.ZwischenspeicherFest = einstellungen.Dauer(6 * time.Hour) // andere Werte als die Vorgabe
 	e.ZwischenspeicherMaxMB = 1
 	e.ZwischenspeicherNachlauf = einstellungen.Dauer(90 * time.Minute)
-	d, l := anlagenDienst(t, e, regel{"HAVING argMax(abgeschlossen", [][]any{{"2026-10-07", time.Date(2026, 10, 8, 9, 0, 0, 0, time.UTC)}}})
+	d, l := anlagenDienst(t, e, regel{"argMax(abgeschlossen", [][]any{{"2026-10-07", time.Date(2026, 10, 8, 9, 0, 0, 0, time.UTC), uint8(1), uint8(1)}}})
 	jetzt := time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC)
 	d.jetzt = func() time.Time { return jetzt }
 
-	d.inSpeicher("gestern", "fest", "2026-10-07")
-	d.inSpeicher("heute", "offen", "2026-10-08")
-	d.inSpeicher("frueher", "ohne Stand", "2026-10-05") // vor der Aufzeichnung: nicht fest
+	d.inSpeicher("gestern", "fest", "2026-10-07", "2026-10-07")
+	d.inSpeicher("heute", "offen", "2026-10-08", "2026-10-08")
+	d.inSpeicher("frueher", "ohne Stand", "2026-10-05", "2026-10-05") // vor der Aufzeichnung: nicht fest
 	if par := fmt.Sprint(l.par[0]); !strings.Contains(par, "Europe/Berlin") || !strings.Contains(par, "5400") {
 		t.Fatalf("Parameter der Stand-Abfrage: %s", par)
 	}
@@ -39,44 +39,44 @@ func TestZwischenspeicherFestUndGrenze(t *testing.T) {
 
 	// fakten-neu: der Faktenschreiber meldet den gelöschten Tag, feste Antworten fallen sofort heraus;
 	// bis der Tag wieder fest ist, gelten neue Antworten als offen
-	d.inSpeicher("gestern", "fest", "2026-10-07")
+	d.inSpeicher("gestern", "fest", "2026-10-07", "2026-10-07")
 	l.regeln[0].zeilen = nil // zurückgesetzt: Stand 0
 	d.VergissTag("2026-10-07")
-	d.inSpeicher("waehrenddessen", "offen", "2026-10-07")
-	if d.ausSpeicher("gestern") != nil || d.allgemein["waehrenddessen"].fest {
-		t.Fatalf("nach gelöschtem Tag: alt %v, neu fest %v", d.ausSpeicher("gestern"), d.allgemein["waehrenddessen"].fest)
+	d.inSpeicher("waehrenddessen", "offen", "2026-10-07", "2026-10-07")
+	if d.ausSpeicher("gestern") != nil || d.allgemein["waehrenddessen"].reife != offen {
+		t.Fatalf("nach gelöschtem Tag: alt %v, neu %v", d.ausSpeicher("gestern"), d.allgemein["waehrenddessen"].reife)
 	}
 	// neu geschrieben: Schloss der Tag eben erst, rechnete die Antwort vielleicht noch mit dem Stand davor. Danach ist er wieder fest
 	jetzt = jetzt.Add(11 * time.Minute) // der Stand gilt editor.zwischenspeicher lang
-	l.regeln[0].zeilen = [][]any{{"2026-10-07", jetzt.Add(-time.Minute)}}
-	d.inSpeicher("eben", "offen", "2026-10-07")
-	if d.allgemein["eben"].fest || d.istFest("2026-10-07") {
+	l.regeln[0].zeilen = [][]any{{"2026-10-07", jetzt.Add(-time.Minute), uint8(1), uint8(1)}}
+	d.inSpeicher("eben", "offen", "2026-10-07", "2026-10-07")
+	if d.allgemein["eben"].reife == fest || d.istFest("2026-10-07", "2026-10-07") {
 		t.Fatal("eine Minute nach dem Abschluss gilt die Antwort schon als fest")
 	}
-	jetzt = jetzt.Add(11 * time.Minute) // sie bleibt 10 Minuten im Speicher und bekommt bis dahin keine lange Lebensdauer
-	if d.istFest("2026-10-07") {
+	jetzt = jetzt.Add(time.Hour) // sie bleibt eine Stunde im Speicher und bekommt bis dahin keine lange Lebensdauer
+	if d.istFest("2026-10-07", "2026-10-07") {
 		t.Fatal("fest, solange eine Antwort von davor noch im Speicher liegen kann")
 	}
 	jetzt = jetzt.Add(5 * time.Minute)
-	d.inSpeicher("andere", "fest", "2026-10-07")
-	if !d.allgemein["andere"].fest {
+	d.inSpeicher("andere", "fest", "2026-10-07", "2026-10-07")
+	if d.allgemein["andere"].reife != fest {
 		t.Fatal("neu geschriebener Tag soll wieder fest gelten")
 	}
 	// ohne Meldung, etwa nach einem Neustart: verschwindet ein fester Tag aus dem Stand, fallen die festen Antworten auch
 	l.regeln[0].zeilen = nil
 	jetzt = jetzt.Add(11 * time.Minute)
-	d.inSpeicher("noch", "offen", "2026-10-07")
-	if d.ausSpeicher("andere") != nil || d.allgemein["noch"].fest {
-		t.Fatalf("Tag nicht mehr fest: alt %v, neu fest %v", d.ausSpeicher("andere"), d.allgemein["noch"].fest)
+	d.inSpeicher("noch", "offen", "2026-10-07", "2026-10-07")
+	if d.ausSpeicher("andere") != nil || d.allgemein["noch"].reife != offen {
+		t.Fatalf("Tag nicht mehr fest: alt %v, neu %v", d.ausSpeicher("andere"), d.allgemein["noch"].reife)
 	}
-	l.regeln[0].zeilen = [][]any{{"2026-10-07", jetzt}}
-	jetzt = jetzt.Add(11 * time.Minute)
+	l.regeln[0].zeilen = [][]any{{"2026-10-07", jetzt, uint8(1), uint8(1)}}
+	jetzt = jetzt.Add(66 * time.Minute)
 
 	// Grenze 1 MB: vier Antworten zu je 400 kB, die ältesten fallen heraus
 	gross := strings.Repeat("x", 400<<10)
 	for i, k := range []string{"g1", "g2", "g3", "g4"} {
 		jetzt = jetzt.Add(time.Duration(i+1) * time.Second)
-		d.inSpeicher(k, gross, "2026-10-07")
+		d.inSpeicher(k, gross, "2026-10-07", "2026-10-07")
 	}
 	if d.belegt > 1<<20 || d.ausSpeicher("g1") != nil || d.ausSpeicher("g4") == nil {
 		t.Fatalf("Grenze: belegt %d Byte, g1 %v, g4 vorhanden %v", d.belegt, d.ausSpeicher("g1") != nil, d.ausSpeicher("g4") != nil)
@@ -85,13 +85,56 @@ func TestZwischenspeicherFestUndGrenze(t *testing.T) {
 
 // Nach einer Runde des Faktenschreibers gilt keine Antwort zu einem offenen Tag weiter, feste bleiben (#41).
 func TestZwischenspeicherNeueFakten(t *testing.T) {
-	d, _ := anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"HAVING argMax(abgeschlossen", [][]any{{"2026-10-07", time.Date(2026, 10, 8, 9, 0, 0, 0, time.UTC)}}})
+	d, _ := anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"argMax(abgeschlossen", [][]any{{"2026-10-07", time.Date(2026, 10, 8, 9, 0, 0, 0, time.UTC), uint8(1), uint8(1)}}})
 	d.jetzt = func() time.Time { return time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC) }
-	d.inSpeicher("gestern", "fest", "2026-10-07")
+	d.inSpeicher("gestern", "fest", "2026-10-07", "2026-10-07")
 	fest := d.belegt
-	d.inSpeicher("heute", "offen", "2026-10-08")
+	d.inSpeicher("heute", "offen", "2026-10-08", "2026-10-08")
 	d.NeueFakten()
 	if d.ausSpeicher("heute") != nil || d.ausSpeicher("gestern") != "fest" || d.belegt != fest {
 		t.Fatalf("heute %v, gestern %v, belegt %d statt %d", d.ausSpeicher("heute"), d.ausSpeicher("gestern"), d.belegt, fest)
+	}
+}
+
+// Eine lange Lebensdauer gibt es nur, wenn jeder Tag des Zeitraums abgeschlossen ist, nicht nur der letzte. Hat der Faktenschreiber
+// bloß lange genug über das Ende geschrieben, bleibt die Antwort höchstens eine Stunde im Speicher, dafür über jede Runde.
+func TestZwischenspeicherJederTag(t *testing.T) {
+	zu := time.Date(2026, 10, 8, 0, 5, 0, 0, time.UTC)
+	d, l := anlagenDienst(t, einstellungen.Vorgaben().Editor, regel{"argMax(abgeschlossen", [][]any{
+		{"2026-10-04", zu, uint8(1), uint8(1)}, {"2026-10-05", zu, uint8(0), uint8(0)}, {"2026-10-06", zu, uint8(1), uint8(1)}, {"2026-10-07", zu, uint8(0), uint8(1)}}})
+	jetzt := time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC)
+	d.jetzt = func() time.Time { return jetzt }
+	for _, x := range []struct {
+		von, bis string
+		soll     reife
+	}{
+		{"2026-10-06", "2026-10-06", fest},
+		{"2026-10-04", "2026-10-06", offen}, // der 5. ist noch offen
+		{"2026-10-01", "2026-10-04", fest},  // vor dem ersten Tag gibt es keine Fakten
+		{"2026-10-01", "2026-10-03", offen},
+		{"2026-10-07", "2026-10-07", nahe},
+		{"2026-10-06", "2026-10-07", nahe},
+		{"2026-10-07", "2026-10-06", offen},
+	} {
+		if r := d.reifeVon(x.von, x.bis); r != x.soll || d.TageFest(x.von, x.bis) != (x.soll == fest) {
+			t.Errorf("%s bis %s: %v statt %v", x.von, x.bis, r, x.soll)
+		}
+	}
+	d.inSpeicher("nahe", "a", "2026-10-06", "2026-10-07")
+	d.inSpeicher("offen", "b", "2026-10-04", "2026-10-06")
+	d.NeueFakten()
+	if d.ausSpeicher("nahe") != "a" || d.ausSpeicher("offen") != nil {
+		t.Fatalf("nach einer Runde: nahe %v, offen %v", d.ausSpeicher("nahe"), d.ausSpeicher("offen"))
+	}
+	jetzt = jetzt.Add(61 * time.Minute)
+	if d.ausSpeicher("nahe") != nil {
+		t.Fatal("eine Antwort, zu der noch Nachzügler kommen können, gilt länger als eine Stunde")
+	}
+	// eine andere Auskunft schrieb den abgeschlossenen Tag ganz neu: Was davor entstand, gilt nicht mehr
+	d.inSpeicher("fest", "c", "2026-10-06", "2026-10-06")
+	l.regeln[0].zeilen[2] = []any{"2026-10-06", jetzt, uint8(1), uint8(1)}
+	jetzt = jetzt.Add(11 * time.Minute)
+	if d.istFest("2026-10-06", "2026-10-06") || d.ausSpeicher("fest") != nil {
+		t.Fatal("neu geschriebener Tag: alte Antwort gilt weiter")
 	}
 }

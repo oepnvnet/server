@@ -214,7 +214,7 @@ func (d *Dienst) Ursachen(ctx context.Context, f Musterfrage) (*UrsachenAntwort,
 		if len(evas) == 0 {
 			a := &UrsachenAntwort{Von: von, Bis: bis, Stunden: fenster.stunden, Bahnhof: b, Gruppen: []UrsacheAnteil{},
 				Hinweis: fmt.Sprintf("Für %s liegen keine Begründungen der DB (IRIS) vor; sie gibt es nur für Bahnhöfe der DB.", b)}
-			d.inSpeicher(schluessel, a, bis)
+			d.inSpeicher(schluessel, a, von, bis)
 			return a, nil
 		}
 		eingrenzung += " AND eva IN (@evas)"
@@ -276,7 +276,7 @@ func (d *Dienst) Ursachen(ctx context.Context, f Musterfrage) (*UrsachenAntwort,
 			a.Gruppen = append(a.Gruppen, g)
 		}
 	}
-	d.inSpeicher(schluessel, a, bis)
+	d.inSpeicher(schluessel, a, von, bis)
 	return a, nil
 }
 
@@ -359,7 +359,7 @@ GROUP BY vorher, station_name ORDER BY minuten DESC LIMIT @anzahl`
 	if err := rows.Err(); err != nil {
 		return nil, uebersetze(err)
 	}
-	d.inSpeicher(schluessel, aus, bis)
+	d.inSpeicher(schluessel, aus, von, bis)
 	return aus, nil
 }
 
