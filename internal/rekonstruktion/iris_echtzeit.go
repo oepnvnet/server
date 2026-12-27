@@ -27,6 +27,7 @@ type irisZeile struct {
 	t         uint32
 	abfahrt   bool
 	ausfall   bool
+	gelesen   bool // schon beim letzten Laden da: zählt nicht noch einmal
 }
 
 // irisZiel ist Fahrt und Position im Fahrplan; f < 0: mehrdeutig.
@@ -106,6 +107,13 @@ type irisErgebnis struct {
 	Zugeordnet, Mehrdeutig, OhneFahrt int
 }
 
+func zaehlt(x irisZeile) int {
+	if x.gelesen {
+		return 0
+	}
+	return 1
+}
+
 // fuegeIRIS übernimmt Meldungen aus IRIS in die Zeitleiste: je Fahrt die Positionen mit Ist-Zeit oder Ausfall
 // (Halt-Status 1), zusätzlich zur Echtzeit anderer Quellen.
 func (z *Zeitleiste) fuegeIRIS(p *Fahrplan, quelle string, idx irisVerzeichnis, zeilen []irisZeile) irisErgebnis {
@@ -122,13 +130,13 @@ func (z *Zeitleiste) fuegeIRIS(p *Fahrplan, quelle string, idx irisVerzeichnis, 
 		ziel, ok := idx.finde(x.zug, x.soll/60)
 		switch {
 		case !ok:
-			e.OhneFahrt++
+			e.OhneFahrt += zaehlt(x)
 			continue
 		case ziel.f < 0:
-			e.Mehrdeutig++
+			e.Mehrdeutig += zaehlt(x)
 			continue
 		}
-		e.Zugeordnet++
+		e.Zugeordnet += zaehlt(x)
 		h := halt{pos: ziel.pos, t: x.t, abfahrt: x.abfahrt, ausfall: x.ausfall}
 		if x.abfahrt {
 			h.ab = x.ist
@@ -195,7 +203,7 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 				WHERE betriebstag BETWEEN @von AND @bis AND abgerufen >= @ab AND art IN ('ar', 'dp')))`
 	}
 	rows, err := q.CH.Zeilen(ctx, abfrageLadeIris, `SELECT p.plan.1, toInt64(if(c.art = 'dp', p.plan.3, p.plan.2)), ifNull(toInt64(toUnixTimestamp(c.ist_zeit)), toInt64(0)),
-		toUInt32(toUnixTimestamp(c.abgerufen)), c.art = 'dp', c.status = 'c'
+		toUInt32(toUnixTimestamp(c.abgerufen)), c.art = 'dp', c.status = 'c', toUInt32(toUnixTimestamp(greatest(c.abgerufen, p.geplant)))
 		FROM (SELECT cityHash64(eva, iris_id) AS id, art, ist_zeit, abgerufen, status FROM iris_aenderung
 			WHERE betriebstag BETWEEN @von AND @bis AND art IN ('ar', 'dp') AND (ist_zeit IS NOT NULL OR status IN ('c', 'p'))) AS c
 		INNER JOIN (SELECT cityHash64(eva, iris_id) AS id, min(abgerufen) AS geplant,
@@ -209,7 +217,7 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 	}
 	defer rows.Close()
 	var e irisErgebnis
-	hoechste, err := leseIRIS(rows, func(zeilen []irisZeile) {
+	hoechste, lesbar, err := leseIRIS(rows, z.gelesenBis(eq.Name), func(zeilen []irisZeile) {
 		x := z.fuegeIRIS(p, eq.Name, idx, zeilen)
 		e.Zugeordnet, e.Mehrdeutig, e.OhneFahrt = e.Zugeordnet+x.Zugeordnet, e.Mehrdeutig+x.Mehrdeutig, e.OhneFahrt+x.OhneFahrt
 	})
@@ -220,6 +228,7 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 		return err
 	}
 	z.MerkeStand(eq.Name, hoechste)
+	z.merkeGelesen(eq.Name, lesbar)
 	z.mu.Lock()
 	z.irisJe.Zugeordnet += e.Zugeordnet
 	z.irisJe.Mehrdeutig += e.Mehrdeutig
@@ -238,13 +247,17 @@ type ergebniszeilen interface {
 // leseIRIS gibt die Meldungen in Stapeln von irisStapel an ordneZu und liefert die letzte Abrufzeit. Nach einem Fehler verfällt der
 // angefangene Stapel: Die Zeilen sind nicht geordnet, zu einem Ausfall darin fehlt vielleicht die Rücknahme. Liefe danach die Frist
 // des Tages ab (Auskunft.schliesse), bliebe er stehen.
-func leseIRIS(rows ergebniszeilen, ordneZu func([]irisZeile)) (hoechste uint32, err error) {
+//
+// lesbar ist die Zeit, seit der es die letzte Meldung samt Plan gibt; bis gelesen ging das vorige Laden.
+func leseIRIS(rows ergebniszeilen, gelesen uint32, ordneZu func([]irisZeile)) (hoechste, lesbar uint32, err error) {
 	zeilen := make([]irisZeile, 0, 1024)
 	for rows.Next() {
 		var x irisZeile
-		if err := rows.Scan(&x.zug, &x.soll, &x.ist, &x.t, &x.abfahrt, &x.ausfall); err != nil {
-			return 0, err
+		var seit uint32
+		if err := rows.Scan(&x.zug, &x.soll, &x.ist, &x.t, &x.abfahrt, &x.ausfall, &seit); err != nil {
+			return 0, 0, err
 		}
+		x.gelesen, lesbar = gelesen > 0 && seit <= gelesen, max(lesbar, seit)
 		x.zug = ZugNummer(x.zug) // iris_plan nennt manche Nummer mit führenden Nullen
 		if zeilen, hoechste = append(zeilen, x), max(hoechste, x.t); len(zeilen) >= irisStapel {
 			ordneZu(zeilen)
@@ -252,10 +265,10 @@ func leseIRIS(rows ergebniszeilen, ordneZu func([]irisZeile)) (hoechste uint32, 
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	ordneZu(zeilen)
-	return hoechste, nil
+	return hoechste, lesbar, nil
 }
 
 // irisGeplantZeile ist ein Halt eines Zugs mit Ausfällen, wie ihn iris_plan nennt.

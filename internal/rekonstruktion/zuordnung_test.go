@@ -248,7 +248,7 @@ func TestOrdneZu(t *testing.T) {
 	}
 	// über zuordnung_max_offen wird verworfen
 	r.MaxOffen = 1
-	neu = map[string][]fremdeZeile{"Z": {{stop: "unbekannt", t: t0}, {stop: "unbekannt", t: t0 + 1}}}
+	neu = map[string][]fremdeZeile{"Z": {{stop: "unbekannt", t: t0 + 300}, {stop: "unbekannt", t: t0 + 301}}}
 	if err := z.ordneZu(context.Background(), p, q, r, neu, t0+60, l); err != nil {
 		t.Fatal(err)
 	}

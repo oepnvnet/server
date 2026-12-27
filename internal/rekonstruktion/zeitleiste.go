@@ -272,9 +272,10 @@ type Zeitleiste struct {
 	stand      map[string]uint32 // je Quelle: höchste geladene Abrufzeit
 	zurueck    map[string]uint32 // je Quelle: ab hier liest das nächste Nachladen noch einmal (ladeAb), nil: ab stand
 	zeilen     int
-	unpassend  int            // Änderungen ohne passende Fahrt oder Position
-	verdraengt map[string]int // je Quelle: Änderungen, die einer Quelle mit höherem Rang weichen
-	ohneHaltJe map[string]int // je Quelle: Änderungen ohne passende Position
+	gezaehlt   map[string]uint32 // je Quelle: Bis zu dieser Abrufzeit sind alle Zeilen einmal gelesen und in den Zählern (gelesenBis)
+	unpassend  int               // Änderungen ohne passende Fahrt oder Position
+	verdraengt map[string]int    // je Quelle: Änderungen, die einer Quelle mit höherem Rang weichen
+	ohneHaltJe map[string]int    // je Quelle: Änderungen ohne passende Position
 	fremd      map[string]*fremdStand
 	irisIdx    irisVerzeichnis        // Fahrten des Tages nach Zugnummer und Soll-Minute (ladeIRIS)
 	zusatz     map[string]zusatzfahrt // zusätzliche Fahrten der direkten Quelle nach trip_id (ladeFahrtStatus)
@@ -546,6 +547,23 @@ func (z *Zeitleiste) Verdraengt() map[string]int {
 	return v
 }
 
+// gelesenBis liefert je Quelle, bis zu welcher Abrufzeit ein Laden zu Ende kam. Anders als der Stand zählt dabei auch, was zu keiner
+// Fahrt passt.
+func (z *Zeitleiste) gelesenBis(quelle string) uint32 {
+	z.mu.RLock()
+	defer z.mu.RUnlock()
+	return z.gezaehlt[quelle]
+}
+
+func (z *Zeitleiste) merkeGelesen(quelle string, t uint32) {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	if z.gezaehlt == nil {
+		z.gezaehlt = map[string]uint32{}
+	}
+	z.gezaehlt[quelle] = max(z.gezaehlt[quelle], t)
+}
+
 // Stand liefert je Quelle die höchste geladene Abrufzeit (für das Nachladen).
 func (z *Zeitleiste) Stand(quelle string) uint32 {
 	z.mu.RLock()
@@ -610,6 +628,12 @@ func verspaetung(zeit, soll int64) int16 {
 // Fuege übernimmt die Änderungen einer Fahrt aus einer Quelle. an und ab sind Unix-Sekunden
 // (0 ohne Angabe), hst ist der Halt-Status, fst der Fahrt-Status (3 = ausgefallen).
 func (z *Zeitleiste) Fuege(p *Fahrplan, quelle string, f int32, seq, t []uint32, an, ab []int64, hst, fst []uint8) {
+	z.fuegeNach(p, quelle, 0, f, seq, t, an, ab, hst, fst)
+}
+
+// fuegeNach ist Fuege; die Zähler übergehen Änderungen bis gelesen. So weit las die Zeitleiste schon einmal (gelesenBis vor dem Laden), und
+// nach jedem Laden am Stück liest sie überlappend.
+func (z *Zeitleiste) fuegeNach(p *Fahrplan, quelle string, gelesen uint32, f int32, seq, t []uint32, an, ab []int64, hst, fst []uint8) {
 	a, e := p.Positionen(f)
 	pos := make([]int32, len(seq))
 	for i := range seq {
@@ -619,7 +643,10 @@ func (z *Zeitleiste) Fuege(p *Fahrplan, quelle string, f int32, seq, t []uint32,
 			pos[i] = -1
 		}
 	}
-	z.FuegePositionen(p, quelle, f, pos, t, an, ab, hst, fst)
+	z.fuegeGezaehlt(p, quelle, gelesen, f, pos, t, an, ab, hst, fst, false)
+	if len(t) > 0 {
+		z.MerkeStand(quelle, slices.Max(t))
+	}
 }
 
 // FuegePositionen übernimmt Änderungen mit bekannter Position in der Fahrt (-1: ohne passenden Halt).
@@ -635,19 +662,25 @@ func (z *Zeitleiste) FuegePositionen(p *Fahrplan, quelle string, f int32, pos []
 
 // fuege ist FuegePositionen, ohne den Stand der Quelle zu ändern.
 func (z *Zeitleiste) fuege(p *Fahrplan, quelle string, f int32, pos []int32, t []uint32, an, ab []int64, hst, fst []uint8, iris bool) {
+	z.fuegeGezaehlt(p, quelle, 0, f, pos, t, an, ab, hst, fst, iris)
+}
+
+// fuegeGezaehlt ist fuege; die Zähler übergehen Änderungen bis gelesen (fuegeNach).
+func (z *Zeitleiste) fuegeGezaehlt(p *Fahrplan, quelle string, gelesen uint32, f int32, pos []int32, t []uint32, an, ab []int64, hst, fst []uint8, iris bool) {
 	a, e := p.Positionen(f)
 	basis := z.Datum.Basis(p.Zone)
 	neu := make([]aenderung, 0, len(pos))
-	unpassend := 0
+	unpassend, zaehlen := 0, 0
 	for i := range pos {
 		k := pos[i]
-		if k < 0 || k >= e-a {
-			unpassend++
+		if k < 0 || k >= e-a || k > maxPos {
+			if t[i] > gelesen {
+				unpassend++
+			}
 			continue
 		}
-		if k > maxPos {
-			unpassend++
-			continue
+		if t[i] > gelesen {
+			zaehlen++
 		}
 		x := aenderung{t: z.schritt(t[i]), ps: uint16(k) | uint16(hst[i]&3)<<12}
 		x.an = verspaetung(an[i], basis+int64(p.An[a+int32(k)]))
@@ -668,7 +701,7 @@ func (z *Zeitleiste) fuege(p *Fahrplan, quelle string, f int32, pos []int32, t [
 	z.oeffne()
 	z.unpassend += unpassend
 	z.ohneHaltJe[quelle] += unpassend
-	z.nimm(quelle, f, neu, iris)
+	z.nimmGezaehlt(quelle, f, neu, zaehlen, iris)
 }
 
 // seiteGilt ist der Wert einer Seite in einer Angabe irisGeplant.
@@ -683,6 +716,11 @@ func seiteGilt(gilt bool) int16 {
 // Echtzeit einer Quelle mit niedrigerem Rang.
 // daneben: Die Angaben ersetzen keine andere Quelle und weichen keiner (IRIS, Status der ganzen Fahrt).
 func (z *Zeitleiste) nimm(quelle string, f int32, neu []aenderung, daneben bool) {
+	z.nimmGezaehlt(quelle, f, neu, len(neu), daneben)
+}
+
+// nimmGezaehlt ist nimm; weichen die neuen, zählen davon nur zaehlen.
+func (z *Zeitleiste) nimmGezaehlt(quelle string, f int32, neu []aenderung, zaehlen int, daneben bool) {
 	if len(neu) == 0 {
 		return
 	}
@@ -692,7 +730,7 @@ func (z *Zeitleiste) nimm(quelle string, f int32, neu []aenderung, daneben bool)
 	ohneHalte := ok && !slices.ContainsFunc(alt, zuHalten)
 	if ok && bisher != quelle && !daneben && !ohneHalte {
 		if z.rangVon(quelle) > z.rangVon(bisher) {
-			z.verdraengt[quelle] += len(neu)
+			z.verdraengt[quelle] += zaehlen
 			return
 		}
 		n := len(alt)

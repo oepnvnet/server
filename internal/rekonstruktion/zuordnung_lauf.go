@@ -34,6 +34,7 @@ func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle,
 	basis := z.Datum.Basis(p.Zone)
 	stichtag := time.Unix(basis, 0).Add(r.Fassung) // Fahrplanfassung der fremden Quelle für diesen Tag
 	bisher := s.gelesen                            // Zeilen bis zu dieser Abrufzeit können schon da sein
+	gelesen := z.gelesenBis(q.Name)                // so weit las das vorige Laden alle Fahrten: für die Zähler
 
 	// Halte der neuen Zeilen abbilden
 	fehlend := map[string]bool{}
@@ -63,11 +64,11 @@ func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle,
 			continue
 		}
 		if s.endgueltig[trip] {
-			s.abgelegt += len(zeilen)
+			s.abgelegt += ungelesen(zeilen, gelesen)
 			continue
 		}
 		if s.zeilen+len(zeilen) > r.MaxOffen {
-			s.verworfen += len(zeilen)
+			s.verworfen += ungelesen(zeilen, gelesen)
 			continue
 		}
 		alt := s.offen[trip]
@@ -85,7 +86,7 @@ func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle,
 		s.offen[trip] = alt
 		versuchen = append(versuchen, trip)
 	}
-	jeKern(len(direkt), r.Kerne, func(i int) { z.gibAus(p, q.Name, direkt[i].zu, direkt[i].zeilen, s.halt, basis) })
+	jeKern(len(direkt), r.Kerne, func(i int) { z.gibAus(p, q.Name, gelesen, direkt[i].zu, direkt[i].zeilen, s.halt, basis) })
 
 	// Sollfahrten der Quelle für neue wartende Fahrten
 	if q.Fahrten != "" {
@@ -195,8 +196,9 @@ func (z *Zeitleiste) ordneZu(ctx context.Context, p *Fahrplan, q Echtzeitquelle,
 		delete(s.soll, trip)
 		delete(s.route, trip)
 	}
-	jeKern(len(gefunden), r.Kerne, func(i int) { z.gibAus(p, q.Name, gefunden[i].zu, gefunden[i].zeilen, s.halt, basis) })
+	jeKern(len(gefunden), r.Kerne, func(i int) { z.gibAus(p, q.Name, 0, gefunden[i].zu, gefunden[i].zeilen, s.halt, basis) })
 	z.MerkeStand(q.Name, hoechste)
+	z.merkeGelesen(q.Name, hoechste)
 	return nil
 }
 
@@ -218,8 +220,18 @@ func (s *fremdStand) bildeHalte(ctx context.Context, p *Fahrplan, q Echtzeitquel
 	return nil
 }
 
-// gibAus übergibt die Zeilen einer zugeordneten fremden Fahrt der Zeitleiste.
-func (z *Zeitleiste) gibAus(p *Fahrplan, quelle string, zu zugeordnet, zeilen []fremdeZeile, halt map[string][]int32, basis int64) {
+// ungelesen zählt die Zeilen, die nach gelesen abgerufen sind.
+func ungelesen(zeilen []fremdeZeile, gelesen uint32) (n int) {
+	for _, x := range zeilen {
+		if x.t > gelesen {
+			n++
+		}
+	}
+	return n
+}
+
+// gibAus übergibt die Zeilen einer zugeordneten fremden Fahrt der Zeitleiste; die Zähler übergehen Zeilen bis gelesen.
+func (z *Zeitleiste) gibAus(p *Fahrplan, quelle string, gelesen uint32, zu zugeordnet, zeilen []fremdeZeile, halt map[string][]int32, basis int64) {
 	if len(zeilen) == 0 {
 		return
 	}
@@ -228,5 +240,5 @@ func (z *Zeitleiste) gibAus(p *Fahrplan, quelle string, zu zugeordnet, zeilen []
 	for i, x := range zeilen {
 		t[i], hst[i], fst[i] = x.t, x.hst, x.fst
 	}
-	z.fuege(p, quelle, zu.f, pos, t, an, ab, hst, fst, false) // den Stand setzt ordneZu
+	z.fuegeGezaehlt(p, quelle, gelesen, zu.f, pos, t, an, ab, hst, fst, false) // den Stand setzt ordneZu
 }
