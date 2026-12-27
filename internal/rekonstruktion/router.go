@@ -350,7 +350,7 @@ type herkunft struct {
 
 type ankunft struct{ ein, aus int32 }
 
-// Suche liefert die früheste Ankunft. Das Fenster beginnt mit auskunft.suchfenster und wird
+// Suche liefert die früheste Ankunft, bei gleicher den Weg mit den wenigsten Umstiegen (ohneUmwege). Das Fenster beginnt mit auskunft.suchfenster und wird
 // verdoppelt, bis die Ankunft im Fenster liegt oder auskunft.max_reisedauer erreicht ist.
 func (r *Router) Suche(s Suche) Weg {
 	s.korridor, s.korridorMuster = r.korridorMitMustern(s)
@@ -415,6 +415,7 @@ type suchplatz struct {
 	wegAn       []ankunft
 	wegBereit   []herkunft
 	ein         []int32
+	stufen      []*stufe // für ohneUmwege, angelegt beim ersten Mal
 }
 
 func (r *Router) suchplatz(fahrten int) *suchplatz {
@@ -512,7 +513,7 @@ func (r *Router) scan(s Suche, netz *Netzstand) Weg {
 			}
 			slices.Reverse(rueck)
 			w.Abschnitte = rueck
-			return w
+			return r.ohneUmwege(s, netz, zielGehen, platz, w)
 		case 2:
 			h = e.von
 		case 3:
@@ -523,6 +524,117 @@ func (r *Router) scan(s Suche, netz *Netzstand) Weg {
 		}
 	}
 	return Weg{}
+}
+
+// stufe hält je Halt, was mit genau so vielen Fahrten geht wie ihre Nummer. Zeiten in Sekunden seit Netzstand.basis.
+type stufe struct {
+	an     []int32   // früheste Ankunft
+	wegAn  []ankunft // Einstieg und Ausstieg dazu
+	bereit []int32   // ab dann kann man hier einsteigen
+	her    []int32   // von diesem Halt zu Fuß, sonst hierAngekommen oder vomStart
+}
+
+const (
+	nie            = math.MaxInt32
+	hierAngekommen = -1 // mit der letzten Fahrt der Stufe
+	vomStart       = -2 // Startpunkt i steht als vomStart-i
+)
+
+func (x *suchplatz) stufe(i, halte int) *stufe {
+	if i == len(x.stufen) {
+		x.stufen = append(x.stufen, &stufe{an: make([]int32, halte), wegAn: make([]ankunft, halte), bereit: make([]int32, halte), her: make([]int32, halte)})
+	}
+	st := x.stufen[i]
+	for h := range st.an { // wegAn und her gelten nur, wo an und bereit gesetzt sind
+		st.an[h], st.bereit[h] = nie, nie
+	}
+	return st
+}
+
+// ohneUmwege liefert den Weg mit den wenigsten Umstiegen, der in derselben Minute ankommt wie w. Die Suche nach der frühesten Ankunft
+// nimmt den ersten Weg, den sie findet. Das war oft ein Umweg: von Köln Hbf mit der S-Bahn hinaus nach Mülheim und dort in den RE5, der
+// danach in Köln Hbf hält (#215). Ein Umstieg mehr bleibt nur, wenn er eine frühere Ankunft bringt. Bei gleich vielen bleibt w: Es
+// steigt so früh ein wie möglich und hat an jedem Umstieg die meiste Zeit.
+//
+// Sie sucht erst ohne Umstieg, dann mit einem und so weiter, jedes Mal ein Durchgang über die Verbindungen bis zur Ankunft.
+func (r *Router) ohneUmwege(s Suche, netz *Netzstand, zielGehen map[int32]int32, platz *suchplatz, w Weg) Weg {
+	umstiege := w.Umstiege()
+	if umstiege == 0 {
+		return w
+	}
+	verb, basis, halte := netz.verb, netz.basis, len(r.p.Halte)
+	minute := (w.Ankunft-s.Ab)/60*60 + 59
+	spaetestens := int32(s.Ab + minute - basis)
+	start := platz.stufe(0, halte)
+	for i, sp := range s.Start {
+		if t := int32(sp.Bereit - basis); t < start.bereit[sp.Halt] {
+			start.bereit[sp.Halt], start.her[sp.Halt] = t, int32(vomStart-i)
+		}
+	}
+	umstieg := int32(r.e.UmstiegHalt.D().Seconds())
+	erste := sort.Search(len(verb), func(i int) bool { return basis+int64(verb[i].ab) >= s.Ab })
+	for fahrten := 1; fahrten <= umstiege && !s.beendet(); fahrten++ {
+		davor, jetzt := platz.stufen[fahrten-1], platz.stufe(fahrten, halte)
+		for i := range platz.ein {
+			platz.ein[i] = -1
+		}
+		beste, ziel := spaetestens, int32(-1)
+		for ci := erste; ci < len(verb) && verb[ci].ab <= beste; ci++ {
+			c := &verb[ci]
+			if platz.ein[c.ff] < 0 {
+				if davor.bereit[c.von] > c.ab {
+					continue
+				}
+				platz.ein[c.ff] = int32(ci)
+			}
+			if c.an > beste || c.an >= jetzt.an[c.nach] {
+				continue
+			}
+			jetzt.an[c.nach], jetzt.wegAn[c.nach] = c.an, ankunft{platz.ein[c.ff], int32(ci)}
+			if g, ok := zielGehen[c.nach]; ok && c.an+g <= beste && (ziel < 0 || c.an+g < beste) {
+				beste, ziel = c.an+g, c.nach
+			}
+			if c.an+umstieg < jetzt.bereit[c.nach] {
+				jetzt.bereit[c.nach], jetzt.her[c.nach] = c.an+umstieg, hierAngekommen
+			}
+			for _, u := range r.n.Umstiege(c.nach) {
+				if c.an+u.Dauer < jetzt.bereit[u.Halt] {
+					jetzt.bereit[u.Halt], jetzt.her[u.Halt] = c.an+u.Dauer, c.nach
+				}
+			}
+		}
+		if ziel >= 0 {
+			return r.wegAusStufen(s, netz, platz.stufen[:fahrten+1], ziel, beste)
+		}
+	}
+	return w
+}
+
+// wegAusStufen setzt den Weg zusammen, der mit der letzten Stufe am Halt h ankommt und um an am Ziel ist.
+func (r *Router) wegAusStufen(s Suche, netz *Netzstand, stufen []*stufe, h, an int32) Weg {
+	zeit := func(t int32) int64 { return netz.basis + int64(t) }
+	letzte := len(stufen) - 1
+	rueck := []Abschnitt{{Fuss: true, Von: h, Nach: -1, Ab: zeit(stufen[letzte].an[h]), An: zeit(an)}}
+	for i := letzte; i > 0; i-- {
+		a := stufen[i].wegAn[h]
+		e, x := netz.verb[a.ein], netz.verb[a.aus]
+		f := netz.ff[e.ff]
+		rueck = append(rueck, Abschnitt{Von: e.von, Nach: x.nach, Ab: zeit(e.ab), An: zeit(x.an), Datum: s.Tage[f.tag].Datum, Fahrt: f.fahrt, PosVon: int(e.posVon), PosNach: int(x.posNach)})
+		davor := stufen[i-1]
+		switch her := davor.her[e.von]; {
+		case her <= vomStart:
+			if sp := s.Start[vomStart-her]; sp.Gehen > 0 {
+				rueck = append(rueck, Abschnitt{Fuss: true, Von: -1, Nach: e.von, Ab: sp.Bereit - int64(sp.Gehen), An: sp.Bereit})
+			}
+		case her == hierAngekommen:
+			h = e.von
+		default:
+			rueck = append(rueck, Abschnitt{Fuss: true, Von: her, Nach: e.von, Ab: zeit(davor.an[her]), An: zeit(davor.bereit[e.von])})
+			h = her
+		}
+	}
+	slices.Reverse(rueck)
+	return Weg{Gefunden: true, Ankunft: zeit(an), Abschnitte: rueck}
 }
 
 // Dauer einer Reise ab Beginn.

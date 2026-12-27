@@ -166,7 +166,7 @@ type Verbindung struct {
 	PuenktlichTage        int      `json:"puenktlich_tage" doc:"Tage, an denen man höchstens 5 Minuten später ankam als geplant"`
 	AnschlussVerpasstTage int      `json:"anschluss_verpasst_tage" doc:"Tage, an denen der Umstieg nicht klappte"`
 	NichtAngekommenTage   int      `json:"nicht_angekommen_tage" doc:"Tage, an denen man mit Bus und Bahn nicht ankam"`
-	Rang                  int      `json:"rang" doc:"1 ist die verlässlichste Verbindung"`
+	Rang                  int      `json:"rang" doc:"1 ist die verlässlichste Verbindung; was an weniger als der Hälfte der Tage fuhr, steht hinten"`
 }
 
 // Aufzuege ist die Antwort auf /api/v1/aufzuege.

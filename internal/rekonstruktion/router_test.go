@@ -2,6 +2,8 @@ package rekonstruktion
 
 import (
 	"cmp"
+	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -158,5 +160,166 @@ func TestRouterZeitenVorwaerts(t *testing.T) {
 		if a.An < a.Ab {
 			t.Fatalf("Abschnitt endet vor seinem Beginn: %+v", a)
 		}
+	}
+}
+
+// umwegPlan ist Köln Hbf (O), Mülheim (M) und Bonn (Z), dazu ein Halt dahinter (W): Der RE5 kommt aus M, hält in O und fährt nach Z.
+func umwegPlan(fahrten ...func(*Fahrplan)) *Fahrplan {
+	zone, _ := time.LoadLocation("Europe/Berlin")
+	p := &Fahrplan{Quelle: "q", Version: "v", Zone: zone, Linien: []Linie{{Name: "RE5", Typ: 2}}, Kalender: []Kalender{{Tage: 0x7f, Von: testTag - 1, Bis: testTag + 1}}}
+	for i, id := range []string{"O", "M", "Z", "W"} {
+		p.Halte = append(p.Halte, Halt{ID: id, Name: id, Lat: 50 + float64(i)/5, Lon: 7, Station: -1})
+	}
+	for _, f := range fahrten {
+		f(p)
+	}
+	hashes := make([]uint64, len(p.Fahrten))
+	for i := range hashes {
+		hashes[i] = uint64(i + 1)
+	}
+	p.Indexe(hashes)
+	return p
+}
+
+// faehrt legt eine Fahrt an: „O 7:07 M 7:15“; Sekunden sind erlaubt.
+func faehrt(id, lauf string) func(*Fahrplan) {
+	return func(p *Fahrplan) {
+		var halte, zeiten []int32
+		var seq []uint32
+		w := strings.Fields(lauf)
+		for i := 0; i < len(w); i += 2 {
+			halte = append(halte, int32(slices.IndexFunc(p.Halte, func(h Halt) bool { return h.ID == w[i] })))
+			var h, m, s int
+			fmt.Sscanf(w[i+1]+":0", "%d:%d:%d", &h, &m, &s)
+			zeiten, seq = append(zeiten, uhr(h, m)+int32(s)), append(seq, uint32(i+1))
+		}
+		p.FuegeFahrt(Fahrt{ID: id, Ziel: "Z"}, halte, seq, zeiten, slices.Clone(zeiten))
+	}
+}
+
+// Kein Umweg bei gleicher Ankunft (#215): Hinausfahren und in den Zug steigen, der danach am Start hält, oder aus einem Zug aussteigen,
+// der selbst zum Ziel fährt, ist kein Vorschlag. Ein Umstieg mehr bleibt, wenn er früher ankommt.
+func TestKeineUmwege(t *testing.T) {
+	re5 := faehrt("RE5", "M 7:25 O 7:32 Z 7:55")
+	hinaus := faehrt("S11", "O 7:07 M 7:15")
+	for name, f := range map[string]struct {
+		plan *Fahrplan
+		soll string
+	}{
+		"hinaus und zurück":                  {umwegPlan(hinaus, re5), "RE5 O-Z, zu Fuß Z-*"},
+		"aus dem Zug, der selbst hinfährt":   {umwegPlan(faehrt("RE1", "O 7:10 M 7:20 Z 7:55:20"), faehrt("IC", "M 7:30 Z 7:55")), "RE1 O-Z, zu Fuß Z-*"},
+		"später los, ohne Umstieg":           {umwegPlan(hinaus, faehrt("RB", "M 7:25 Z 7:55"), faehrt("ICE", "O 7:35 Z 7:55:40")), "ICE O-Z, zu Fuß Z-*"},
+		"eine Minute früher mit Umstieg":     {umwegPlan(hinaus, faehrt("RB", "M 7:25 Z 7:54"), re5), "S11 O-M, RB M-Z, zu Fuß Z-*"},
+		"zwei Umstiege, einer genügt":        {umwegPlan(hinaus, faehrt("BusA", "M 7:20 W 7:30"), faehrt("BusB", "W 7:40 Z 7:55"), faehrt("BusC", "M 7:25 Z 7:55:30")), "S11 O-M, BusC M-Z, zu Fuß Z-*"},
+		"einer weniger, aber zu knapp":       {umwegPlan(hinaus, faehrt("BusA", "M 7:20 W 7:30"), faehrt("BusB", "W 7:40 Z 7:55"), faehrt("Knapp", "M 7:16 Z 7:55")), "S11 O-M, BusA M-W, BusB W-Z, zu Fuß Z-*"},
+		"der direkte ist am Start schon weg": {umwegPlan(faehrt("S6", "O 7:02 M 7:08"), faehrt("RE5", "O 6:58 M 7:20 Z 7:50")), "S6 O-M, RE5 M-Z, zu Fuß Z-*"},
+	} {
+		r := NeuerRouter(f.plan, NeuesNetz(f.plan, testEinstellungen()), testEinstellungen())
+		if w := r.Suche(sucheAb(f.plan, 7, 0, "O", "Z", nil, Soll)); wegText(f.plan, w) != f.soll {
+			t.Errorf("%s: %s statt %s", name, wegText(f.plan, w), f.soll)
+		}
+	}
+}
+
+// Auf zufälligen Netzen ist jeder Weg fahrbar, kommt in der Minute der frühesten Ankunft an und braucht so wenige Fahrten wie möglich.
+// Verglichen wird mit einer einfachen Rechnung: die früheste Ankunft mit höchstens k Fahrten, Runde für Runde.
+func TestWenigsteUmstiegeZufall(t *testing.T) {
+	e := testEinstellungen()
+	umstieg := int64(e.UmstiegHalt.D().Seconds())
+	umwege := 0
+	for saat := range uint64(3000) {
+		z := rand.New(rand.NewPCG(saat, 7))
+		halte := 4 + z.IntN(5)
+		p := umwegPlan(func(p *Fahrplan) {
+			p.Halte = p.Halte[:0]
+			for i := range halte {
+				p.Halte = append(p.Halte, Halt{ID: string(rune('A' + i)), Lat: 50 + float64(i)/300*float64(1+z.IntN(3)), Lon: 7 + z.Float64()/300, Station: -1})
+			}
+			for range 6 + z.IntN(14) {
+				weg, zeit := z.Perm(halte)[:2+z.IntN(min(4, halte-1))], uhr(7, 0)+z.Int32N(3600)
+				var h, um []int32
+				var seq []uint32
+				for i, x := range weg {
+					h, um, seq = append(h, int32(x)), append(um, zeit), append(seq, uint32(i))
+					zeit += 60 + z.Int32N(900)
+				}
+				p.FuegeFahrt(Fahrt{ID: "f"}, h, seq, um, slices.Clone(um))
+			}
+		})
+		n := NeuesNetz(p, e)
+		r := NeuerRouter(p, n, e)
+		s := sucheAb(p, 7, 0, "A", "B", nil, Soll)
+		w := r.Suche(s)
+		// bereit[h]: ab wann man mit höchstens k Fahrten in h einsteigen kann
+		bereit, zielGehen := map[int32]int64{}, r.zielMitFuss(s.Ziel)
+		for _, x := range r.startMitFuss(s.Start) {
+			bereit[x.Halt] = x.Bereit
+		}
+		frueheste := make([]int64, 8) // je Zahl der Fahrten
+		for k := range frueheste {
+			neu := maps.Clone(bereit)
+			frueheste[k] = unendlich
+			nimm := func(h int32, t int64) {
+				if alt, ok := neu[h]; !ok || t < alt {
+					neu[h] = t
+				}
+			}
+			for f := range p.Fahrten {
+				a, ende := p.Positionen(int32(f))
+				basis, drin := testTag.Basis(p.Zone), false
+				for i := a; i < ende; i++ {
+					h := p.HaltIdx[i]
+					if an := basis + int64(p.An[i]); drin {
+						nimm(h, an+umstieg)
+						for _, u := range n.Umstiege(h) {
+							nimm(u.Halt, an+int64(u.Dauer))
+						}
+						if g, ok := zielGehen[h]; ok {
+							frueheste[k] = min(frueheste[k], an+int64(g))
+						}
+					}
+					if b, ok := bereit[h]; ok && b <= basis+int64(p.Ab[i]) {
+						drin = true
+					}
+				}
+			}
+			bereit = neu
+			if k > 0 {
+				frueheste[k] = min(frueheste[k], frueheste[k-1])
+			}
+		}
+		beste := frueheste[len(frueheste)-1]
+		if w.Gefunden != (beste < unendlich) {
+			t.Fatalf("Saat %d: gefunden %v", saat, w.Gefunden)
+		}
+		if !w.Gefunden {
+			continue
+		}
+		soll := slices.IndexFunc(frueheste, func(x int64) bool { return (x-s.Ab)/60 <= (beste-s.Ab)/60 })
+		if w.Umstiege() != soll || (w.Ankunft-s.Ab)/60 != (beste-s.Ab)/60 {
+			t.Fatalf("Saat %d: %s mit %d Umstiegen um %d, möglich %d um %d", saat, wegText(p, w), w.Umstiege(), w.Ankunft-s.Ab, soll, beste-s.Ab)
+		}
+		if exakt := slices.Index(frueheste, beste); exakt > soll {
+			umwege++
+		}
+		jetzt, mitFahrt := s.Ab, false
+		for _, a := range w.Abschnitte {
+			if !a.Fuss {
+				basis, start := testTag.Basis(p.Zone), p.Start[a.Fahrt]
+				if a.Ab != basis+int64(p.Ab[start+int32(a.PosVon)]) || a.An != basis+int64(p.An[start+int32(a.PosNach)]) || a.PosNach <= a.PosVon {
+					t.Fatalf("Saat %d: die Fahrt passt nicht zum Plan: %+v", saat, a)
+				}
+				if mitFahrt {
+					jetzt += umstieg
+				}
+			}
+			if a.Ab < jetzt {
+				t.Fatalf("Saat %d: Abschnitt beginnt, bevor man da ist: %s %+v", saat, wegText(p, w), w.Abschnitte)
+			}
+			jetzt, mitFahrt = a.An, !a.Fuss
+		}
+	}
+	if umwege < 5 {
+		t.Fatalf("nur %d Netze mit einem Umweg in derselben Minute: Der Test prüft zu wenig", umwege)
 	}
 }
