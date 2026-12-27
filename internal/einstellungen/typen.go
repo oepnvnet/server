@@ -161,8 +161,7 @@ type Editor struct {
 	MaxDauer                 Dauer    `toml:"max_dauer"`                 // Zeitgrenze je Abfrage in ClickHouse
 	MaxSpeicher              int64    `toml:"max_speicher"`              // Speichergrenze je Abfrage in Byte
 	Gleichzeitig             int      `toml:"gleichzeitig"`              // höchstens so viele Abfragen zugleich
-	Zwischenspeicher         Dauer    `toml:"zwischenspeicher"`          // Antworten je Frage so lange wiederverwenden
-	ZwischenspeicherFest     Dauer    `toml:"zwischenspeicher_fest"`     // Antworten zu festen Tagen so lange wiederverwenden
+	Zwischenspeicher         Dauer    `toml:"zwischenspeicher"`          // Antworten zu Tagen, für die noch Echtzeit kommt, so lange wiederverwenden, höchstens eine Stunde
 	ZwischenspeicherNachlauf Dauer    `toml:"zwischenspeicher_nachlauf"` // Antworten bleiben eine Stunde im Speicher, sobald der Faktenschreiber so lange über das Ende ihrer Tage hinaus geschrieben hat
 	ZwischenspeicherMaxMB    int      `toml:"zwischenspeicher_max_mb"`   // Obergrenze für Schlüssel und Antworten im Zwischenspeicher, gemessen als JSON (im Arbeitsspeicher 0,7- bis 1,6-mal so viel); darüber fallen die ältesten heraus
 	MaxZeitraumTage          int      `toml:"max_zeitraum_tage"`         // längster Zeitraum einer Frage

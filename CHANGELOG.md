@@ -25,6 +25,11 @@ in Konfiguration, Datenformat oder API.
   waren, als die Rechnung begann. Bisher entschied das Datum: Ein alter Tag, der noch nachlud, oder einer, der während der Rechnung
   schloss, blieb mit falschen Zeiten einen Tag lang in Browser und Proxy und im Dienst selbst noch länger. Antworten aus offenen Tagen
   rechnet der Dienst neu, sobald sich einer davon ändert.
+- Kein Speicher im Dienst gibt eine Antwort aus Tagen oder Fakten heraus, die älter als eine Stunde ist, und kein Browser bekommt eine
+  ältere als „unverändert“ bestätigt. Bisher blieben Auswertungen einen Tag, Karte und Reisen, bis der Platz ausging.
+  `editor.zwischenspeicher_fest` entfällt: aus der Konfiguration entfernen, sonst startet der Dienst nicht.
+- Kommt eine neue Datei mit Gleisen oder Straßen, rechnet die Auskunft auch die Längen der Fahrten neu. Bisher blieben sie bis zum nächsten
+  Fahrplan.
 - Antworten über abgeschlossene Tage gelten in Browser und Proxy eine Stunde statt einen Tag (`auskunft.cache_abgeschlossen`,
   `cache_abgeschlossen_veraltet`). Danach fragen sie nach und bekommen meist nur „unverändert“.
 - Ändern sich Fahrplan, Namen der Stationen, die Wege auf der Karte oder die Fakten, rechnet die Auskunft alles einmal neu, und kein

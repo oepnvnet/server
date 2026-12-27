@@ -100,8 +100,6 @@ type Auskunft struct {
 	namenFolgen atomic.Bool   // NamenFolgen
 	beiwerk     atomic.Uint64 // BeiwerkNeu
 	anlauf      int64         // Unix-Nanosekunden, für datenVersion
-	// Eine Datei mit Wegen ist eingestellt, ließ sich aber noch nie lesen: gleisStreckenVon, fahrzeugWegeVon
-	gleiseFehlen, wegeFehlen atomic.Bool
 	// stationen: Namen der Halte in den Fakten (benenneStationen), nil bis zur ersten Runde des Faktenschreibers
 	stationen atomic.Pointer[stationsnamen]
 	// strecken: Länge jeder Fahrt des Fahrplans (FahrtStrecke), bei der ersten Frage im Hintergrund gerechnet;

@@ -56,7 +56,6 @@ func (a *Auskunft) gleisStreckenVon(p *Fahrplan) *gleisStrecken {
 		if g != nil && g.p == p {
 			return g
 		}
-		a.gleiseFehlen.Store(true)
 		return nil
 	}
 	if g != nil && g.p == p && info.ModTime().Equal(g.geaendert) {
@@ -68,7 +67,6 @@ func (a *Auskunft) gleisStreckenVon(p *Fahrplan) *gleisStrecken {
 	d, err := gleise.LiesDateiStrecken(pfad)
 	if err != nil {
 		a.log.Warn("Streckendatei nicht lesbar; Abschnitte folgen den Bahnhöfen", "datei", pfad, "fehler", err)
-		a.gleiseFehlen.Store(g == nil)
 		return g
 	}
 	neu := &gleisStrecken{p: p, je: map[[2]int32][][][2]float64{}, osmStand: d.OSMStand, geaendert: info.ModTime(), geprueft: time.Now()}
@@ -110,7 +108,6 @@ func (a *Auskunft) gleisStreckenVon(p *Fahrplan) *gleisStrecken {
 		a.karte.gleis = neu
 	}
 	a.karte.mu.Unlock()
-	a.gleiseFehlen.Store(false)
 	a.BeiwerkNeu()
 	return neu
 }

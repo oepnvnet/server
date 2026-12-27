@@ -48,6 +48,8 @@ type Zusammenhang struct {
 	Laender     []LandWetter        `json:"laender"`
 	Woche       []WocheZelle        `json:"woche"`   // Zellen mit mindestens editor.woche_min_halte Halten
 	TageJe      map[int]int         `json:"tage_je"` // Zahl der Tage je Wochentag
+
+	abGefragt string // wie in ZugVerlauf
 }
 
 var (
@@ -73,11 +75,12 @@ func (d *Dienst) Zusammenhang(ctx context.Context, tag string) (*Zusammenhang, e
 		return nil, err
 	}
 	defer d.frei()
+	gefragt := von // wie in zugVerlauf
 	if von, err = d.abErstemTag(ctx, von, tag); err != nil {
 		return nil, err
 	}
 	tol := int64(d.e.ToleranzVorgabe.D().Seconds())
-	z := &Zusammenhang{Von: von, Bis: tag, ToleranzMin: int(tol / 60), Ereignisse: []ZusammenhangZeile{}, Schwere: []ZusammenhangZeile{}, Tagesart: []ZusammenhangZeile{}, Laender: []LandWetter{}}
+	z := &Zusammenhang{abGefragt: gefragt, Von: von, Bis: tag, ToleranzMin: int(tol / 60), Ereignisse: []ZusammenhangZeile{}, Schwere: []ZusammenhangZeile{}, Tagesart: []ZusammenhangZeile{}, Laender: []LandWetter{}}
 	tolMin := min(tol/60, 60) // die Verteilung in ankunft_linie zählt in ganzen Minuten; 61 steht für „mehr“
 	par := []any{clickhouse.Named("von", von), clickhouse.Named("bis", tag), clickhouse.Named("tol", tol), clickhouse.Named("tol_min", tolMin), clickhouse.Named("min", d.e.ZusammenhangMinHalte)}
 	q := d.zusammenhangQuellen()
@@ -128,7 +131,7 @@ func (d *Dienst) Zusammenhang(ctx context.Context, tag string) (*Zusammenhang, e
 	if err := d.woche(ctx, z, par, q.woche); err != nil {
 		return nil, err
 	}
-	d.inSpeicher(schluessel, z, von, tag)
+	d.inSpeicher(schluessel, z, gefragt, tag)
 	return z, nil
 }
 

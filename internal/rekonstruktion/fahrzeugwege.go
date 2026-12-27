@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/gleise"
 )
 
@@ -485,13 +486,21 @@ func (a *Auskunft) fahrzeugWegeVon(p *Fahrplan) *fahrzeugWege {
 
 // wegeNeu meldet geladene Verläufe als Beiwerk: Sie bestimmen auch, wo ein Fahrzeug steht und in welcher Kachel.
 func (a *Auskunft) wegeNeu(alt, neu *fahrzeugWege) {
-	a.wegeFehlen.Store(a.e.KarteStreckenDatei != "" && neu.gleis == nil || a.e.KarteStrassenDatei != "" && neu.strasse == nil)
-	if alt == nil {
+	geladen := alt != nil
+	if !geladen {
 		alt = &fahrzeugWege{}
 	}
 	if neu.gleis != alt.gleis || neu.strasse != alt.strasse {
 		a.BeiwerkNeu()
+		if geladen && a.strecken.Load() != nil { // die Längen der Fahrten stammen aus denselben Dateien
+			a.rechneFahrtStrecken(neu.p)
+		}
 	}
+}
+
+// fehlen meldet, ob eine eingestellte Datei noch nie lesbar war.
+func (w *fahrzeugWege) fehlen(e einstellungen.Auskunft) bool {
+	return e.KarteStreckenDatei != "" && w.gleis == nil || e.KarteStrassenDatei != "" && w.strasse == nil
 }
 
 // veraltet sagt, ob eine der Dateien da ist und einen anderen Stand hat als beim Lesen.

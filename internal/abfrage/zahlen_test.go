@@ -149,7 +149,7 @@ func TestZahlenAnlagenSindVonJetzt(t *testing.T) {
 	e := einstellungen.Vorgaben().Editor
 	e.ZahlenTage = 1
 	d, l := anlagenDienst(t, e,
-		regel{"argMax(abgeschlossen", [][]any{{"2026-10-06", time.Date(2026, 10, 8, 0, 5, 0, 0, time.UTC), uint8(1), uint8(1)}}},
+		regel{"argMax(abgeschlossen", [][]any{{"2026-10-06", uint8(1), uint8(1)}}},
 		regel{"SELECT sumForEach(verteilung) FROM ankunft_tag", [][]any{{make([]uint64, datenbank.VerteilungBis+2)}}},
 		regel{"SELECT (SELECT sum(ausfaelle)", [][]any{{uint64(7), uint64(120), uint64(30)}}},
 		regel{"count() FROM (SELECT anlage_id", [][]any{{"ELEVATOR", "Köln Hbf", uint64(6)}}},

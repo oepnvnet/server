@@ -1042,10 +1042,10 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 | Klasse | Cache-Control (Vorgaben) | Routen |
 |---|---|---|
 | abgeschlossen | `public, max-age=3600, stale-while-revalidate=3600` (`auskunft.cache_abgeschlossen`, `cache_abgeschlossen_veraltet`) | Klasse „nach Tag“ über abgeschlossene Tage |
-| nach Tag | wie „laufend“, aus endgültigen Tagen wie „abgeschlossen“ | `/karte/tafel`, `/reise/einzeln`, `/karte/lage`, `/karte/halt`, `/karte/anschluesse`, `/karte/prognosen`, `/karte/fahrzeuge/…`, `/karte/fahrzeug`, `/karte/linie/fahrzeuge`, `/karte/ausfaelle/…` (der laufende Stand gilt genau bis zum nächsten: `max-age` bis dahin, `stale-while-revalidate` höchstens 5 s), `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), aus den Fakten `/zug`, `/linie`, `/muster/zusammenhang`, `/vorschau.png`, `/teilen/{z}/vorschau.png` (jeder Tag des Zeitraums seit gut einer Stunde abgeschlossen) |
+| nach Tag | wie „laufend“, aus endgültigen Tagen wie „abgeschlossen“ | `/karte/tafel`, `/reise/einzeln`, `/karte/lage`, `/karte/halt`, `/karte/anschluesse`, `/karte/prognosen`, `/karte/fahrzeuge/…`, `/karte/fahrzeug`, `/karte/linie/fahrzeuge`, `/karte/ausfaelle/…` (der laufende Stand gilt genau bis zum nächsten: `max-age` bis dahin, `stale-while-revalidate` höchstens 5 s), `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), aus den Fakten `/zug`, `/linie`, `/muster/zusammenhang`, `/vorschau.png`, `/teilen/{z}/vorschau.png` (jeder Tag des gefragten Zeitraums abgeschlossen) |
 | laufend | `public, max-age=5, stale-while-revalidate=30` (`auskunft.cache_laufend`, `cache_laufend_veraltet`) | `/start/zahlen`, `/start/live`, `/karte/konfig`, `/karte/warnungen`, `/muster/zahlen` (auch zu einem alten Tag stehen darin die Aufzüge von jetzt) |
 | Minute | `public, max-age=60, stale-while-revalidate=60` | `/erkunden/…`, `/muster/…` (POST), `/editor/…`, `/muster/nutzung`, `/muster/anlagen/uebersicht`, `/muster/anlagen/meldungen` |
-| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/api/v1/openapi.json`, `/reise/zeiten` (Ergebnis bis gestern; mit Tagen, die sich noch ändern, höchstens 15 Minuten ab deren Rechnung), `/muster/zusammenhaenge`, `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
+| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/api/v1/openapi.json`, `/reise/zeiten` (Ergebnis bis gestern; längstens eine Stunde ab der ältesten Rechnung darin, mit Tagen, die sich noch ändern, 15 Minuten), `/muster/zusammenhaenge`, `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
 | Datei | `public, max-age=31536000, immutable` | `/assets/…` (Hash im Namen) |
 | Seite | `no-cache` (jedes Mal fragen, unverändert 304) | `/`, `/ort/…`, `/verbindung`, `/zahlen`, Dateien der obersten Ebene, Weiterleitungen alter Adressen |
 | privat | `private, no-store` | `POST /statistik/ereignis` |
@@ -1053,6 +1053,13 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 
 - `/api/v1/…`: über abgeschlossene Tage wie „abgeschlossen“, sonst genau so lange, wie die Antwort im Zwischenspeicher der
   API noch gilt (15 s bis 30 min).
+- **Älter als eine Stunde gibt es nichts** (`frische.Hoechstens`): Kein Speicher im Dienst gibt eine Antwort aus Tagen oder Fakten heraus,
+  deren Rechnung länger her ist, gleich wie oft jemand fragt. Entsteht sie aus einem Ergebnis im Speicher, erbt sie dessen Alter. Der ETag
+  aus dem Stand der Daten wechselt jede Stunde, je Adresse zu einer anderen Minute, damit nicht alles zugleich neu rechnet. Eine
+  Änderung, die der Dienst nicht bemerkt, ist so nach einer Stunde im Dienst und nach zwei beim Besucher weg, dazu höchstens eine Stunde
+  `stale-while-revalidate`. In den Auswertungen zählt die Stunde ab dem Ende der Abfragen, und Vorschaubilder hängen bis zu fünf Minuten länger.
+  Die Grenze gilt für Antworten, nicht für das, woraus sie entstehen: geladene Tage und ihre Dateien, und Reisezeiten fertiger Tage in der
+  Datenbank. Die ändern sich nur mit `auskunft.tag_dateien_stand` und `reise_zeiten_stand`.
 - Endgültig ist eine Antwort aus der Echtzeit nur, wenn alle ihre Betriebstage abgeschlossen und vollständig waren, als die Rechnung
   sie zum ersten Mal las, gleich nach welchem Datum jemand fragt (`internal/rekonstruktion/herkunft.go`). Ein alter Tag, für den
   noch Echtzeit ankommt, und ein Tag, der erst während der Rechnung schließt, ergeben eine vorläufige Antwort. Die Speicher im Dienst
@@ -1064,16 +1071,16 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   aus dem Stand der Daten und neben jeder Antwort im Speicher, auch bei den Auswertungen und in der API: Danach rechnet alles einmal neu.
   Fehlt etwas davon noch, etwa nach einem Start, oder ändert es sich während der Rechnung, ist die Antwort vorläufig. Der Zähler beginnt
   mit jedem Start neu; ETags von davor gelten dann nicht mehr. In den Auswertungen gilt nach jeder Änderung fünf Minuten lang nichts als
-  abgeschlossen.
-- Ist eine eingestellte Datei mit Wegen (`auskunft.karte_strecken_datei`, `karte_strassen_datei`) noch nie lesbar gewesen, bleibt jede
-  Antwort kurz. Wer ohne sie auskommt, leert die Einstellung.
+  abgeschlossen, denn so lange endet vielleicht noch eine Rechnung von davor.
+- Ist eine eingestellte Datei mit Wegen (`auskunft.karte_strecken_datei`, `karte_strassen_datei`) noch nie lesbar gewesen, bleiben Lage
+  und Fahrzeuge kurz. Wer ohne sie auskommt, leert die Einstellung.
 - Scheitert eine Abfrage nebenbei, ist die Antwort auch vorläufig und bleibt in keinem Speicher (`vermisst`): Gleise (Tafel, einzelne
   Reise, `/api/v1/abfahrten`, `/api/v1/fahrt`) und Störungsmeldungen einer einzelnen Reise.
 - Sekunden in einer Frage zählen: Um 8:05:30 ist der Zug um 8:05 weg. Nur `/karte/lage` zählt je Minute, damit alle Besucher einer Minute
   sich eine Rechnung teilen, und rechnet dann mit der vollen.
 - Ein Zeitpunkt in der Zukunft und Tage, die der Fahrplan nicht kennt, gelten wie „laufend“, bis sie vorbei sind.
 - ETag ohne Rechnung: Tafel, Reise, Lage und Fahrzeuge aus endgültigen Tagen bilden ihren ETag aus Fassung des Programms, Fahrplan,
-  Stand der Tagesdateien (`tag_dateien_stand`, Echtzeitplan, Raster), Beiwerk und der Anfrage. Kennt der Browser oder der Proxy ihn, antwortet die
+  Stand der Tagesdateien (`tag_dateien_stand`, Echtzeitplan, Raster), Beiwerk, der Anfrage und der laufenden Stunde. Kennt der Browser oder der Proxy ihn, antwortet die
   Auskunft 304, bevor sie etwas rechnet. Alle anderen Antworten bekommen einen ETag aus ihrem Inhalt (xxhash).
 - Gepackte Antworten mit festem ETag bleiben bis `auskunft.antworten_gepackt_mb` (64 MB) im Speicher (Zähler
   `fahrtenschreiber_zwischenspeicher_*{speicher="gepackt"}`), damit dieselbe große Antwort nicht jedes Mal neu gepackt
@@ -1249,8 +1256,8 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
   (seit Version 0.3.25; Form der Adressen wie in der Oberfläche).
   Ein kaputter Link führt auf `/`.
 - Vorschaubilder: 1200 × 630 PNG, gezeichnet in Go (`abfrage/teilbild.go`, Schrift Archivo unter SIL OFL in
-  `abfrage/schrift/`). Im Speicher bis zu `teilen_bilder` Bilder; im Speicher bleiben Bilder mit dem laufenden Tag
-  5 Minuten, sonst eine Stunde; die Köpfe für Browser und Netzwerke setzt die Klasse der Route (siehe „Zwischenspeicher
+  `abfrage/schrift/`). Im Speicher bis zu `teilen_bilder` Bilder; jedes bleibt
+  5 Minuten; die Köpfe für Browser und Netzwerke setzt die Klasse der Route (siehe „Zwischenspeicher
   und Köpfe“). Der eigene Text wird von Steuerzeichen befreit,
   auf `teilen_text_max` Zeichen gekürzt und als Zitat gesetzt; Zahlen und Karte kommen immer aus der Aufzeichnung.
 - Prüfen, wie Netzwerke den Link sehen: `curl -s https://oepnv.net/teilen/{z} | grep og:` und das Bild direkt öffnen.
@@ -1268,7 +1275,7 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
 - In die Datenbank kommen nur Ergebnisse, die sich nicht mehr ändern: Der Tag und die Nachbartage, deren Echtzeit die Reise braucht,
   sind abgeschlossen und vollständig geladen, und der Fahrplan hat an jedem davon Fahrten. Das ist meist nach drei Tagen so. Bis dahin gilt ein Ergebnis
   `auskunft.reise_zeiten_nachlauf` (15 min) im Arbeitsspeicher, danach rechnet die nächste Frage den Tag neu (auf dem Server 4 bis 8 s je
-  Strecke und Tag). Die 15 Minuten zählen ab der Rechnung des Tages, auch wenn eine spätere Rechnung ihn übernimmt, und länger gilt
+  Strecke und Tag). Ein endgültiges bleibt dort eine Stunde und kommt dann wieder aus der Datenbank. Die Zeit zählt ab der Rechnung des Tages, auch wenn eine spätere Rechnung ihn übernimmt, und länger gilt
   auch die Antwort der API oder ein Zwischenspeicher davor nicht. Nur wer auf genau diese Rechnung wartete (`auftrag=`), holt ihr Ergebnis
   bis eine Minute nach ihrem Ende noch ab, bei der API jeder, weil dort niemand eine Nummer nennt. Bis Stand 15 stand gestern für immer so da, wie er am nächsten Morgen aussah.
 - Nachts zur Stunde `auskunft.reise_zeiten_nacht_stunde` (Vorgabe 5 Uhr Ortszeit) räumt die Auskunft ab
@@ -2266,16 +2273,20 @@ Dimensionen der Frage; alle Dimensionen stehen dort als aufklappbare Ebenen. Des
   Zeilen bitte nie per `DELETE` entfernen: ClickHouse blendet sie nur aus und behält sie auf der Platte.
 - Zwischenspeicher der Auswertungen: Antworten bleiben höchstens `editor.zwischenspeicher_max_mb` groß (als JSON gemessen, im
   Arbeitsspeicher 0,7- bis 1,6-mal so viel). Wie lange, sagt der Stand jedes einzelnen Tages im Zeitraum in `ankunft_lauf`:
-  - Alle abgeschlossen, seit mindestens einer Stunde und fünf Minuten: `editor.zwischenspeicher_fest` (Vorgabe 24 h). Nur dann
-    bekommen auch Browser und Proxy eine lange Lebensdauer und die API eine feste Antwort.
+  - Alle abgeschlossen: eine Stunde. Nur dann bekommen auch Browser und Proxy eine lange Lebensdauer und die API eine feste Antwort.
   - Alle abgeschlossen oder vom Faktenschreiber schon `editor.zwischenspeicher_nachlauf` (Vorgabe 6 h) über ihr Ende hinaus
     geschrieben: eine Stunde, auch über seine Runden hinweg. Danach kommen nur vereinzelte Nachzügler (am 09.10.2026 rund 100 Zeilen
     eines Tages mit 16 Mio.). Das braucht es für gestern: Der Tag schließt erst um Mitternacht, und ohne diese Stufe rechnete jede
     Frage nach ihm alle paar Minuten neu. Nach außen gelten diese Antworten kurz.
-  - Sonst `editor.zwischenspeicher`, höchstens bis zur nächsten Runde. Ein Tag ab `editor.ab_tag`, der in `ankunft_lauf` noch fehlt,
+  - Sonst `editor.zwischenspeicher`, höchstens eine Stunde und höchstens bis zur nächsten Runde. Ein Tag ab `editor.ab_tag`, der in `ankunft_lauf` noch fehlt,
     zählt als offen.
-  Schreibt der Faktenschreiber einen Tag für `fakten-neu` neu, verwirft die Auskunft sofort alles, was eine Runde überdauert, auch die
-  Vorschaubilder.
+  Es zählen alle gefragten Tage, auch wenn die Antwort erst mit dem ersten Tag mit Echtzeit beginnt. Schreibt der Faktenschreiber einen
+  Tag für `fakten-neu` neu, verwirft die Auskunft sofort alles, auch die Vorschaubilder.
+- Bis 0.18 blieben Antworten zu abgeschlossenen Tagen 24 Stunden (`editor.zwischenspeicher_fest`, entfallen: aus der Konfiguration
+  entfernen, sonst startet der Dienst nicht). Seither rechnet dieselbe Frage nach vorgestern oder früher höchstens einmal je Stunde statt
+  einmal am Tag. Für gestern und heute ändert sich nichts, sie blieben schon vorher höchstens eine Stunde. `/zug`, `/linie`,
+  `/muster/zusammenhang` und die Vorschaubilder fängt außerdem der Proxy davor ab. Was eine Frage kostet, steht unten; die teuersten sind die
+  Verbindungen eines großen Bahnhofs (1,4 bis 1,7 s), „Zahlen“ mit der Länge der Fahrten (1 bis 2 s) und die Suche über 30 Tage (0,4 bis 1,1 s).
 
 ### Geschwindigkeit der Abfragen (Stand 11.10.2026)
 
@@ -3338,7 +3349,7 @@ Position des Halts gegen die Zahl der Halte der Fahrt): `mit_echtzeit`, `puenktl
 - Probe: ICE 25 Hamburg Dammtor → München Hbf 778,9 km auf den Gleisen (bekannt rund 780 km), Luftlinie über die Halte
   682,0 km, direkt 612,7 km.
 - Kosten der Antwort für einen Tag (zweiter Stapel, 15./16.12.2026, zwei Threads): Fahrten des Tages 1,1 s in ClickHouse
-  (819.000 Zeilen), Rechnung in Go 0,7 s, Drittel 1,6 s. Abgeschlossene Tage bleiben wie bisher einen Tag im Speicher.
+  (819.000 Zeilen), Rechnung in Go 0,7 s, Drittel 1,6 s. Abgeschlossene Tage bleiben eine Stunde im Speicher.
   Der Faktenschreiber und die nächtlichen Läufe ändern sich nicht.
 
 ### Sicht „Zahlen“ und Zusammenhänge aus verdichteten Tabellen (seit 19.11.2026)
@@ -3366,8 +3377,8 @@ nach 14 s, in `system.query_log` am 17. und 19.11.2026 mehrfach. „Zusammenhän
   nacheinander 1,0 statt 7 bis 8 s und laufen nebeneinander. Verspätungen über 9 Stunden speichert die Auskunft als
   32.767 Sekunden; dieser Wert zählt nicht mehr als größte Verspätung.
 - **Gleiswechsel** liest `gleis_tag`: je Tag, Station und Stunde die Halte mit Gleisangabe und die mit anderem Gleis. Fehlt ein
-  Tag noch, rechnet die Antwort mit den Angaben je Halt. Die letzten Stunden (`stunden`) rechnet sie immer so. Eine gemerkte Antwort gilt, bis sich ein Tag ihres
-  Zeitraums neu füllt.
+  Tag noch, rechnet die Antwort mit den Angaben je Halt. Die letzten Stunden (`stunden`) rechnet sie immer so. Eine gemerkte Antwort gilt höchstens eine Stunde
+  und nur, bis sich ein Tag ihres Zeitraums neu füllt.
 - **Nachfüllen** (`datenbank.FuelleNach`): Die Auskunft, die Fakten schreibt, hält `ankunft_drittel` und `gleis_tag` alle
   10 Minuten auf dem Stand. Ein Tag entsteht neu, wenn `ankunft_drittel` andere Summen hat als `ankunft_tag` (auch nach einem
   Rückweg auf eine Version, die die Tabelle nicht kennt) oder wenn sich der Inhalt von `iris_plan` oder `iris_aenderung` geändert

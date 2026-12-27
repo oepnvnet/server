@@ -467,12 +467,8 @@ func (d *Dienst) vorschauHTTP(w http.ResponseWriter, r *http.Request, z string) 
 			http.Error(w, "Das Vorschaubild ließ sich nicht zeichnen. Später erneut versuchen.", http.StatusInternalServerError)
 			return
 		}
-		// Bilder abgeschlossener Zeiträume ändern sich nicht mehr; die übrigen gelten bis zum nächsten Bild
-		alter := 5 * time.Minute
-		if b.fest = d.istFest(t.Von, t.Bis); b.fest {
-			alter = time.Hour
-		}
-		b.bis = d.jetzt().Add(alter)
+		// kurz, denn seine Zahlen liegen vielleicht schon bis zu einer Stunde im Speicher
+		b.fest, b.bis = d.istFest(t.Von, t.Bis), d.jetzt().Add(5*time.Minute)
 		d.teilBilder.lege(schluessel, b, d.e.TeilenBilder)
 	}
 	frische.Tag(w, b.fest)

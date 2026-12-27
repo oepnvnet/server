@@ -624,12 +624,12 @@ func TestSucheGleichEinstellung(t *testing.T) {
 }
 
 func TestZwischenspeicherEinstellungen(t *testing.T) {
-	e, err := Lade(schreibeDatei(t, "[editor]\nzwischenspeicher_fest = \"2h\"\nzwischenspeicher_max_mb = 64\nzwischenspeicher_nachlauf = \"30m\"\n"), nil)
-	if err != nil || e.Editor.ZwischenspeicherFest.D() != 2*time.Hour || e.Editor.ZwischenspeicherMaxMB != 64 || e.Editor.ZwischenspeicherNachlauf.D() != 30*time.Minute {
+	e, err := Lade(schreibeDatei(t, "[editor]\nzwischenspeicher_max_mb = 64\nzwischenspeicher_nachlauf = \"30m\"\n"), nil)
+	if err != nil || e.Editor.ZwischenspeicherMaxMB != 64 || e.Editor.ZwischenspeicherNachlauf.D() != 30*time.Minute {
 		t.Fatalf("andere Werte als die Vorgabe: %v %+v", err, e.Editor)
 	}
-	_, err = Lade(schreibeDatei(t, "[editor]\nzwischenspeicher_fest = \"200h\"\nzwischenspeicher_max_mb = 0\nzwischenspeicher_nachlauf = \"100h\"\n"), nil)
-	erwarteFehler(t, err, "editor.zwischenspeicher_fest", "editor.zwischenspeicher_max_mb = 0", "editor.zwischenspeicher_nachlauf")
+	_, err = Lade(schreibeDatei(t, "[editor]\nzwischenspeicher_max_mb = 0\nzwischenspeicher_nachlauf = \"100h\"\n"), nil)
+	erwarteFehler(t, err, "editor.zwischenspeicher_max_mb = 0", "editor.zwischenspeicher_nachlauf")
 }
 
 func TestAntwortAbgleichEinstellungen(t *testing.T) {

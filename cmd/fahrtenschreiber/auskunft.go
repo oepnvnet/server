@@ -160,7 +160,7 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 					kal = kalender.Neu(ed.FeiertageURL, ed.FerienURL, e.Abruf.Nutzeragent, ed.KalenderZeitlimit.D(), ed.KalenderPause.D())
 				}
 				fs := rekonstruktion.NeuerFaktenschreiber(ak, quelle, ed, g, kal)
-				fs.BeiLoeschen(func(tag string) { dienst.VergissTag(tag); ak.BeiwerkNeu() }) // fakten-neu: feste Antworten verwerfen
+				fs.BeiLoeschen(func(tag string) { dienst.VergissTag(tag); ak.BeiwerkNeu() }) // fakten-neu: alle Antworten verwerfen
 				fs.NachRunde(dienst.NeueFakten)                                              // neue Zeilen: Antworten zu offenen Tagen verwerfen
 				if !ed.FaktenSchreiben {
 					log.Info("Diese Auskunft schreibt keine Fakten (editor.fakten_schreiben = false)")
