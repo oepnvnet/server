@@ -72,6 +72,8 @@ func (s prognoseSumme) stufe(vor int) PrognoseStufe {
 type prognoseSpeicher struct {
 	mu sync.Mutex
 	m  map[string]gemerkt[*Prognosen]
+
+	gleiche rechnungen[string, *Prognosen]
 }
 
 // Prognosen wertet einen Tag (JJJJ-MM-TT) aus.
@@ -91,7 +93,7 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 		return nil, EingabeFehler{err}
 	}
 	schluessel := fmt.Sprintf("%s|%s|%v|%d", p.kennung(), tag, a.e.PrognoseStufenMin, a.e.PrognoseStichprobe)
-	return merke(ctx, a, p, false, func() (gemerkt[*Prognosen], bool) {
+	return merke(ctx, a, p, &a.prognose.gleiche, schluessel, false, func() (gemerkt[*Prognosen], bool) {
 		a.prognose.mu.Lock()
 		defer a.prognose.mu.Unlock()
 		x, ok := a.prognose.m[schluessel]

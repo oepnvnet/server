@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,7 @@ import (
 //
 //   - tag und ganzerTag schreiben jede Zeitleiste, die sie herausgeben, in den Kontext (mitHerkunft).
 //   - Ein Speicher legt die Herkunft neben das Ergebnis (merke). Ein vorläufiges gilt nur, bis sich einer seiner Tage ändert oder schließt.
+//     Gleiche Fragen zur selben Zeit rechnen dort nur einmal.
 //   - Scheitert eine Abfrage nebenbei (Gleise, Meldungen), meldet das vermisst. So ein Ergebnis bleibt in keinem Speicher.
 //   - Alles andere, was eine Antwort außer den Tagen formt, ist Beiwerk: Fahrplan, Namen der Stationen und Gemeinden, Wege, Längen der
 //     Fahrten, zurückgesetzte Fakten. Wer davon etwas lädt oder ersetzt, ruft danach BeiwerkNeu. Die Zahl steht in jedem ETag aus dem
@@ -80,7 +82,8 @@ func (a *Auskunft) fest(s *sammler) bool {
 	return s.herkunft().fest() && s.beiwerk == a.beiwerk.Load() && a.NamenStehen()
 }
 
-// BeiwerkNeu gehört hinter jede Stelle, die Beiwerk ablegt oder ersetzt: erst ablegen, dann rufen. Eine Rechnung, die danach beginnt,
+// BeiwerkNeu gehört hinter jede Stelle, die geltendes Beiwerk ablegt oder ersetzt: erst ablegen, dann rufen. Was zu einem Fahrplan
+// entsteht, der nicht gilt, zählt nicht. Jedes Mal rechnet danach alles neu. Eine Rechnung, die danach beginnt,
 // sieht das Neue; eine von davor bekommt weder den neuen ETag noch einen Platz im Speicher.
 func (a *Auskunft) BeiwerkNeu() { a.beiwerk.Add(1) }
 
@@ -183,16 +186,83 @@ func rechneGemerkt[V any](ctx context.Context, a *Auskunft, kurz bool, rechne fu
 	return gemerkt[V]{w, s.herkunft(), kurz, s.beiwerk}, err
 }
 
-// merke liefert ein Ergebnis aus dem Speicher oder rechnet es und legt es für den geltenden Fahrplan ab.
-func merke[V any](ctx context.Context, a *Auskunft, p *Fahrplan, kurz bool, hole func() (gemerkt[V], bool), lege func(gemerkt[V]), rechne func(context.Context) (V, error)) (V, error) {
-	if x, ok := hole(); ok && x.nimm(ctx, a) {
-		return x.wert, nil
+// rechnungen hält die Rechnungen, die gerade laufen: Gleiche Fragen zur selben Zeit teilen sich eine (merke).
+type rechnungen[K comparable, V any] struct {
+	mu sync.Mutex
+	m  map[K]*rechnung[V]
+}
+
+// rechnung läuft, bis fertig geschlossen ist; dann stehen x und err fest.
+type rechnung[V any] struct {
+	fertig chan struct{}
+	x      gemerkt[V]
+	err    error
+}
+
+var errRechnungAbgestuerzt = errors.New("Die Rechnung ist abgestürzt.")
+
+// beginne liefert die laufende Rechnung zu k, oder eine neue, die der Aufrufer jetzt mit fuehre macht (meine).
+func (g *rechnungen[K, V]) beginne(k K) (r *rechnung[V], meine bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if r = g.m[k]; r != nil {
+		return r, false
 	}
-	x, err := rechneGemerkt(ctx, a, kurz, rechne)
-	if err == nil && !x.aus.fehlt {
-		a.legeFuer(p, func() { lege(x) })
+	if g.m == nil {
+		g.m = map[K]*rechnung[V]{}
 	}
-	return x.wert, err
+	r = &rechnung[V]{fertig: make(chan struct{}), err: errRechnungAbgestuerzt}
+	g.m[k] = r
+	return r, true
+}
+
+// fuehre rechnet r; auch nach einem Absturz wartet danach niemand mehr darauf.
+func (g *rechnungen[K, V]) fuehre(k K, r *rechnung[V], rechne func() (gemerkt[V], error)) (V, error) {
+	defer func() {
+		g.mu.Lock()
+		delete(g.m, k)
+		g.mu.Unlock()
+		close(r.fertig)
+	}()
+	r.x, r.err = rechne()
+	return r.x.wert, r.err
+}
+
+// merke liefert ein Ergebnis aus dem Speicher oder rechnet es und legt es für den geltenden Fahrplan ab. Läuft zu k schon eine Rechnung,
+// wartet es auf sie. Ihr Ergebnis gilt wie eines aus dem Speicher: Änderte sich seit ihrem Beginn ein Tag oder das Beiwerk, zählt erst die
+// nächste, denn die begann nach dieser Frage. Ein Fehler gilt für alle, die warten, außer wenn nur die Anfrage endete, die rechnete.
+func merke[K comparable, V any](ctx context.Context, a *Auskunft, p *Fahrplan, gleiche *rechnungen[K, V], k K, kurz bool, hole func() (gemerkt[V], bool), lege func(gemerkt[V]), rechne func(context.Context) (V, error)) (V, error) {
+	var leer V
+	for erste := true; ; erste = false {
+		if x, ok := hole(); ok && x.nimm(ctx, a) {
+			return x.wert, nil
+		}
+		r, meine := gleiche.beginne(k)
+		if meine {
+			return gleiche.fuehre(k, r, func() (gemerkt[V], error) {
+				x, err := rechneGemerkt(ctx, a, kurz, rechne)
+				if err == nil && !x.aus.fehlt {
+					a.legeFuer(p, func() { lege(x) })
+				}
+				return x, err
+			})
+		}
+		select {
+		case <-r.fertig:
+		case <-ctx.Done():
+			return leer, ctx.Err()
+		}
+		switch {
+		case errors.Is(r.err, context.Canceled), errors.Is(r.err, context.DeadlineExceeded):
+		case r.err != nil:
+			return leer, r.err
+		case !erste:
+			uebernimm(ctx, r.x.aus)
+			return r.x.wert, nil
+		case r.x.nimm(ctx, a):
+			return r.x.wert, nil
+		}
+	}
 }
 
 // bleibt meldet, ob Ergebnisse aus z für immer gelten, auch mit dem nächsten Fahrplan: z ist endgültig, und p hat an dem Tag Fahrten.

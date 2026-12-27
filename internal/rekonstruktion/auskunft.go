@@ -93,6 +93,7 @@ type Auskunft struct {
 	fahrzeuge   fahrzeugSpeicher         // Stände der Fahrzeugkarte (/karte/fahrzeuge)
 	// Antworten von Reise über abgeschlossene Tage (auskunft.reise_einzeln_speicher_mb)
 	reisen           *zwischenspeicher.Speicher[reiseSchluessel, gemerkt[*Antwort]]
+	reisenGleiche    rechnungen[reiseSchluessel, *Antwort]
 	betreiber        *betreiberRegeln // Namen der Unternehmen (MitBetreibern), nil: wie im Fahrplan
 	planAbdruck      uint64           // Abdruck des Echtzeitplans für die Tagesdateien
 	tagDateienMu     sync.Mutex       // je ein Schreiben einer Tagesdatei zugleich
@@ -861,7 +862,7 @@ func (a *Auskunft) Reise(ctx context.Context, von, nach string, ab time.Time) (*
 		return a.berechneReise(ctx, von, nach, ab)
 	}
 	k := reiseSchluessel{p.kennung(), von, nach, ab.UnixNano()}
-	return merke(ctx, a, p, false, func() (gemerkt[*Antwort], bool) { return a.reisen.Hole(k) },
+	return merke(ctx, a, p, &a.reisenGleiche, k, false, func() (gemerkt[*Antwort], bool) { return a.reisen.Hole(k) },
 		func(x gemerkt[*Antwort]) {
 			b, _ := json.Marshal(x.wert)
 			a.reisen.Lege(k, x, int64(len(b)))

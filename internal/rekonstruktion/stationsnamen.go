@@ -85,15 +85,20 @@ func (x *stationsnamen) merkeWoerter(bahn []int32, gemeinde func(lat, lon float6
 // benenneStationen baut die Stationsnamen zu p, sobald die Gemeinden geladen sind; nil: ohne Gemeinden. Der
 // Faktenschreiber ruft das vor jeder Runde auf (rund 1 s je Fahrplan), alle anderen lesen den Stand.
 func (a *Auskunft) benenneStationen(p *Fahrplan) *stationsnamen {
-	if x := a.stationen.Load(); x != nil && x.p == p {
-		return x
+	alt := a.stationen.Load()
+	if alt != nil && alt.p == p {
+		return alt
 	}
 	g := a.gemeinden.Load()
 	if g == nil {
 		return nil
 	}
 	x := baueStationsnamen(p, *g, float64(a.e.BahnhofUmkreis))
-	a.legeFuer(p, func() { a.stationen.Store(x) })
+	neu := false // sonst gilt p nicht, oder jemand anderes war schneller
+	a.legeFuer(p, func() { neu = a.stationen.CompareAndSwap(alt, x) })
+	if !neu {
+		return x
+	}
 	a.BeiwerkNeu()
 	a.log.Info("Gleichnamige Halte verschiedener Städte unterschieden", "namen", len(x.aus), "stationen", len(x.name))
 	return x

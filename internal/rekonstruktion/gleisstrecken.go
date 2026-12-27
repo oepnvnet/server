@@ -45,28 +45,41 @@ func (a *Auskunft) gleisStreckenVon(p *Fahrplan) *gleisStrecken {
 	if pfad == "" {
 		return nil
 	}
-	a.karte.mu.Lock()
-	g := a.karte.gleis
-	a.karte.mu.Unlock()
-	if g != nil && g.p == p && time.Since(g.geprueft) < a.e.KarteGleisePruefen.D() {
+	gemerkt := func() (g *gleisStrecken, frisch bool) {
+		a.karte.mu.Lock()
+		defer a.karte.mu.Unlock()
+		if g = a.karte.gleis; g == nil || g.p != p {
+			return nil, false
+		}
+		return g, time.Since(g.geprueft) < a.e.KarteGleisePruefen.D()
+	}
+	if g, frisch := gemerkt(); frisch {
+		return g
+	}
+	a.karte.gleisLesen.Lock() // eine Anfrage liest, die übrigen warten auf ihr Ergebnis
+	defer a.karte.gleisLesen.Unlock()
+	g, frisch := gemerkt()
+	if frisch {
 		return g
 	}
 	info, err := os.Stat(pfad)
 	if err != nil {
-		if g != nil && g.p == p {
-			return g
-		}
-		return nil
+		return g
 	}
-	if g != nil && g.p == p && info.ModTime().Equal(g.geaendert) {
+	if g != nil && info.ModTime().Equal(g.geaendert) {
 		a.karte.mu.Lock()
 		g.geprueft = time.Now()
 		a.karte.mu.Unlock()
 		return g
 	}
+	stand := dateiStand{info.ModTime(), info.Size()}
+	if stand == a.karte.kaputt && time.Since(a.karte.kaputtUm) < a.e.KarteGleisePruefen.D() {
+		return g
+	}
 	d, err := gleise.LiesDateiStrecken(pfad)
 	if err != nil {
 		a.log.Warn("Streckendatei nicht lesbar; Abschnitte folgen den Bahnhöfen", "datei", pfad, "fehler", err)
+		a.karte.kaputt, a.karte.kaputtUm = stand, time.Now()
 		return g
 	}
 	neu := &gleisStrecken{p: p, je: map[[2]int32][][][2]float64{}, osmStand: d.OSMStand, geaendert: info.ModTime(), geprueft: time.Now()}
@@ -104,11 +117,14 @@ func (a *Auskunft) gleisStreckenVon(p *Fahrplan) *gleisStrecken {
 	}
 	a.log.Info("Streckendatei gelesen", "datei", pfad, "strecken", len(neu.je), "von", len(d.Strecken), "osm_stand", d.OSMStand, "fahrplan", d.Fahrplan)
 	a.karte.mu.Lock()
-	if a.istGeltend(p) {
+	gilt := a.istGeltend(p)
+	if gilt {
 		a.karte.gleis = neu
 	}
 	a.karte.mu.Unlock()
-	a.BeiwerkNeu()
+	if gilt {
+		a.BeiwerkNeu()
+	}
 	return neu
 }
 
