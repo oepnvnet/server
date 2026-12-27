@@ -86,6 +86,8 @@ type fahrzeugStand struct {
 	stufen    []fzStufe
 	ausfaelle ausfallZaehler // ausgefallene Abfahrten der nächsten Stunde je Station
 	dauer     time.Duration  // Rechenzeit
+	aus       tagHerkunft
+	nr        uint64 // in den Schlüsseln der Kacheln: 0, wenn sich der Stand nicht mehr ändert, sonst je Rechnung eine andere
 }
 
 // fahrzeugSpeicher hält die jüngsten Stände, vergangene Zeitpunkte und fertige Kacheln.
@@ -105,6 +107,7 @@ type fahrzeugSpeicher struct {
 type kachelSchluessel struct {
 	plan    string // Fahrplan.kennung
 	stand   int64
+	nr      uint64 // fahrzeugStand.nr
 	z, x, y int
 }
 
@@ -156,14 +159,16 @@ func (a *Auskunft) fahrzeugStand(ctx context.Context, t time.Time) (*fahrzeugSta
 		s.gefragt.Store(a.jetzt().Unix())
 	}
 	hole := func() (*fahrzeugStand, bool) {
+		var x *fahrzeugStand
+		ok := false
 		if laufend {
 			s.mu.Lock()
-			defer s.mu.Unlock()
-			x, ok := s.live[stand]
-			return x, ok && x.p == p
+			x, ok = s.live[stand]
+			s.mu.Unlock()
+		} else {
+			x, ok = s.alt.Hole(stand)
 		}
-		x, ok := s.alt.Hole(stand)
-		return x, ok && x.p == p
+		return x, ok && x.p == p && gemerkt[*fahrzeugStand]{x, x.aus, laufend}.nimm(ctx, a)
 	}
 	if x, ok := hole(); ok {
 		return x, nil
@@ -173,9 +178,13 @@ func (a *Auskunft) fahrzeugStand(ctx context.Context, t time.Time) (*fahrzeugSta
 	if x, ok := hole(); ok {
 		return x, nil
 	}
-	x, err := a.rechneFahrzeugStand(ctx, p, stand)
+	g, err := rechneGemerkt(ctx, laufend, func(ctx context.Context) (*fahrzeugStand, error) { return a.rechneFahrzeugStand(ctx, p, stand) })
 	if err != nil {
 		return nil, err
+	}
+	x := g.wert
+	if x.aus = g.aus; !x.aus.fest() {
+		x.nr = zaehlerStaende.Add(1)
 	}
 	a.legeFuer(p, func() { a.legeFahrzeugStand(x, laufend, jetzt) })
 	return x, nil

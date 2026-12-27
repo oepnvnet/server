@@ -30,18 +30,18 @@ import (
 	"github.com/oepnvnet/server/internal/zwischenspeicher"
 )
 
-// Fahrplan ist, was die API aus Fahrplan und Echtzeit im Speicher braucht (rekonstruktion.Auskunft).
+// Fahrplan ist, was die API aus Fahrplan und Echtzeit im Speicher braucht (rekonstruktion.Auskunft). fest: Alle Tage hinter der Antwort
+// waren schon endgültig, als die Rechnung sie ansah.
 type Fahrplan interface {
 	Jetzt() time.Time
 	Datenstand(context.Context) (map[string]time.Time, error)
 	TageImSpeicher(von, bis time.Time) bool
-	TagAbgeschlossen(tag string) bool
 	SucheHalte(text string, anzahl int) ([]vertrag.Treffer, error)
 	SucheLinien(text string, anzahl int) ([]vertrag.Treffer, error)
 	SucheZuege(text string, anzahl int) ([]rekonstruktion.Zugname, error)
 	LoeseHalt(name string) (*vertrag.Halt, []string, error)
-	APIAbfahrten(ctx context.Context, halt string, t time.Time, dauer time.Duration, ankunft bool, verkehrsmittel string) ([]vertrag.Abfahrt, []string, error)
-	APIFahrt(ctx context.Context, kennung, zug, tag string) (*vertrag.Fahrt, error)
+	APIAbfahrten(ctx context.Context, halt string, t time.Time, dauer time.Duration, ankunft bool, verkehrsmittel string) (aus []vertrag.Abfahrt, hinweise []string, fest bool, err error)
+	APIFahrt(ctx context.Context, kennung, zug, tag string) (f *vertrag.Fahrt, fest bool, err error)
 	APIReise(ctx context.Context, von, nach string, abStunde, bisStunde int, tage string, g rekonstruktion.APIReisegrenzen) (r *vertrag.Reise, bis time.Time, err error)
 }
 

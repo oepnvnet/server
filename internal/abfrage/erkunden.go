@@ -808,25 +808,31 @@ func (d *Dienst) istFest(tag string) bool {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.fertig[tag]
+	seit, ok := d.fertig[tag]
+	return ok && d.jetzt().Sub(seit) >= festNach+d.e.Zwischenspeicher.D()
 }
+
+// festNach: Was vor dem Abschluss eines Tages zu lesen begann, ist so lange danach beantwortet und bleibt noch editor.zwischenspeicher lang
+// im Speicher. Erst dann gilt der Tag als fest. Sonst bekäme eine Antwort mit dem Stand von vorher die lange Lebensdauer.
+const festNach = 5 * time.Minute
 
 var abfrageLadeFertig = datenbank.Benenne("lade_fertig")
 
 func (d *Dienst) ladeFertig() {
 	// ohne eigene Frist: grenzen setzt max_execution_time, eine Frist im Kontext erhöhte sie über die Grenze des Nutzers
 	ctx := context.Background()
-	neu := map[string]bool{}
-	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageLadeFertig, "SELECT toString(tag) FROM ankunft_lauf GROUP BY tag"+
+	neu := map[string]time.Time{}
+	rows, err := d.l.Zeilen(d.grenzen(ctx), abfrageLadeFertig, "SELECT toString(tag), max(geschrieben) FROM ankunft_lauf GROUP BY tag"+
 		" HAVING argMax(abgeschlossen, geschrieben) = 1 OR argMax(bis, geschrieben) >= addSeconds(toDateTime(addDays(tag, 1), @zone), @nachlauf)",
 		clickhouse.Named("zone", d.e.Zeitzone), clickhouse.Named("nachlauf", int64(d.e.ZwischenspeicherNachlauf.D().Seconds())))
 	if err == nil {
 		for rows.Next() {
 			var t string
-			if err = rows.Scan(&t); err != nil {
+			var geschrieben time.Time
+			if err = rows.Scan(&t, &geschrieben); err != nil {
 				break
 			}
-			neu[t] = true
+			neu[t] = geschrieben
 		}
 		if err == nil {
 			err = rows.Err()
@@ -840,8 +846,10 @@ func (d *Dienst) ladeFertig() {
 		slog.Warn("Zwischenspeicher: Stand der festen Tage (ankunft_lauf) nicht lesbar; neue Antworten gelten nur editor.zwischenspeicher lang", "fehler", err)
 		return
 	}
-	for t := range d.fertig {
-		if !neu[t] { // ein fester Tag ist es nicht mehr, etwa zum Neuschreiben zurückgesetzt
+	for t, seit := range d.fertig {
+		if _, da := neu[t]; da {
+			neu[t] = seit // schon da: Auch wenn noch Zeilen dazukamen, bleibt er fest
+		} else { // ein fester Tag ist es nicht mehr, etwa zum Neuschreiben zurückgesetzt
 			d.vergissFeste()
 			break
 		}

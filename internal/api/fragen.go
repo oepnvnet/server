@@ -229,13 +229,13 @@ func (a *API) abfahrten(ctx context.Context, b besucher, g vertrag.Angaben) (any
 		}
 		defer frei()
 	}
-	alle, mehr, err := a.f.APIAbfahrten(ctx, h.Name, ab, dauer, g.Text("richtung") == "ankunft", g.Text("verkehrsmittel"))
+	alle, mehr, fest, err := a.f.APIAbfahrten(ctx, h.Name, ab, dauer, g.Text("richtung") == "ankunft", g.Text("verkehrsmittel"))
 	if err != nil {
 		return nil, gilt{}, err
 	}
 	aus := &vertrag.Abfahrten{Halt: *h, Richtung: g.Text("richtung"), Ab: ab, Bis: ab.Add(dauer), Hinweise: append(hinweise, mehr...)}
 	aus.Abfahrten, aus.Weiter = blaettere(alle, g, "zeit", ab.Format(time.RFC3339))
-	if a.f.TagAbgeschlossen(aus.Bis.Format(time.DateOnly)) {
+	if fest {
 		return aus, gilt{dauer: time.Hour, fest: true}, nil
 	}
 	return aus, gilt{dauer: 15 * time.Second}, nil
@@ -260,7 +260,7 @@ func (a *API) fahrt(ctx context.Context, b besucher, g vertrag.Angaben) (any, gi
 		}
 		defer frei()
 	}
-	f, err := a.f.APIFahrt(ctx, kennung, zug, tag)
+	f, fest, err := a.f.APIFahrt(ctx, kennung, zug, tag)
 	if err != nil {
 		return nil, gilt{}, err
 	}
@@ -270,7 +270,7 @@ func (a *API) fahrt(ctx context.Context, b besucher, g vertrag.Angaben) (any, gi
 	if f == nil {
 		return nil, gilt{}, nichtGefunden("zug", fmt.Sprintf("Einen Zug „%s“ gibt es am %s nicht.", zug, t.Format("02.01.2006")), "Schreib ihn wie auf der Anzeige, mit Nummer: ICE 618. "+a.hilfeSuche(nil, zug, "zug"))
 	}
-	if a.f.TagAbgeschlossen(tag) {
+	if fest {
 		return f, gilt{dauer: time.Hour, fest: true}, nil
 	}
 	return f, gilt{dauer: 15 * time.Second}, nil

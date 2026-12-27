@@ -275,28 +275,28 @@ func (a *Auskunft) pruefeTag(ctx context.Context, p *Fahrplan, d Datum) error {
 
 // APIAbfahrten liefert die Abfahrten (oder Ankünfte) des Halts im Fenster ab t, alle ohne Obergrenze. hinweise sagen, wenn
 // nichts fährt oder die Gleise fehlen.
-func (a *Auskunft) APIAbfahrten(ctx context.Context, halt string, t time.Time, dauer time.Duration, ankunft bool, verkehrsmittel string) (aus []vertrag.Abfahrt, hinweise []string, err error) {
+func (a *Auskunft) APIAbfahrten(ctx context.Context, halt string, t time.Time, dauer time.Duration, ankunft bool, verkehrsmittel string) (aus []vertrag.Abfahrt, hinweise []string, fest bool, err error) {
 	p, _, err := a.netz()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	if err := a.pruefeTag(ctx, p, DatumAus(t.In(a.zone))); err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	var verkehr map[string]bool
 	if verkehrsmittel != "" {
 		verkehr = map[string]bool{verkehrsmittel: true}
 	}
 	art := map[bool]string{true: "an", false: "ab"}[ankunft]
-	ctx = mitNachrang(ctx, &nachrang{})
+	ctx, s := mitHerkunft(mitNachrang(ctx, &nachrang{}))
 	// geplant im Fenster, davor die Verspäteten, die erst nach t fuhren oder noch kommen
 	vorher, err := a.Bahntafel(ctx, halt, t.Add(-a.e.TafelRueckschau.D()), t, art, "", verkehr)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	tafel, err := a.Bahntafel(ctx, halt, t, t.Add(dauer), art, "", verkehr)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	zeilen := slices.DeleteFunc(vorher.Zeilen, func(z TafelZeile) bool { return z.Ist == nil || z.Ist.Before(t) })
 	zeilen = append(zeilen, tafel.Zeilen...)
@@ -314,7 +314,7 @@ func (a *Auskunft) APIAbfahrten(ctx context.Context, halt string, t time.Time, d
 		x.EndetIn, x.BeginntIn = oderNil(z.EndetIn), oderNil(z.BeginntIn)
 		aus = append(aus, x)
 	}
-	return aus, tafel.Hinweise, nil
+	return aus, tafel.Hinweise, s.fest(), nil
 }
 
 // oderNil macht aus dem leeren Text null.
@@ -327,10 +327,10 @@ func oderNil(s string) *string {
 
 // APIFahrt liefert die Fahrt mit der Kennung oder, ohne sie, die des Zugs am Tag (JJJJ-MM-TT); nil ohne Treffer. Fährt der
 // Zug an dem Tag mehrmals, ist es die erste, und Weitere nennt die übrigen.
-func (a *Auskunft) APIFahrt(ctx context.Context, kennung, zug, tag string) (*vertrag.Fahrt, error) {
+func (a *Auskunft) APIFahrt(ctx context.Context, kennung, zug, tag string) (_ *vertrag.Fahrt, fest bool, _ error) {
 	p, _, err := a.netz()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var d Datum
 	var f int32
@@ -338,20 +338,20 @@ func (a *Auskunft) APIFahrt(ctx context.Context, kennung, zug, tag string) (*ver
 	if kennung != "" {
 		var ok bool
 		if d, f, ok = p.fahrtAusID(kennung); !ok {
-			return nil, nil
+			return nil, false, nil
 		}
 	} else {
 		t, err := time.Parse(time.DateOnly, tag)
 		if err != nil {
-			return nil, EingabeFehler{fmt.Errorf("%q ist kein Tag.", tag)}
+			return nil, false, EingabeFehler{fmt.Errorf("%q ist kein Tag.", tag)}
 		}
 		d = DatumAus(t)
 		if err := a.pruefeTag(ctx, p, d); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		nummer, rest, ok := zugFrage(zug)
 		if !ok {
-			return nil, nil
+			return nil, false, nil
 		}
 		var alle []int32
 		for _, x := range p.Aktiv(d) {
@@ -360,7 +360,7 @@ func (a *Auskunft) APIFahrt(ctx context.Context, kennung, zug, tag string) (*ver
 			}
 		}
 		if len(alle) == 0 {
-			return nil, nil
+			return nil, false, nil
 		}
 		// Züge vor Bussen gleicher Nummer, dann nach der Abfahrt
 		slices.SortStableFunc(alle, func(x, y int32) int {
@@ -377,11 +377,12 @@ func (a *Auskunft) APIFahrt(ctx context.Context, kennung, zug, tag string) (*ver
 		}
 	}
 	if err := a.pruefeTag(ctx, p, d); err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	ctx, mit := mitHerkunft(ctx)
 	z, err := a.tag(mitNachrang(ctx, &nachrang{}), p, d)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	basis := d.Basis(p.Zone)
 	var l Lage
@@ -421,7 +422,7 @@ func (a *Auskunft) APIFahrt(ctx context.Context, kennung, zug, tag string) (*ver
 		x.Gleis, x.GleisNeu = oderNil(g[0]), oderNil(g[1])
 		aus.Halte = append(aus.Halte, x)
 	}
-	return aus, nil
+	return aus, mit.fest(), nil
 }
 
 // fahrtGleise liest die Gleise eines Zugs; ohne Gleisquelle oder bei einem Fehler keine.
