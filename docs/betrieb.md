@@ -932,7 +932,9 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   Log als `fahrten_ohne_echtzeit_wegen_geaenderter_sollzeiten`; bei gleicher Fahrplanversion ist der Wert 0 (seit
   12.10.2026, siehe „Fahrten ohne Sollzeiten“). Sind es mehr als `tag_dateien_max_abweichend` (1000), kommt der
   Tag aus ClickHouse. Dateien, die `tag_dateien_tage` (35) zurückliegen, löscht die Auskunft.
-  **Nach einer Änderung am Laden der Echtzeit `auskunft.tag_dateien_stand` erhöhen.**
+  **Nach einer Änderung am Laden der Echtzeit `auskunft.tag_dateien_stand` erhöhen.** Der erste Start danach liest die Tage zum Vorladen
+  aus ClickHouse statt aus den Dateien (auf dem Server 21 bis 40 s je vollem Tag, einer nach dem anderen), ältere bei der ersten Frage
+  oder nachts um `auskunft.reise_zeiten_nacht_stunde`.
 - Fahrplandatei (seit Version 0.3.15): Neben den Tagesdateien liegt der fertig vorbereitete Fahrplan
   (`fahrplan-<auskunft.fahrplan_quelle>.fsplan`, Sollzeiten ersetzt, Gattungen aus IRIS, Linien ohne Gleis als Bus).
   Beim Start fragt die Auskunft ClickHouse nur nach der neuesten Version; passt die Datei dazu, liest sie den
@@ -1042,7 +1044,7 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 | nach Tag | wie „laufend“, über abgeschlossene Tage wie „abgeschlossen“ | `/karte/tafel` (Fenster vor gestern), `/reise/einzeln` (Vortag bis Ende von `max_reisedauer` vor gestern), `/karte/lage`, `/karte/halt`, `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), `/karte/anschluesse` (`bis` vor gestern), `/karte/fahrzeuge/…` und `/karte/fahrzeug` (mit `zeit` vor gestern; der laufende Stand gilt genau bis zum nächsten: `max-age` bis dahin, `stale-while-revalidate` höchstens 5 s), `/karte/prognosen`, `/muster/zahlen`, `/muster/zusammenhang` (`tag` abgeschlossen bzw. fest), `/vorschau.png`, `/teilen/{z}/vorschau.png` (Zeitraum vor heute) |
 | laufend | `public, max-age=5, stale-while-revalidate=30` (`auskunft.cache_laufend`, `cache_laufend_veraltet`) | `/start/zahlen`, `/start/live`, `/karte/konfig`, `/karte/warnungen` |
 | Minute | `public, max-age=60, stale-while-revalidate=60` | `/erkunden/…`, `/muster/…` (POST), `/editor/…`, `/muster/nutzung`, `/muster/anlagen/uebersicht`, `/muster/anlagen/meldungen` |
-| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/api/v1/openapi.json`, `/reise/zeiten` (Ergebnis bis gestern), `/muster/zusammenhaenge`, `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
+| Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/api/v1/openapi.json`, `/reise/zeiten` (Ergebnis bis gestern; mit Tagen, die sich noch ändern, höchstens 15 Minuten ab deren Rechnung), `/muster/zusammenhaenge`, `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
 | Datei | `public, max-age=31536000, immutable` | `/assets/…` (Hash im Namen) |
 | Seite | `no-cache` (jedes Mal fragen, unverändert 304) | `/`, `/ort/…`, `/verbindung`, `/zahlen`, Dateien der obersten Ebene, Weiterleitungen alter Adressen |
 | privat | `private, no-store` | `POST /statistik/ereignis` |
@@ -1248,9 +1250,16 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
 - **Nach jeder Änderung an Suche, Reisender oder `Zeitleiste.Lage` `auskunft.reise_zeiten_stand` erhöhen**
   (Vorgabe im Code und in `fahrtenschreiber.toml`): gespeicherte Ergebnisse älterer Stände gelten dann nicht
   mehr und werden nachts abgeräumt.
+- In die Datenbank kommen nur Ergebnisse, die sich nicht mehr ändern: Der Tag und die Nachbartage, deren Echtzeit die Reise braucht,
+  sind abgeschlossen und vollständig geladen, und der Fahrplan hat an jedem davon Fahrten. Das ist meist nach drei Tagen so. Bis dahin gilt ein Ergebnis
+  `auskunft.reise_zeiten_nachlauf` (15 min) im Arbeitsspeicher, danach rechnet die nächste Frage den Tag neu (auf dem Server 4 bis 8 s je
+  Strecke und Tag). Die 15 Minuten zählen ab der Rechnung des Tages, auch wenn eine spätere Rechnung ihn übernimmt, und länger gilt
+  auch die Antwort der API oder ein Zwischenspeicher davor nicht. Nur wer auf genau diese Rechnung wartete (`auftrag=`), holt ihr Ergebnis
+  bis eine Minute nach ihrem Ende noch ab, bei der API jeder, weil dort niemand eine Nummer nennt. Bis Stand 15 stand gestern für immer so da, wie er am nächsten Morgen aussah.
 - Nachts zur Stunde `auskunft.reise_zeiten_nacht_stunde` (Vorgabe 5 Uhr Ortszeit) räumt die Auskunft ab
   (anderer Stand, älter als `auskunft.reise_zeiten_aufbewahrung`, Vorgabe 90 Tage) und ergänzt jede in dieser
-  Zeit gefragte Strecke um die neuen Tage; Log „Reisezeiten nachts ergänzt“.
+  Zeit gefragte Strecke um die Tage, die sich seither nicht mehr ändern; Log „Reisezeiten nachts ergänzt“. Nach einem höheren Stand
+  rechnet sie alle Tage neu.
 
 ### Bahntafel (seit 10.10.2026)
 
@@ -1523,7 +1532,7 @@ Minuten) noch einmal am Stück und tritt an die Stelle des alten; ein solcher Fe
 schreibt der Faktenschreiber eine Fahrt erst, wenn der Tag nach ihrem Ende und `auskunft.verspaetung_puffer` am Stück
 geladen ist, sonst bleibt sie vorläufig. So gleichen die Fakten des Betriebs denen eines Neuaufbaus. Log „Echtzeit eines
 Tages am Stück neu geladen“. Was das Nachladen in der Zeit bringt, in der ein Tag am Stück lädt, holt er nach, bevor er den
-bisherigen ablöst oder schließt. Ein voller Tag braucht auf dem Server 21 bis 40 s und so lange rund 200 MB mehr
+bisherigen ablöst. Ein voller Tag braucht auf dem Server 21 bis 40 s und so lange rund 200 MB mehr
 Arbeitsspeicher; es lädt immer nur ein Tag, das Nachladen jede Minute läuft daneben weiter.
 
 **Jeder Tag für sich.** Seit Version 0.18.12 hält ein Tag, der sich nicht laden lässt, leer ist oder keinen Fahrplan hat, keinen
@@ -1531,17 +1540,38 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
 
 - Nachladen, Laden am Stück und Fahrplan laufen getrennt, das Nachladen je Tag nebeneinander. Ein neuer Fahrplan, der
   sich nicht laden lässt, hält die Echtzeit nicht auf.
-- Ein Tag, dessen Laden am Stück scheitert, behält seinen Stand, lädt weiter jede Minute nach und versucht es erst gleich, dann nach
-  1, 2, 4 … Minuten wieder, höchstens alle `auskunft.echtzeit_ganz_takt`. Tage ohne Fehler gehen vor.
+- Ein Tag, dessen Laden am Stück scheitert, behält seinen Stand, lädt weiter jede Minute nach und versucht es im nächsten
+  Durchlauf wieder, danach in Abständen von 1, 2, 4 … Minuten bis `auskunft.echtzeit_ganz_takt`. Tage ohne Fehler gehen vor.
 - Offen bleibt ein Tag, bis seine letzte Fahrt und `auskunft.verspaetung_puffer` vorbei sind, mindestens bis zum Ende des Folgetags. An
-  Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er ein letztes Mal am Stück, schließt und
-  kommt in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit dem, was
-  er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch hängt, bricht dafür ab.
+  Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er am Stück und schließt, wenn dabei nichts für ihn
+  ankam. Dafür zählt er vor und nach dem Laden die Zeilen je Quelle und Tabelle und vergleicht die letzte Abrufzeit (gemessen am
+  27.12.2026: 0,3 s), dazu die Fassungen der Fahrpläne, mit denen er zuordnet. Sind es dieselben, sähe auch ein frischer Dienst nichts
+  anderes. Kam etwas, ist er im nächsten Durchlauf wieder dran, gewöhnlich eine Minute später, danach in denselben Abständen wie oben.
+  Er kommt schnell zur Ruhe: VBB und VBN schicken ab etwa 6:30 Uhr am Folgetag nichts mehr, DELFI noch 4 bis 7 Zeilen in den letzten
+  Stunden vor dem Schließen. IRIS führt jeden Zug unter dem Kalendertag, an dem er losfährt. Vom Folgetag zählen nur Züge, die vor der
+  letzten Ankunft des Tages losfahren; die übrigen melden noch bis mittags.
+- Geschlossen kommt er in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit
+  dem, was er hat. Lud er nach seinem Ende nie ganz, dann ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch
+  hängt, bricht dafür ab. Kam der Tag erst nach seinem Ende in den Speicher, etwa nach einem Neustart, zählt die Frist ab da.
+- Ab dem Ende eines Tages bis zum Schließen wird keine Fahrt mehr endgültig. Was danach noch kommt, einzelne Zeilen von DELFI und IRIS,
+  fehlt dem Tag: Wann eine Zeile ankam, steht nicht in der Datenbank.
+- Solange ein Tag offen ist, liest er nach jedem Laden am Stück zweimal nach, was währenddessen ankam: je Quelle ab 30 Minuten vor ihrem
+  Stand davor, spätestens ab der letzten Soll-Ankunft des Tages. Erst dann werden Fahrten endgültig. Der Verarbeiter schreibt die Zeilen
+  einer Quelle in der Reihenfolge ihrer Abrufzeit, auch wenn er aufholt, denn der Sammler holt je Quelle einen Abruf nach dem anderen
+  (auch bei IRIS) und stempelt ihn, wenn die Antwort da ist. Bricht er zwischen zwei Tabellen eines Bündels ab, schreibt er nach dem
+  Neustart ab der letzten gemerkten Stelle noch einmal; beim Aufholen deckt ein Bündel mehr als 30 Minuten ab, und dann folgen ältere
+  Zeilen auf neuere. Auch eine zurückgestellte Uhr oder ein Ordner `<quelle>.nachtrag` für eine Echtzeitquelle bricht die Reihenfolge.
+  In der Zeitleiste holt das nächste Laden am Stück solche Zeilen, in den Fakten schon endgültiger Fahrten fehlen sie.
+- Fehlt einer Tagesdatei wegen geänderter Sollzeiten Echtzeit, ersetzen Fakten, Reisen und Prognosen sie: Der Tag lädt einmal aus
+  ClickHouse und schreibt sie neu. Karte und Tafel zeigen ihn bis dahin mit den Lücken.
 - Endgültig werden Fahrten nur zwischen zwei ganzen Abrufen. Scheitert ein Nachladen, während sie entstehen, schreibt die nächste
-  Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages, der vorbei ist, warten,
-  bis er geschlossen ist.
+  Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages warten, bis er
+  geschlossen ist; vorher gelten auch seine Fakten nicht als abgeschlossen.
 - Der Faktenschreiber schreibt jeden Tag für sich. Scheitert einer, während andere gelingen, kommt er nach ihnen wieder dran,
-  höchstens eine Stunde später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt.
+  höchstens eine Stunde später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt. Auch
+  dafür muss der Tag in Ruhe laden; sonst versucht er es 5, 10, 20, 40 und 80 Minuten nach dem ersten Mal wieder, danach jede Stunde.
+  `auskunft.echtzeit_abschluss_frist` nach dem ersten Mal schließt er mit dem, was er hat, auch wenn das letzte Nachholen scheitert.
+  Lässt sich der Fahrplan oder der Tag selbst nicht laden, bleibt er offen.
 
 `TestEigenschaftenStoerungen` lässt Laden und Schreiben im Betrieb über mehrere Tage zufällig scheitern und vergleicht mit einem
 frischen Dienst; mehr Fälle mit `go test ./internal/rekonstruktion -run Stoerungen -stoerungen 1000`.

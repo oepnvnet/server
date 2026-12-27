@@ -35,6 +35,9 @@ func (q *testQuelle) LadeEchtzeit(_ context.Context, p *Fahrplan, z *Zeitleiste,
 	}
 	return nil
 }
+func (q *testQuelle) EchtzeitUmfang(context.Context, *Fahrplan, Datum, Echtzeitplan) (string, error) {
+	return "", nil
+}
 func (q *testQuelle) Meldungen(_ context.Context, _, fahrten, _ []string, _, _ time.Time) ([]Meldung, error) {
 	if fahrten[0] == "F2" {
 		return []Meldung{{ID: "m", Kopf: "Ersatzverkehr"}, {ID: "n", Kopf: "Bordrestaurant"}, {ID: "o", Kopf: " "}, {ID: "p", Kopf: "Ersatzverkehr"}}, nil
@@ -149,8 +152,10 @@ type langsameQuelle struct {
 }
 
 func (q *langsameQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, plan Echtzeitplan) error {
-	q.aufrufe.Add(1)
-	q.begonnen <- struct{}{}
+	if z.zurueck == nil { // nicht das Nachholen danach (holeRest)
+		q.aufrufe.Add(1)
+		q.begonnen <- struct{}{}
+	}
 	select {
 	case <-q.frei:
 	case <-ctx.Done():
@@ -251,8 +256,11 @@ func TestReiseAbgeschlossenAusDemSpeicher(t *testing.T) {
 		t.Fatal("der Testtag ist offen (jetzt 8:15): die Reise muss neu gerechnet werden")
 	}
 	a.jetzt = func() time.Time { return time.Unix(zeit(p, 8, 0), 0).Add(5 * 24 * time.Hour) }
-	for range len(a.tage) { // die offenen Tage laden ein letztes Mal und schließen
+	for range len(a.tage) + 1 { // die offenen Tage laden ein letztes Mal am Stück, dann noch einmal nach, und schließen
 		if _, err := a.ladeFaellige(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.ladeNach(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 	}

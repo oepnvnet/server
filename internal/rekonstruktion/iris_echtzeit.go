@@ -90,6 +90,17 @@ func irisIndex(p *Fahrplan, d Datum, klassen []string) irisVerzeichnis {
 	return slices.Clip(slices.Clone(idx))
 }
 
+// irisEnde ist die letzte Ankunft der Fahrten, die irisIndex aufnimmt, in Sekunden ab Beginn des Tages.
+func irisEnde(p *Fahrplan, d Datum, klassen []string) (ende int32) {
+	for _, f := range p.Aktiv(d) {
+		if x := p.Fahrten[f]; x.Nummer != "" && slices.Contains(klassen, Verkehrsklasse(p.Linien[x.Linie].Typ)) {
+			_, letzte := p.Spanne(f)
+			ende = max(ende, letzte)
+		}
+	}
+	return ende
+}
+
 // irisErgebnis zählt, was mit den Meldungen geschah.
 type irisErgebnis struct {
 	Zugeordnet, Mehrdeutig, OhneFahrt int
@@ -175,7 +186,7 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 	// später sichtbar werden als die Meldungen desselben Abrufs.
 	planAb := ab.Add(-irisPlanSpielraum)
 	tag := z.Datum.Zeit()
-	// betriebstag in IRIS ist der Kalendertag des Halts; ein Betriebstag reicht über Mitternacht hinaus
+	// betriebstag in IRIS ist der Kalendertag, an dem der Lauf beginnt; eine Fahrt nach 24 Uhr steht unter dem Folgetag
 	// Beim Nachladen nur die Züge mit neuen Meldungen; am Stück braucht es die Liste nicht, sie wäre so groß wie der Plan. Beide
 	// Seiten verbindet der Hash der ID: Mit den IDs selbst brauchte ein ganzer Tag rund ein Gigabyte.
 	nurNeue := ""
@@ -188,9 +199,9 @@ func (q CHQuelle) ladeIRIS(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq E
 		FROM (SELECT cityHash64(eva, iris_id) AS id, art, ist_zeit, abgerufen, status FROM iris_aenderung
 			WHERE betriebstag BETWEEN @von AND @bis AND art IN ('ar', 'dp') AND (ist_zeit IS NOT NULL OR status IN ('c', 'p'))) AS c
 		INNER JOIN (SELECT cityHash64(eva, iris_id) AS id, min(abgerufen) AS geplant,
-				argMax((zugnummer, ifNull(toUnixTimestamp(soll_an), toUInt32(0)), ifNull(toUnixTimestamp(soll_ab), toUInt32(0))), abgerufen) AS plan
-			FROM iris_plan WHERE betriebstag BETWEEN @von AND @bis AND (empty(@kategorien) OR kategorie IN (@kategorien)) `+nurNeue+`
-			GROUP BY id) AS p ON p.id = c.id
+				argMax((zugnummer, ifNull(toUnixTimestamp(soll_an), toUInt32(0)), ifNull(toUnixTimestamp(soll_ab), toUInt32(0)), toString(kategorie)), abgerufen) AS plan
+			FROM iris_plan WHERE betriebstag BETWEEN @von AND @bis `+nurNeue+`
+			GROUP BY id HAVING empty(@kategorien) OR plan.4 IN (@kategorien)) AS p ON p.id = c.id
 		WHERE (c.abgerufen >= @ab OR p.geplant >= @planab) AND if(c.art = 'dp', p.plan.3, p.plan.2) != 0`,
 		clickhouse.Named("von", tag), clickhouse.Named("bis", tag.AddDate(0, 0, 1)), clickhouse.Named("kategorien", append([]string{}, eq.Kategorien...)), clickhouse.Named("ab", ab), clickhouse.Named("planab", planAb))
 	if err != nil {

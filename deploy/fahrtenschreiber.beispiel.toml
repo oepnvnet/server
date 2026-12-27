@@ -131,7 +131,7 @@ echtzeit_max_aenderungen = 100000000        # Änderungen aller Tage zusammen (r
 tag_laden_zeitlimit = "5m"                  # Laden der Echtzeit eines Tages bricht danach ab (10s bis 2h); bricht der Browser früher ab, lädt der Tag trotzdem fertig
 nachladen = "1m"                            # neue Echtzeit und neue Fahrplanversion prüfen (10s bis 24h)
 echtzeit_ganz_takt = "30m"                  # so oft lädt ein offener Tag am Stück neu, damit nichts fehlt, was später mit älterer Zeit kam (1m bis 24h)
-echtzeit_abschluss_frist = "6h"             # lässt sich ein Tag so lange nach seinem Ende nicht am Stück laden, schließt er mit dem, was er hat (0s bis 168h)
+echtzeit_abschluss_frist = "6h"             # kam bei jedem Laden eines Tages so lange nach seinem Ende noch etwas an oder scheiterte es, schließt er mit dem, was er hat (0s bis 168h)
 echtzeit_veraltet_nach = "5m"               # /health und /bereit nennen einen offenen Tag, dessen Echtzeit so lange nicht nachlädt (auskunft.nachladen bis 168h)
 suchfenster = "2h"                          # erstes Suchfenster, wird bei Bedarf verdoppelt (30m bis 48h)
 max_reisedauer = "24h"                      # längste betrachtete Reise (Suchfenster bis 72h)
@@ -209,7 +209,7 @@ vorladen_tage = 7                           # danach so viele jüngste abgeschlo
 tag_dateien = ""                            # Verzeichnis für die Echtzeit abgeschlossener Tage (je Tag eine Datei, rund 100 MB ungepackt); nach einem Neustart
                                             # liest die Auskunft die Tage von dort statt aus ClickHouse. Leer: aus. compose.yml setzt "/tage"
 tag_dateien_tage = 35                       # Dateien von Tagen, die so viele Tage zurückliegen, werden gelöscht (1 bis 3650)
-tag_dateien_stand = 9                       # Stand des Inhalts; erhöhen, wenn sich das Laden der Echtzeit ändert: ältere Dateien gelten dann nicht mehr (1 bis 1000000)
+tag_dateien_stand = 10                      # Stand des Inhalts; erhöhen, wenn sich das Laden der Echtzeit ändert: ältere Dateien gelten dann nicht mehr (1 bis 1000000)
 tag_dateien_kompression = "standard"        # zstd-Stufe der Dateien: aus, schnell, standard, besser
 tag_dateien_max_abweichend = 1000           # so viele Fahrten mit geänderten Sollzeiten verliert ein Tag aus der Datei höchstens ihre Echtzeit;
                                             # darüber kommt er aus ClickHouse (0 bis 10000000)

@@ -219,8 +219,8 @@ func TestVerarbeiterSchreibfehlerSchreibtNichtsDoppelt(t *testing.T) {
 	if err := verarbeiter(t, e, sauber).Durchlauf(ctx, "iris"); err != nil {
 		t.Fatal(err)
 	}
-	// iris_plan steht nach iris_aenderung und iris_meldung im Bündel, verarbeitung_stand ganz am Ende
-	for _, tabelle := range []string{"iris_plan", "verarbeitung_stand"} {
+	// iris_aenderung steht nach iris_plan im Bündel, verarbeitung_stand ganz am Ende
+	for _, tabelle := range []string{"iris_aenderung", "verarbeitung_stand"} {
 		t.Run(tabelle, func(t *testing.T) {
 			ziel := &fehlerZiel{Speicher: datenbank.NeuerSpeicher(), scheitert: tabelle}
 			for i := 0; ; i++ {
@@ -240,6 +240,35 @@ func TestVerarbeiterSchreibfehlerSchreibtNichtsDoppelt(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// folgeZiel merkt sich, in welcher Folge die Tabellen geschrieben werden.
+type folgeZiel struct {
+	*datenbank.Speicher
+	folge []string
+}
+
+func (f *folgeZiel) Schreibe(_ context.Context, tabelle string, _ [][]any) error {
+	f.folge = append(f.folge, tabelle)
+	return nil
+}
+
+// Wer eine Meldung aus IRIS sieht, findet auch ihren Plan: Er steht im Bündel davor.
+func TestBuendelSchreibtDenPlanZuerst(t *testing.T) {
+	ziel := &folgeZiel{Speicher: datenbank.NeuerSpeicher()}
+	b := verarbeiter(t, testEinstellungen(t), ziel).neuerZustand("iris").buendel
+	b.max = 100
+	for _, tabelle := range []string{"iris_meldung", "iris_aenderung", "iris_plan", "betriebsereignis"} {
+		if err := b.Fuege(tabelle, "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.leere(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ziel.folge, []string{"iris_plan", "betriebsereignis", "iris_aenderung", "iris_meldung"}) {
+		t.Errorf("Folge %v", ziel.folge)
 	}
 }
 

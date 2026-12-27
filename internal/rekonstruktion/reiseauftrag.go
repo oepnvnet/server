@@ -51,6 +51,10 @@ type apiReise struct {
 	fertig     func(dauer time.Duration) // läuft, wenn die Rechnung endet, bevor jemand ihr Ergebnis bekommt
 }
 
+// reiseAbholen: So lange nach dem Ende bekommt, wer auf eine Rechnung wartete, ihr Ergebnis, auch wenn es nicht mehr gilt
+// (Reisezeiten.bis). Seite und Programme fragen alle paar Sekunden, ob sie fertig ist, und sollen sie nicht noch einmal anstoßen.
+const reiseAbholen = time.Minute
+
 // ErrReiseFrist: Eine Rechnung der API lief länger als api.reise_frist. Ihre fertigen Tage bleiben, die nächste setzt dort fort.
 var ErrReiseFrist = errors.New("Die Reise zu rechnen dauert länger, als die API am Stück rechnet. Die fertigen Tage bleiben, die nächste Frage setzt dort fort.")
 
@@ -160,15 +164,16 @@ func (x *reiseAuftrag) warte(ctx context.Context) (*Reisezeiten, error) {
 }
 
 // reiseAuftragFuer findet den laufenden oder kürzlich fertigen Auftrag der Anfrage oder startet einen neuen.
-// neu verlangt einen frischen Auftrag, falls der vorhandene mit einem Fehler endete. Die Anfrage ist damit angemeldet; geh meldet sie ab.
-func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string, neu bool, besucher string) (x *reiseAuftrag, geh func(), err error) {
-	return a.reiseAuftragMit(von, nach, vonH, bisH, art, neu, besucher, nil)
+// auftrag ist die Nummer der Rechnung, auf die der Fragende schon wartet: Nur er bekommt auch ihren Fehler oder kurz nach ihrem Ende
+// ein Ergebnis, das nicht mehr gilt (reiseAbholen). Für alle anderen beginnt dann eine neue. Die Anfrage ist damit angemeldet; geh meldet sie ab.
+func (a *Auskunft) reiseAuftragFuer(von, nach string, vonH, bisH int, art string, auftrag, besucher string) (x *reiseAuftrag, geh func(), err error) {
+	return a.reiseAuftragMit(von, nach, vonH, bisH, art, auftrag, besucher, nil)
 }
 
 // reiseAuftragMit ist reiseAuftragFuer auch für die API. Seite und API haben eigene Aufträge, auch für dieselbe Reise: Die der API
 // zählen getrennt, haben ihre eigene Frist, machen denen der Seite Platz (vorfahrt) und merken die Strecke nicht für das nächtliche
 // Ergänzen. Fertige Tage teilen sich beide über die Speicher.
-func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string, neu bool, besucher string, api *apiReise) (x *reiseAuftrag, geh func(), err error) {
+func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string, auftrag, besucher string, api *apiReise) (x *reiseAuftrag, geh func(), err error) {
 	k := strings.ToLower(strings.TrimSpace(von)) + "|" + strings.ToLower(strings.TrimSpace(nach)) + "|" + strconv.Itoa(vonH) + "|" + strconv.Itoa(bisH) + "|" + art
 	if api != nil {
 		k = "api|" + k
@@ -195,7 +200,10 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 	if x, ok := s.m[k]; ok {
 		x.mu.Lock()
 		gescheitert := x.fertig && x.err != nil
-		if !(neu && gescheitert) && !x.abgebrochen {
+		abgelaufen := x.ant != nil && !x.ant.bis.IsZero() && !jetzt.Before(x.ant.bis)
+		seine := auftrag == x.id
+		holtAb := (seine || api != nil) && jetzt.Sub(x.ende) < reiseAbholen // Programme nennen der API keine Nummer
+		if (seine || !gescheitert) && (!abgelaufen || holtAb) && !x.abgebrochen {
 			defer x.mu.Unlock()
 			return x, x.hoere(verlassen), nil
 		}
@@ -241,7 +249,7 @@ func (a *Auskunft) reiseAuftragMit(von, nach string, vonH, bisH int, art string,
 		ctx = nutzung.MitBesucher(ctx, besucher) // zählt die Verbindung unter dem Besucher, der sie fragte
 		ant, err := func() (ant *Reisezeiten, err error) {
 			defer a.fange("Reisezeiten", &err)
-			return a.reisezeiten(ctx, von, nach, vonH, bisH, art, func(s ReiseSchritt) { x.schritt(s) }, api == nil)
+			return a.reisezeiten(ctx, von, nach, vonH, bisH, art, func(s ReiseSchritt) { x.schritt(s) }, api == nil, false)
 		}()
 		if grund := context.Cause(ctx); grund != nil { // auch ohne Fehler: die letzten Suchen können fehlen
 			ant, err = nil, grund

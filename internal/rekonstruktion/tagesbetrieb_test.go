@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -41,7 +42,7 @@ type betriebsQuelle struct {
 	plaene     map[string]*Fahrplan
 	versionen  []string // die neueste zuletzt
 	meldungen  []betriebsMeldung
-	stoere     func(was string, d Datum) error // was: „laden“ (am Stück oder zum ersten Mal), „nachladen“, „fahrplan“
+	stoere     func(was string, d Datum) error // was: „laden“ (am Stück oder zum ersten Mal), „nachladen“, „zaehlen“ (EchtzeitUmfang), „fahrplan“
 	haengt     func(d Datum) bool              // das Nachladen des Tages endet erst mit seinem Kontext
 	nachgeholt func(d Datum)                   // läuft nach jedem Nachladen, bevor es fertig ist
 	waehrend   func()                          // läuft, nachdem ein Tag am Stück gelesen ist und bevor er fertig ist
@@ -110,6 +111,16 @@ func (q *betriebsQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitl
 		q.nachgeholt(z.Datum)
 	}
 	return err
+}
+
+func (q *betriebsQuelle) EchtzeitUmfang(_ context.Context, _ *Fahrplan, d Datum, _ Echtzeitplan) (string, error) {
+	n, jetzt := 0, q.jetzt().Unix()
+	for _, m := range q.meldungen {
+		if m.tag == d && m.um <= jetzt {
+			n++
+		}
+	}
+	return fmt.Sprint(n), q.fehler("zaehlen", d)
 }
 
 // betriebsZiel ist die Faktentabelle, deren Schreiben auf Wunsch scheitert.
@@ -335,6 +346,9 @@ func TestTagScheitertFuerSich(t *testing.T) {
 func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 	for _, letztes := range []bool{false, true} {
 		for _, spaet := range []bool{false, true} {
+			if letztes && spaet {
+				continue // kam beim letzten Lesen nichts dazu, holt der Tag nichts mehr nach
+			}
 			p, q := einfacheQuelle(t)
 			h, f, pos, soll := 8, int32(0), int32(1), " F1 1"
 			if letztes {
@@ -375,8 +389,13 @@ func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 			if _, err := b.a.ladeFaellige(context.Background()); err != nil || gelesen == 0 {
 				t.Fatal(err, gelesen)
 			}
-			b.a.ladeFaellige(context.Background()) // ohne ein Nachladen dazwischen schließt der Tag nicht
-			if s := b.lage(p, testTag, f); !spaet && s != "+9" || b.a.tage[testTag].Abgeschlossen() {
+			if b.a.tage[testTag].Abgeschlossen() {
+				t.Fatal("schließt, obwohl beim Lesen etwas dazukam")
+			}
+			for range len(b.a.tage) { // nach den anderen lädt der Tag, der vorbei ist, gleich noch einmal
+				b.a.ladeFaellige(context.Background())
+			}
+			if s := b.lage(p, testTag, f); !spaet && s != "+9" || b.a.tage[testTag].Abgeschlossen() != letztes {
 				t.Fatalf("letztes Laden %v: %s nach dem Tausch, abgeschlossen %v", letztes, s, b.a.tage[testTag].Abgeschlossen())
 			}
 			b.fs.Runde(context.Background())
@@ -393,50 +412,466 @@ func TestNachladenWaehrendGanzLaedt(t *testing.T) {
 	}
 }
 
-// Scheitert ein Nachladen, nachdem der Tag zum letzten Mal am Stück geladen und bestätigt ist, wird nichts endgültig, und er schließt
-// nicht, bis es gelingt (Befund 77).
-func TestLetztesNachladenScheitert(t *testing.T) {
+// Lädt ein Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, schließt er gleich, wenn dabei nichts ankommt. Kommt
+// etwas, oder lässt sich das nicht feststellen, bleibt er offen, seine Fahrten bleiben vorläufig, und er lädt noch einmal, auch wenn
+// auskunft.echtzeit_abschluss_frist seit seinem Ende schon um ist. Ebenso beim Laden mit einem früheren Fahrplan.
+func TestErstesLadenNachDemEnde(t *testing.T) {
+	ctx := context.Background()
+	for _, fall := range []string{"nichts kommt", "etwas kommt", "zählt nicht"} {
+		for _, frueherer := range []bool{false, true} {
+			p, q := einfacheQuelle(t)
+			b := neuerBetrieb(t, q, testTag, 60, testTag, nil) // der Fernbus kommt um 46 Uhr an, der Tag schließt nach 49 Uhr, die Frist endet um 55 Uhr
+			q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(59, 59), uhr(59, 59), 1)}
+			spaet := melde(p, testTag, 8, 2, uhr(60, 0), uhr(59, 58), 9) // älter als die jüngste schon gelesene
+			ruhig, einmal := fall == "nichts kommt", false
+			if ruhig {
+				q.meldungen = append(q.meldungen, spaet)
+			} else {
+				q.waehrend = func() {
+					if !einmal {
+						einmal = true
+						b.vor(30 * time.Second)
+						q.meldungen = append(q.meldungen, spaet)
+					}
+				}
+			}
+			gezaehlt := 0
+			q.stoere = func(was string, d Datum) error {
+				if was == "zaehlen" && d == testTag {
+					if gezaehlt++; fall == "zählt nicht" && (gezaehlt == 2 || gezaehlt == 3) {
+						return errStoerung
+					}
+				}
+				return nil
+			}
+			if frueherer {
+				_, _, frei, err := b.a.ladeFrueheren(ctx, "v", testTag, false)
+				if ruhig != (err == nil) {
+					t.Fatalf("%s, früherer Fahrplan: %v", fall, err)
+				}
+				z := (*Zeitleiste)(nil)
+				for range 2 {
+					if err != nil {
+						_, z, frei, err = b.a.ladeFrueheren(ctx, "v", testTag, false)
+					}
+				}
+				if err != nil || z != nil && len(z.direkt(8)) != 1 {
+					t.Fatalf("%s, früherer Fahrplan danach: %v", fall, err)
+				}
+				frei()
+				continue
+			}
+			if err := b.a.Aktualisiere(ctx); err != nil {
+				t.Fatal(err)
+			}
+			z, err := b.a.tag(ctx, p, testTag)
+			if err != nil || z.Abgeschlossen() != ruhig || z.endgueltig.Load() != ruhig {
+				t.Fatalf("%s: abgeschlossen %v %v", fall, z.Abgeschlossen(), err)
+			}
+			b.a.ladeNach(ctx)
+			b.fs.Runde(ctx)
+			if s := halteJe(b.ziel.zeilen, testTag); !ruhig && (s != "map[]" || b.ziel.stand[testTag][1] == 1) {
+				t.Errorf("%s: endgültige Fakten, bevor der Tag schließt: %s", fall, s)
+			}
+			for range 5 {
+				b.schritt(time.Minute)
+			}
+			if soll := map[string]int{"nichts kommt": 2, "etwas kommt": 4, "zählt nicht": 5}[fall]; gezaehlt != soll { // vor und nach jedem Laden
+				t.Errorf("%s: %d-mal gezählt statt %d", fall, gezaehlt, soll)
+			}
+			s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]
+			if !b.a.tage[testTag].endgueltig.Load() || b.ziel.stand[testTag][1] != 1 || b.lage(p, testTag, 8) != "+9" || !strings.Contains(s, " 540 ") {
+				t.Errorf("%s: %s, Stand %v, Fakten %q", fall, b.lage(p, testTag, 8), b.ziel.stand[testTag], s)
+			}
+		}
+	}
+}
+
+// Kommt bei jedem Laden noch etwas, versucht es der Tag in wachsendem Abstand wieder und schließt nach der Frist mit dem, was er hat.
+func TestTagKommtNichtZurRuhe(t *testing.T) {
 	p, q := einfacheQuelle(t)
 	b := neuerBetrieb(t, q, testTag, 48, testTag, nil)
-	ctx := context.Background()
 	b.schritt(0)
-	b.schritt(65 * time.Minute) // 49:05, der Fernbus kam um 46 Uhr an
-	if err := b.a.ladeNach(ctx); err != nil {
+	geladen := 0
+	q.waehrend = func() {
+		geladen++
+		m := melde(p, testTag, 8, 2, 0, 0, int32(geladen%100))
+		m.um = b.jetzt.Unix()
+		m.t = m.um
+		q.meldungen = append(q.meldungen, m)
+	}
+	zu := time.Unix(testTag.Basis(p.Zone)+int64(uhr(49, 0)), 0) // der Fernbus kommt um 46 Uhr an
+	b.vor(time.Hour)
+	geladen = 0
+	for b.jetzt.Before(zu.Add(6 * time.Hour)) {
+		if b.schritt(time.Minute); b.jetzt.Before(zu.Add(6*time.Hour)) && b.a.tage[testTag].Abgeschlossen() {
+			t.Fatalf("schließt um %v", b.jetzt.In(b.a.zone))
+		}
+	}
+	if geladen < 10 || geladen > 3*20 { // 1, 2, 4 … 30 Minuten; heute und der Folgetag laden daneben
+		t.Errorf("%d Laden am Stück", geladen)
+	}
+	b.schritt(time.Minute)
+	if z := b.a.tage[testTag]; !z.Abgeschlossen() || !z.endgueltig.Load() || b.ziel.stand[testTag][1] != 1 {
+		t.Errorf("nach der Frist: abgeschlossen %v, endgültig %v, Fakten %v", z.Abgeschlossen(), z.endgueltig.Load(), b.ziel.stand[testTag])
+	}
+}
+
+// Kommt eine Berichtigung, während ein offener Tag zum ersten Mal lädt, etwa nach einem Neustart am Mittag, steht sie in den Fakten der
+// Fahrten, die da schon vorbei sind.
+func TestErstesLadenOffenerTag(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 12, testTag, nil)
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 8, 1, uhr(11, 59), uhr(11, 59), 1)}
+	if err := b.a.Aktualisiere(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	z := b.a.tage[testTag]
-	if z == nil || !z.bestaetigt.Load() || z.Abgeschlossen() || strings.Contains(halteJe(b.ziel.zeilen, testTag), "FB") {
-		t.Fatalf("Ausgangslage: %s", halteJe(b.ziel.zeilen, testTag))
+	da := false
+	q.waehrend = func() {
+		if !da {
+			da = true
+			q.meldungen = append(q.meldungen, melde(p, testTag, 4, 1, uhr(12, 0), uhr(11, 50), 9))
+		}
 	}
-	q.meldungen = []betriebsMeldung{melde(p, testTag, 8, 2, uhr(49, 5), uhr(49, 4), 9), melde(p, testTag, 7, 2, uhr(49, 5), uhr(49, 5), 1)}
-	q.stoere = func(was string, _ Datum) error { return errStoerung } // die jüngere Meldung kommt noch an
-	if err := b.a.ladeNach(ctx); err == nil {
-		t.Fatal("Fehler erwartet")
+	if z, err := b.a.tag(context.Background(), p, testTag); err != nil || z.Abgeschlossen() || !da {
+		t.Fatal(err, da)
 	}
-	b.a.ladeFaellige(ctx)
-	b.fs.Runde(ctx)
-	if b.a.tage[testTag].Abgeschlossen() || strings.Contains(halteJe(b.ziel.zeilen, testTag), "FB") {
-		t.Fatalf("nach dem Fehler: abgeschlossen %v, endgültig %s", b.a.tage[testTag].Abgeschlossen(), halteJe(b.ziel.zeilen, testTag))
+	for range 2 {
+		b.schritt(time.Minute)
 	}
-	q.stoere = nil
+	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" F5 1"]; !strings.Contains(s, " 540 ") {
+		t.Errorf("Fakten von F5: %q in %v", s, slices.Sorted(maps.Keys(faktenText(b.ziel.faktenSpeicher))))
+	}
+}
+
+// Endet ein Tag, während sein erstes Laden auf einen anderen wartet, holt er nach wie jeder, der erst nach seinem Ende lädt. Eine
+// Berichtigung, die beim Lesen kommt und älter ist als die jüngste schon gelesene, fehlt sonst für immer.
+func TestTagEndetVorDemErstenLaden(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 48, testTag, nil) // der Tag schließt nach 49 Uhr
+	b.vor(time.Hour - time.Second)
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(48, 50), uhr(48, 50), 1)}
+	if err := b.a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	gelesen := false
+	q.waehrend = func() {
+		if !gelesen {
+			gelesen = true
+			q.meldungen = append(q.meldungen, melde(p, testTag, 8, 2, uhr(49, 0), uhr(48, 40), 9))
+		}
+	}
+	b.a.ladeMu.Lock() // ein anderer Tag lädt
+	fertig := make(chan error)
+	go func() {
+		_, err := b.a.tag(context.Background(), p, testTag)
+		fertig <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	b.vor(2 * time.Second)
+	b.a.ladeMu.Unlock()
+	if err := <-fertig; err != nil {
+		t.Fatal(err)
+	}
 	for range 3 {
 		b.schritt(time.Minute)
 	}
-	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]; !b.a.tage[testTag].Abgeschlossen() || !strings.Contains(s, " 540 ") {
-		t.Fatalf("danach: abgeschlossen %v, Fakten %q", b.a.tage[testTag].Abgeschlossen(), s)
+	s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]
+	if b.lage(p, testTag, 8) != "+9" || b.ziel.stand[testTag][1] != 1 || !strings.Contains(s, " 540 ") {
+		t.Errorf("%s, Stand %v, Fakten %q", b.lage(p, testTag, 8), b.ziel.stand[testTag], s)
+	}
+}
+
+// Scheitert beim ersten Laden eines offenen Tages schon das Nachholen, werden Fahrten erst nach zwei gelungenen endgültig: Was beim
+// ersten davon kommt, bringt das zweite, auch wenn es älter ist als das schon Gelesene.
+func TestNachholenZweimalAuchNachFehler(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 12, testTag, nil)
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 8, 1, uhr(11, 59), uhr(11, 59), 1)}
+	if err := b.a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	q.stoere = func(was string, d Datum) error {
+		if was == "nachladen" && d == testTag {
+			if n++; n == 1 {
+				return errStoerung
+			}
+		}
+		return nil
+	}
+	da := false
+	q.nachgeholt = func(d Datum) {
+		if d == testTag && n == 2 && !da { // während das erste liest, das gelingt
+			da = true
+			q.meldungen = append(q.meldungen, melde(p, testTag, 4, 1, uhr(12, 0), uhr(11, 50), 9))
+		}
+	}
+	if _, err := b.a.tag(context.Background(), p, testTag); err != nil {
+		t.Fatal(err)
+	}
+	b.schritt(time.Minute)
+	if s := halteJe(b.ziel.zeilen, testTag); !da || s != "map[]" {
+		t.Errorf("endgültig nach nur einem gelungenen Nachladen: %s", s)
+	}
+	b.schritt(time.Minute)
+	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" F5 1"]; !strings.Contains(s, " 540 ") {
+		t.Errorf("Fakten von F5: %q", s)
+	}
+}
+
+// Ist die letzte Fahrt eines Tages samt Puffer vor Mitternacht des Folgetags vorbei, schließt er trotzdem erst danach, und nur mit einem
+// Laden, das dann begann. Eine Berichtigung, die bei einem Laden kurz davor kommt, steht so in den Fakten, und davor schließen sie den
+// Tag nicht.
+func TestSchliesstErstNachMitternacht(t *testing.T) {
+	for _, beginn := range []time.Duration{-4 * time.Minute, -time.Second, time.Second} {
+		p, q := einfacheQuelle(t)
+		_, e := p.Positionen(8)
+		p.An[e-1], p.Ab[e-1] = uhr(44, 0), uhr(44, 0) // die letzte Ankunft um 20 Uhr, mit Puffer 23 Uhr
+		b := neuerBetrieb(t, q, testTag, 48, testTag, nil)
+		mitternacht := b.jetzt
+		if ab := b.a.vorbeiAb(p, testTag); !ab.Equal(mitternacht) {
+			t.Fatalf("schließt ab %v statt %v", ab, mitternacht)
+		}
+		b.vor(beginn)
+		q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(47, 55), uhr(47, 55), 1)}
+		if err := b.a.Aktualisiere(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		gelesen := false
+		q.waehrend = func() {
+			if !gelesen {
+				gelesen = true
+				m := melde(p, testTag, 8, 2, 0, uhr(47, 50), 9)
+				m.um = q.jetzt().Unix()
+				q.meldungen = append(q.meldungen, m)
+			}
+		}
+		if _, err := b.a.tag(context.Background(), p, testTag); err != nil || !gelesen {
+			t.Fatal(err, gelesen)
+		}
+		for b.jetzt.Before(mitternacht.Add(5 * time.Minute)) {
+			b.schritt(time.Minute)
+			if zu := b.ziel.stand[testTag][1] == 1; zu && b.jetzt.Before(mitternacht) || zu != b.a.tage[testTag].Abgeschlossen() {
+				t.Fatalf("Beginn %v: Fakten um %v abgeschlossen: %v, Tag: %v", beginn, b.jetzt.In(b.a.zone), zu, b.a.tage[testTag].Abgeschlossen())
+			}
+		}
+		s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]
+		if b.lage(p, testTag, 8) != "+9" || b.ziel.stand[testTag][1] != 1 || !strings.Contains(s, " 540 ") {
+			t.Errorf("Beginn %v: %s, Stand %v, Fakten %q", beginn, b.lage(p, testTag, 8), b.ziel.stand[testTag], s)
+		}
+	}
+}
+
+// Eine Berichtigung, die während eines Ladens am Stück ankommt und etwas älter ist als das jüngste schon Gelesene, steht in den
+// Fakten, gleich welches Laden es ist: beim halbstündlichen für eine Fahrt vom Morgen, beim letzten vor dem Schließen und beim ersten,
+// auch wenn alle Fahrten seit Stunden vorbei sind.
+func TestAeltereZeileWaehrendDesLadens(t *testing.T) {
+	for _, f := range []struct {
+		name             string
+		beginn, juengste int32 // erstes Laden, jüngste Meldung davor
+		laden, abruf     int32 // während dieses Ladens am Stück kommt die Berichtigung, mit dieser Abrufzeit
+		fahrt, pos       int32
+		zeile            string
+	}{
+		{"halbstündlich", uhr(11, 30), uhr(11, 28), uhr(12, 0), uhr(11, 58), 1, 1, " F2 1"},
+		{"halbstündlich, 29 Minuten", uhr(11, 30), uhr(11, 28), uhr(12, 0), uhr(11, 30), 1, 1, " F2 1"},
+		{"das letzte", uhr(47, 56), uhr(47, 55), uhr(48, 0), uhr(47, 50), 8, 2, " FB 2"},
+		{"das erste, nach der letzten Fahrt", uhr(47, 56), uhr(47, 55), uhr(47, 56), uhr(47, 20), 7, 2, " N1 2"},
+	} {
+		p, q := einfacheQuelle(t)
+		_, e := p.Positionen(8)
+		p.An[e-1], p.Ab[e-1] = uhr(44, 0), uhr(44, 0) // die letzte Ankunft um 20 Uhr
+		b := neuerBetrieb(t, q, testTag, 0, testTag, nil)
+		b.vor(time.Duration(f.beginn) * time.Second)
+		q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, f.juengste, f.juengste, 1)}
+		if f.laden-f.juengste > 180 { // bis zum Laden kommt weiter jede Minute etwas
+			for m := f.juengste; m < f.laden; m += 60 {
+				q.meldungen = append(q.meldungen, melde(p, testTag, 6, 1, m, m, 1))
+			}
+		}
+		if err := b.a.Aktualisiere(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		da := false
+		q.waehrend = func() {
+			if jetzt := int32(q.jetzt().Unix() - testTag.Basis(p.Zone)); !da && jetzt >= f.laden {
+				da = true
+				q.meldungen = append(q.meldungen, melde(p, testTag, f.fahrt, f.pos, jetzt, f.abruf, 9))
+			}
+		}
+		if _, err := b.a.tag(context.Background(), p, testTag); err != nil {
+			t.Fatal(err)
+		}
+		for !da || b.jetzt.Unix() < testTag.Basis(p.Zone)+int64(f.laden)+300 {
+			b.schritt(time.Minute)
+			if b.jetzt.Unix() > testTag.Basis(p.Zone)+int64(f.laden)+3600 {
+				t.Fatalf("%s: kein Laden am Stück", f.name)
+			}
+		}
+		if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+f.zeile]; !strings.Contains(s, " 540 ") {
+			t.Errorf("%s: Fakten %q", f.name, s)
+		}
+	}
+}
+
+// Steht der Stand der Fakten schon bei der letzten Ankunft, etwa weil der Tag im neuen Fahrplan früher endet, schließen sie ihn trotzdem
+// erst, wenn er nicht mehr nachlädt.
+func TestFaktenWartenAufOffenenTag(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 47, testTag, nil)
+	b.schritt(0)
+	b.ziel.SetzeFaktenStand(context.Background(), testTag, p.Quelle+" v", testTag.Basis(p.Zone)+int64(p.TagesEnde(testTag)), false, 0)
+	for b.jetzt.Unix() < testTag.Basis(p.Zone)+int64(uhr(49, 10)) {
+		b.schritt(10 * time.Minute)
+		if zu := b.ziel.stand[testTag][1] == 1; zu && !b.a.tage[testTag].Abgeschlossen() {
+			t.Fatalf("Fakten um %v abgeschlossen, der Tag ist offen", b.jetzt.In(b.a.zone))
+		}
+	}
+	for range 3 {
+		b.schritt(time.Minute)
+	}
+	if b.ziel.stand[testTag][1] != 1 {
+		t.Errorf("schließt nicht: %v", b.ziel.stand[testTag])
+	}
+}
+
+// Bleibt ein alter Tag nach seinem ersten Laden offen, weil nicht festzustellen war, ob noch etwas kommt, gilt die Güte seiner Prognosen nur kurz, auch wenn
+// die Frage davor nach einem abgeschlossenen Tag aussah. Ist er geschlossen, gilt sie lange, und eine Berichtigung dazwischen zählt.
+func TestPrognosenOffenerAlterTag(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag+8, 12, testTag+8, nil)
+	if err := b.a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 0, 2, uhr(8, 40), uhr(8, 40), 1)}
+	gestoert := false
+	q.stoere = func(was string, d Datum) error {
+		if was == "zaehlen" && d == testTag && !gestoert {
+			gestoert = true
+			return errStoerung
+		}
+		return nil
+	}
+	frage := func() (string, string) {
+		w := httptest.NewRecorder()
+		b.a.OeffentlicherHandler().ServeHTTP(w, httptest.NewRequest("GET", "/karte/prognosen?tag="+testTag.String(), nil))
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return w.Header().Get("Cache-Control"), w.Body.String()
+	}
+	cc, erste := frage()
+	if !gestoert || !strings.HasPrefix(cc, "public, max-age=5,") || !strings.Contains(erste, `"fahrten":1`) {
+		t.Errorf("offen: %q %s", cc, erste)
+	}
+	m := melde(p, testTag, 1, 1, 0, uhr(8, 50), 4) // eine zweite Fahrt bekommt Echtzeit
+	m.um = b.jetzt.Unix()
+	q.meldungen = append(q.meldungen, m)
+	b.a.tage[testTag].setzeZurueck(map[string]uint32{})
+	for range 3 {
+		b.schritt(time.Minute)
+	}
+	if cc, zweite := frage(); !strings.HasPrefix(cc, "public, max-age=86400") || !strings.Contains(zweite, `"fahrten":2`) {
+		t.Errorf("geschlossen: %q %s", cc, zweite)
+	}
+}
+
+// Sind die Fakten eines Tages schon endgültig und fehlt seiner Datei Echtzeit, ersetzt sie die erste Reise oder Prognose, die ihn
+// braucht. Danach bleibt das Ergebnis, statt mit jeder Frage neu zu entstehen.
+func TestReiseErsetztLueckigeDatei(t *testing.T) {
+	for _, reise := range []bool{true, false} {
+		p, bq := einfacheQuelle(t)
+		bq.meldungen = []betriebsMeldung{melde(p, testTag, 0, 2, uhr(8, 0), uhr(8, 0), 3), melde(p, testTag, 4, 1, uhr(8, 0), uhr(8, 0), 3)}
+		dir := t.TempDir()
+		q := &speicherQuelle{zeiten: map[string][]ReiseFahrt{}}
+		neu := func() *betrieb {
+			b := neuerBetrieb(t, bq, testTag+3, 12, testTag+3, func(e *einstellungen.Auskunft) {
+				e.TagDateien, e.TagDateienKompression, e.ReiseZeitenMaxTage, e.ReiseZeitenRasterMin = dir, "schnell", 3, 60
+			})
+			b.a.q = struct {
+				*betriebsQuelle
+				*reiseTabelle
+			}{bq, (*reiseTabelle)(q)}
+			if err := b.a.Aktualisiere(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			return b
+		}
+		b := neu()
+		for d := testTag - 1; d <= testTag+1; d++ {
+			if _, err := b.a.tag(context.Background(), p, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.a.tagDateienLaufen.Wait()
+		os.Remove(b.a.fahrplanDateiPfad())
+		_, e := p.Positionen(4)
+		p.An[e-1] += 60 // F5 kommt laut Plan eine Minute später an
+		b = neu()
+		if z, err := b.a.tag(context.Background(), p, testTag); err != nil || z.ohneEchtzeit != 1 {
+			t.Fatalf("aus der Datei: %+v %v", z, err)
+		}
+		if !reise {
+			if x, err := b.a.Prognosen(context.Background(), testTag.String()); err != nil || !x.endgueltig || x.Fahrten != 2 {
+				t.Errorf("Prognosen: %+v %v", x, err)
+			}
+			b.a.tagDateienLaufen.Wait()
+			continue
+		}
+		x, err := b.a.Reisezeiten(context.Background(), "halt:A", "halt:C", 8, 9, "alle", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := Reiseschluessel{Stand: b.a.e.ReiseZeitenStand, Von: x.Von.Name, Nach: x.Nach.Name}
+		if f, da := q.zeiten[q.schluessel(k, testTag)]; !da || f[0].OhneEchtzeit || f[0].IstMin == nil {
+			t.Errorf("nicht gespeichert: %+v", f)
+		}
+		b.a.tagDateienLaufen.Wait()
+		if z, ok := b.a.ladeAusDatei(p, testTag); !ok || z.ohneEchtzeit != 0 {
+			t.Error("die Datei ist nicht ersetzt")
+		}
+	}
+}
+
+// Fehlt einem Tag aus seiner Datei die Echtzeit einer Fahrt, weil sich ihr Soll änderte, kommt er für die Fakten aus der Datenbank. Seine
+// Datei ist danach wieder vollständig.
+func TestFaktenNichtAusLueckigerDatei(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 8, 2, uhr(46, 0), uhr(46, 0), 9)}
+	dir := t.TempDir()
+	mitDateien := func(e *einstellungen.Auskunft) { e.TagDateien, e.TagDateienKompression = dir, "schnell" }
+	b := neuerBetrieb(t, q, testTag, 50, testTag, mitDateien)
+	b.a.Aktualisiere(context.Background())
+	if _, err := b.a.tag(context.Background(), p, testTag); err != nil {
+		t.Fatal(err)
+	}
+	b.a.tagDateienLaufen.Wait()
+	os.Remove(b.a.fahrplanDateiPfad())
+	_, ende := p.Positionen(8)
+	p.An[ende-1] += 120 // dieselbe Fahrt kommt laut Plan zwei Minuten später an
+	b = neuerBetrieb(t, q, testTag, 50, testTag, mitDateien)
+	b.a.Aktualisiere(context.Background())
+	if z, err := b.a.tag(context.Background(), p, testTag); err != nil || b.a.p != p || z.ohneEchtzeit != 1 || z.HatEchtzeit(8) {
+		t.Fatalf("der Tag soll aus der Datei kommen, ohne die Echtzeit des Fernbusses: %v", err)
+	}
+	b.fs.Runde(context.Background())
+	b.a.tagDateienLaufen.Wait()
+	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]; b.ziel.stand[testTag][1] != 1 || !strings.Contains(s, " 540 ") {
+		t.Errorf("Stand %v, Fakten des Fernbusses: %q", b.ziel.stand[testTag], s)
+	}
+	if z, ok := b.a.ladeAusDatei(p, testTag); !ok || !z.endgueltig.Load() || !z.HatEchtzeit(8) {
+		t.Errorf("die Datei ist nicht wieder vollständig: %v", ok)
 	}
 }
 
 // Endgültig wird eine Fahrt nur zwischen zwei ganzen Abrufen (Befund 82): nicht, während ein Nachladen läuft, und nicht, wenn eins
-// scheitert, das beim Schreiben begann. Der Rest eines Tages, der vorbei ist, wartet, bis der Tag schließt.
+// scheitert, das beim Schreiben begann.
 func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
-	for _, wann := range []string{"Nachladen läuft", "beim Schreiben", "vor dem Schließen"} {
+	for _, wann := range []string{"Nachladen läuft", "beim Schreiben"} {
 		t.Run(wann, func(t *testing.T) {
 			p, q := einfacheQuelle(t)
 			h, f, pos, soll := 14, int32(0), int32(1), " F1 1"
-			if wann == "vor dem Schließen" {
-				h, f, pos, soll = 48, 8, 2, " FB 2"
-			}
 			b := neuerBetrieb(t, q, testTag, h, testTag, func(e *einstellungen.Auskunft) { e.Nachladen = einstellungen.Dauer(50 * time.Millisecond) })
 			ctx := context.Background()
 			b.vor(0)
@@ -487,8 +922,6 @@ func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
 					t.Error("Die Runde zählt, obwohl das Nachladen scheiterte")
 				}
 				b.ziel.stoere = nil
-			default:
-				b.fs.Runde(ctx)
 			}
 			if s := b.ziel.stand[testTag]; strings.Contains(halteJe(b.ziel.zeilen, testTag), strings.Fields(soll)[0]+":") || s[1] == 1 {
 				t.Fatalf("zu früh endgültig: %s, Stand %v", halteJe(b.ziel.zeilen, testTag), s)
@@ -496,7 +929,7 @@ func TestFaktenZwischenGanzenAbrufen(t *testing.T) {
 			for range 3 {
 				b.schritt(time.Minute)
 			}
-			if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+soll]; !strings.Contains(s, " 540 ") || b.ziel.stand[testTag][1] == 1 != (h == 48) {
+			if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+soll]; !strings.Contains(s, " 540 ") || b.ziel.stand[testTag][1] == 1 {
 				t.Fatalf("danach: %q, Stand %v", s, b.ziel.stand[testTag])
 			}
 		})
@@ -511,8 +944,11 @@ func TestSchliesstTrotzHaengendemNachladen(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	b.vor(65 * time.Minute)
-	if _, err := b.a.ladeFaellige(ctx); err != nil {
-		t.Fatal(err)
+	q.stoere = func(was string, _ Datum) error { // am Stück lädt er nicht, sonst schlösse er
+		if was == "laden" {
+			return errStoerung
+		}
+		return nil
 	}
 	q.haengt = func(d Datum) bool { return d == testTag }
 	z := b.a.tage[testTag]
@@ -857,6 +1293,48 @@ func TestFaktenAlterTagOhneFahrplan(t *testing.T) {
 	}
 }
 
+// Lässt sich bei einem Tag, den sein früherer Fahrplan schließt, nie feststellen, ob noch etwas ankommt, versucht er es in wachsenden
+// Abständen und schließt nach auskunft.echtzeit_abschluss_frist, auch wenn kein anderer Tag gelingt und auch das Nachholen scheitert.
+func TestFruehererFahrplanHatEineFrist(t *testing.T) {
+	for _, nachholen := range []bool{true, false} {
+		pruefeFristFrueherer(t, nachholen)
+	}
+}
+
+func pruefeFristFrueherer(t *testing.T, nachholen bool) {
+	alt, neu := betriebsPlan(t, "alt"), betriebsPlan(t, "neu")
+	neu.Kalender[0].Von = testTag + 4
+	q := &betriebsQuelle{plaene: map[string]*Fahrplan{"alt": alt, "neu": neu}, versionen: []string{"alt", "neu"}}
+	q.meldungen = []betriebsMeldung{melde(alt, testTag, 8, 2, uhr(46, 0), uhr(46, 0), 9)}
+	b := neuerBetrieb(t, q, testTag+4, 0, testTag, nil)
+	b.fs.e.BisTag = testTag.String()
+	b.ziel.SetzeFaktenStand(context.Background(), testTag, alt.Quelle+" alt", testTag.Basis(alt.Zone)+int64(uhr(12, 0)), false, 0)
+	geladen := 0
+	q.stoere = func(was string, d Datum) error {
+		if was == "laden" && d == testTag {
+			geladen++
+		}
+		if was == "zaehlen" || was == "nachladen" && !nachholen {
+			return errStoerung
+		}
+		return nil
+	}
+	ctx, erster := context.Background(), b.jetzt
+	if err := b.a.Aktualisiere(ctx); err != nil || b.a.p != neu {
+		t.Fatal(err)
+	}
+	for b.ziel.stand[testTag][1] != 1 && b.jetzt.Before(erster.Add(9*time.Hour)) {
+		b.fs.Runde(ctx)
+		b.vor(5 * time.Minute)
+	}
+	if nach := b.jetzt.Sub(erster); nach < 6*time.Hour || nach > 7*time.Hour+10*time.Minute || geladen > 12 {
+		t.Errorf("Nachholen gelingt %v: schließt nach %s, %d-mal geladen", nachholen, nach, geladen)
+	}
+	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]; !strings.Contains(s, " 540 ") {
+		t.Errorf("Nachholen gelingt %v: Fakten %q", nachholen, s)
+	}
+}
+
 // Ein leerer Vortag belegt keinen Platz: Heute lädt trotzdem jede halbe Stunde am Stück (Befund 46). Und eine Meldung zu einer
 // Fahrt über 24 Uhr des Folgetags hinaus, die nach Mitternacht kommt, steht in Tafel und Fakten (Befund 45).
 func TestLeererVortagUndLangerTag(t *testing.T) {
@@ -991,7 +1469,7 @@ func pruefeStoerungen(t *testing.T, r *rand.Rand) {
 	var liste []stoerung
 	basis := testTag.Basis(p.Zone)
 	for range 1 + r.IntN(6) {
-		x := stoerung{was: []string{"laden", "laden", "nachladen", "stand", "schreiben", "offene"}[r.IntN(6)]}
+		x := stoerung{was: []string{"laden", "laden", "nachladen", "zaehlen", "stand", "schreiben", "offene"}[r.IntN(7)]}
 		x.von = basis + int64(uhr(7, 0)) + r.Int64N((tage+1)*86400)
 		x.bis = x.von + r.Int64N(5*3600)
 		if r.IntN(3) > 0 {

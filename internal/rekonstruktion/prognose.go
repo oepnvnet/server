@@ -38,6 +38,8 @@ type Prognosen struct {
 	Gesamt  []PrognoseStufe  `json:"gesamt"`
 	Quellen []PrognoseGruppe `json:"quellen"`
 	Verkehr []PrognoseGruppe `json:"verkehr"`
+
+	endgueltig bool // der Tag ändert sich nicht mehr
 }
 
 type prognoseSumme struct {
@@ -74,7 +76,7 @@ type prognoseSpeicher struct {
 	m  map[string]*Prognosen
 }
 
-// Prognosen wertet einen abgeschlossenen Tag (JJJJ-MM-TT) aus; Ergebnisse vergangener Tage bleiben im Speicher.
+// Prognosen wertet einen Tag (JJJJ-MM-TT) aus; Ergebnisse endgültiger Tage bleiben im Speicher.
 func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error) {
 	t, err := time.Parse(time.DateOnly, tag)
 	if err != nil {
@@ -90,7 +92,6 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 	if err := p.Gueltig(d); err != nil {
 		return nil, EingabeFehler{err}
 	}
-	heute := DatumAus(a.jetzt().In(a.zone))
 	schluessel := fmt.Sprintf("%s|%v|%d", tag, a.e.PrognoseStufenMin, a.e.PrognoseStichprobe)
 	a.prognose.mu.Lock()
 	if x, ok := a.prognose.m[schluessel]; ok {
@@ -98,10 +99,11 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 		return x, nil
 	}
 	a.prognose.mu.Unlock()
-	z, err := a.tag(ctx, p, d)
+	z, err := a.ganzerTag(ctx, p, d)
 	if err != nil {
 		return nil, err
 	}
+	endgueltig := z.endgueltig.Load() // vor der Rechnung
 	basis := d.Basis(p.Zone)
 	var mit []int32
 	for _, f := range p.Aktiv(d) {
@@ -147,7 +149,7 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 			}
 		}
 	}
-	aus := &Prognosen{Tag: tag, Fahrten: fahrten, Quellen: []PrognoseGruppe{}, Verkehr: []PrognoseGruppe{}}
+	aus := &Prognosen{Tag: tag, Fahrten: fahrten, Quellen: []PrognoseGruppe{}, Verkehr: []PrognoseGruppe{}, endgueltig: endgueltig}
 	for j, vor := range stufen {
 		aus.Gesamt = append(aus.Gesamt, gesamt[j].stufe(vor))
 	}
@@ -168,7 +170,7 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 		return g
 	}
 	aus.Quellen, aus.Verkehr = gruppen(jeQuelle), gruppen(jeVerkehr)
-	if d < heute {
+	if endgueltig {
 		a.prognose.mu.Lock()
 		if a.prognose.m == nil {
 			a.prognose.m = map[string]*Prognosen{}

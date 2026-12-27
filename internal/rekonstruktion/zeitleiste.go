@@ -244,6 +244,7 @@ type Zeitleiste struct {
 	// geladen: Beginn des letzten Ladens am Stück (Auskunft.ladeGanz). Bis dahin fehlt nichts, auch keine Meldung, die später
 	// eingetragen oder berichtigt wurde; seither kam nur, was jünger ist als das schon Geladene. Nullzeit: unbekannt.
 	geladen time.Time
+	anfang  time.Time    // geladen, als der Tag in den Speicher kam: Ab da zählt auskunft.echtzeit_abschluss_frist, wenn er schon vorbei war
 	frisch  atomic.Int64 // Unix-Sekunden: Beginn des letzten gelungenen Nachladens
 	laden   sync.Mutex   // wer nachlädt oder abschließt, hält sie
 	// abgeloest: Ein am Stück geladener Tag tritt gerade an die Stelle von diesem, er lädt nicht mehr nach. nachStop bricht ein
@@ -251,9 +252,14 @@ type Zeitleiste struct {
 	abgeloest atomic.Bool
 	nachStop  atomic.Pointer[context.CancelCauseFunc]
 	// bestaetigt: Seit dem Laden am Stück lud der Tag mindestens einmal nach, zuletzt mit Erfolg. Erst dann ist auch da, was kam, während er gelesen und
-	// getauscht wurde; so lange wird keine Fahrt endgültig, und der Tag schließt nicht.
+	// getauscht wurde; so lange wird keine Fahrt endgültig.
 	bestaetigt  atomic.Bool
+	nochNach    int          // so viele Nachladen müssen nach dem nächsten noch gelingen, bis der Tag bestätigt ist (holeRest); unter laden
 	gescheitert atomic.Int64 // so oft brach das Nachladen ab; ein Teil kam dabei vielleicht an
+	// endgueltig: abgeschlossen, nichts fehlt, und der Fahrplan hat an dem Tag Fahrten. Nur was aus solchen Tagen entsteht, bleibt für immer (reisezeiten, Prognosen).
+	endgueltig atomic.Bool
+	// ohneEchtzeit: So viele Fahrten verloren ihre Echtzeit, weil sich ihr Soll änderte, seit die Tagesdatei entstand (ganzerTag).
+	ohneEchtzeit int
 
 	mu         sync.RWMutex
 	jeFahrt    map[int32][]aenderung
@@ -618,16 +624,18 @@ func (z *Zeitleiste) Fuege(p *Fahrplan, quelle string, f int32, seq, t []uint32,
 // stehen, gleich welche Quelle gilt.
 func (z *Zeitleiste) FuegePositionen(p *Fahrplan, quelle string, f int32, pos []int32, t []uint32, an, ab []int64, hst, fst []uint8) {
 	z.fuege(p, quelle, f, pos, t, an, ab, hst, fst, false)
+	if len(t) > 0 {
+		z.MerkeStand(quelle, slices.Max(t))
+	}
 }
 
+// fuege ist FuegePositionen, ohne den Stand der Quelle zu ändern.
 func (z *Zeitleiste) fuege(p *Fahrplan, quelle string, f int32, pos []int32, t []uint32, an, ab []int64, hst, fst []uint8, iris bool) {
 	a, e := p.Positionen(f)
 	basis := z.Datum.Basis(p.Zone)
 	neu := make([]aenderung, 0, len(pos))
-	hoechste := uint32(0)
 	unpassend := 0
 	for i := range pos {
-		hoechste = max(hoechste, t[i])
 		k := pos[i]
 		if k < 0 || k >= e-a {
 			unpassend++
@@ -654,7 +662,6 @@ func (z *Zeitleiste) fuege(p *Fahrplan, quelle string, f int32, pos []int32, t [
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	z.oeffne()
-	z.stand[quelle] = max(z.stand[quelle], hoechste)
 	z.unpassend += unpassend
 	z.ohneHaltJe[quelle] += unpassend
 	z.nimm(quelle, f, neu, iris)
@@ -780,6 +787,7 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 	l.p, l.f, l.basis = p, f, basis
 	if z != nil && bis > Soll {
 		z.mu.RLock()
+		defer z.mu.RUnlock() // auch nach einem Absturz: Karte und Fahrzeuge fangen ihn ab
 		grenze := z.bisSchritt(bis)
 		alle := z.aenderungen(f)
 		l.vorbei = vorbei{vorbeiHalt: vorbeiHalt{pos: -1}, offen: l.vorbei.offen[:0], gesehen: vorbeiHalt{pos: -1}, gesehenOffen: vorbeiHalt{pos: -1}}
@@ -854,7 +862,6 @@ func (z *Zeitleiste) Lage(p *Fahrplan, f int32, basis int64, bis uint32, l *Lage
 			}
 			l.st[k] = x.haltStatus()
 		}
-		z.mu.RUnlock()
 		for i, st := range l.st {
 			l.AnAus[i], l.AbAus[i] = st == 1, st == 1
 		}
@@ -1269,9 +1276,19 @@ func (z *Zeitleiste) BekanntAb(p *Fahrplan, f int32, basis int64, pos int, nach,
 	if z == nil {
 		return 0, false
 	}
+	for _, t := range z.streichungen(f, nach, bis) {
+		if z.Lage(p, f, basis, z.zeit(t), l); l.Ausgefallen || l.AbAus[pos] {
+			return z.zeit(t), true
+		}
+	}
+	return 0, false
+}
+
+// streichungen liefert die Schritte in (nach, bis], zu denen etwas an der Fahrt ausfiel.
+func (z *Zeitleiste) streichungen(f int32, nach, bis uint32) (schritte []uint16) {
 	z.mu.RLock()
+	defer z.mu.RUnlock()
 	von, grenze := z.bisSchritt(nach), z.bisSchritt(bis)
-	var schritte []uint16
 	for _, x := range z.aenderungen(f) {
 		if x.t > grenze {
 			break
@@ -1280,13 +1297,7 @@ func (z *Zeitleiste) BekanntAb(p *Fahrplan, f int32, basis int64, pos int, nach,
 			schritte = append(schritte, x.t)
 		}
 	}
-	z.mu.RUnlock()
-	for _, t := range schritte {
-		if z.Lage(p, f, basis, z.zeit(t), l); l.Ausgefallen || l.AbAus[pos] {
-			return z.zeit(t), true
-		}
-	}
-	return 0, false
+	return schritte
 }
 
 // Straffe kürzt die Änderungen je Fahrt auf ihre Länge (beim Anhängen entsteht Reserve); nach dem Laden

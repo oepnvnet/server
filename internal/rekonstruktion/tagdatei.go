@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -470,7 +471,32 @@ func (a *Auskunft) ladeTagDatei(p *Fahrplan, d Datum) (*Zeitleiste, bool) {
 	}
 	a.log.Info("Echtzeit eines Tages aus der Tagesdatei geladen", "tag", d.String(), "aenderungen", len(z.flach.werte),
 		"fahrten_ohne_echtzeit_wegen_geaenderter_sollzeiten", abweichend, "millisekunden", time.Since(start).Milliseconds())
+	z.ohneEchtzeit = abweichend
+	z.endgueltig.Store(abweichend == 0 && p.deckt(d) == nil)
 	return z, true
+}
+
+// ganzerTag ist tag für alles, was für immer bleibt: Fakten, Reisen und Prognosen. Fehlt einem Tag aus seiner Datei Echtzeit
+// (ohneEchtzeit), weicht die Datei: Er lädt aus ClickHouse und schreibt sie neu. Sonst bliebe er für immer vorläufig, und jede Frage
+// rechnete ihn neu. Lässt sich die Datei nicht löschen, bleibt es dabei.
+func (a *Auskunft) ganzerTag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, error) {
+	z, err := a.tag(ctx, p, d)
+	if err != nil || z.ohneEchtzeit == 0 {
+		return z, err
+	}
+	a.mu.Lock()
+	if a.p == p && a.tage[d] == z { // sonst ersetzt ihn gerade schon ein anderer
+		if err := os.Remove(a.tagDateiPfad(d)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			a.mu.Unlock()
+			a.log.Warn("Der Tagesdatei fehlt Echtzeit, und sie lässt sich nicht löschen. Rechte im Verzeichnis auskunft.tag_dateien prüfen", "tag", d.String(), "fehler", err)
+			return z, nil
+		}
+		delete(a.tage, d)
+		delete(a.genutzt, d)
+		a.log.Info("Der Tagesdatei fehlt Echtzeit; der Tag lädt aus ClickHouse und schreibt sie neu", "tag", d.String(), "fahrten", z.ohneEchtzeit)
+	}
+	a.mu.Unlock()
+	return a.tag(ctx, p, d)
 }
 
 // speichereTag schreibt einen abgeschlossenen Tag im Hintergrund nach auskunft.tag_dateien (je ein Schreiben

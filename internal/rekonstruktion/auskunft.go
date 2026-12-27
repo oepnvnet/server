@@ -413,8 +413,9 @@ func (a *Auskunft) bereiteVor(p *Fahrplan) {
 
 // ladeFrueheren lädt eine frühere Version des Fahrplans und den Tag d dazu, neben dem geltenden und ohne ihn zu ersetzen: für
 // einen Tag, der noch offen ist und im geltenden nicht mehr vorkommt. Bis der Aufrufer frei ruft, rechnet keine Reise und lädt
-// kein Tag am Stück: Zwei Fahrpläne zugleich brauchen rund ein Gigabyte mehr, solange beide da sind.
-func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (p *Fahrplan, z *Zeitleiste, frei func(), err error) {
+// kein Tag am Stück: Zwei Fahrpläne zugleich brauchen rund ein Gigabyte mehr, solange beide da sind. Kam dabei noch etwas an, kommt
+// errUnruhig, nach Ablauf der Frist (frist) der Tag mit dem, was er hat.
+func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum, frist bool) (p *Fahrplan, z *Zeitleiste, frei func(), err error) {
 	plaetze, err := a.plaetze.alle(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -433,8 +434,22 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (
 	}
 	a.bereiteVor(p)
 	z = NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
+	z.geladen = a.jetzt()
+	unveraendert := a.beobachte(ctx, p, d)
 	if err = a.ladeEchtzeit(ctx, p, z); err != nil {
 		return nil, nil, nil, err
+	}
+	if !unveraendert() { // aus ihm werden gleich endgültige Fakten
+		if !frist {
+			return nil, nil, nil, errUnruhig
+		}
+		a.log.Warn("Tag schließt mit dem, was er hat: Bis auskunft.echtzeit_abschluss_frist lud er nicht in Ruhe am Stück", "tag", d.String(), "fahrplan", version)
+		if fehler := a.holeRest(ctx, p, z); fehler != nil {
+			if err = ctx.Err(); err != nil { // der Dienst endet
+				return nil, nil, nil, err
+			}
+			a.log.Warn("Auch das letzte Nachholen eines Tages scheiterte; er schließt mit dem, was er am Stück geladen hat", "tag", d.String(), "fehler", fehler)
+		}
 	}
 	z.setzeDoppelte(p, p.doppelteAm(d))
 	z.Abschliessen()
@@ -490,6 +505,7 @@ func (a *Auskunft) ladeFahrplan(ctx context.Context, v string) (*Fahrplan, error
 func (a *Auskunft) schliesseAb(p *Fahrplan, z *Zeitleiste, vollstaendig bool) {
 	start := time.Now()
 	z.Abschliessen()
+	z.endgueltig.Store(vollstaendig && p.deckt(z.Datum) == nil)
 	aenderungen, _ := z.Umfang()
 	if a.e.SpeicherZurueckgeben {
 		debug.FreeOSMemory()
@@ -578,8 +594,7 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 			z.setzeDoppelte(p, p.doppelteAm(d))
 		}
 	}()
-	zu, _ := a.vorbei(p, d) // lädt nicht mehr nach
-	if zu {
+	if a.vorbei(p, d) { // lädt nicht mehr nach
 		if z, ok := a.ladeAusDatei(p, d); ok {
 			return z, nil
 		}
@@ -604,12 +619,23 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	start := time.Now()
 	z = NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
 	z.geladen = a.jetzt()
+	z.anfang = z.geladen
+	zu := !z.geladen.Before(a.vorbeiAb(p, d)) // erst hier: Vielleicht endete der Tag, während ein anderer lud
 	z.frisch.Store(z.geladen.Unix())
+	unveraendert := func() bool { return false }
+	if zu {
+		unveraendert = a.beobachte(ctx, p, d)
+	}
 	if err := a.q.LadeEchtzeit(ctx, p, z, a.echtzeit); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("Die Echtzeit für den %s war nach %s (auskunft.tag_laden_zeitlimit) nicht fertig geladen. Später erneut versuchen; tritt das öfter auf, ClickHouse prüfen oder auskunft.tag_laden_zeitlimit erhöhen: %w", d, grenze, err)
 		}
 		return nil, err
+	}
+	if zu = unveraendert(); !zu { // sonst ist alles da
+		if err := a.holeRest(basis, p, z); err != nil {
+			a.log.Warn("Nach dem ersten Laden eines Tages fehlt vielleicht, was dabei ankam; er bleibt offen und lädt es nach", "tag", d.String(), "fehler", err)
+		}
 	}
 	z.Straffe()
 	if zu {

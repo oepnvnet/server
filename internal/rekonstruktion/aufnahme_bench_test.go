@@ -38,6 +38,9 @@ func (q aufnahmeQuelle) LadeFahrplan(context.Context, string, string, *time.Loca
 func (q aufnahmeQuelle) LadeEchtzeit(context.Context, *Fahrplan, *Zeitleiste, Echtzeitplan) error {
 	return nil
 }
+func (q aufnahmeQuelle) EchtzeitUmfang(context.Context, *Fahrplan, Datum, Echtzeitplan) (string, error) {
+	return "", nil
+}
 func (q aufnahmeQuelle) Meldungen(context.Context, []string, []string, []string, time.Time, time.Time) ([]Meldung, error) {
 	return nil, nil
 }
@@ -394,7 +397,7 @@ func TestAufnahmeReisezeiten(t *testing.T) {
 		{"Köln Hbf", "Frankfurt (Main) Hbf"}, {"Hannover Hbf", "Bremen Hbf"}, {"Leipzig Hbf", "Dresden Hbf"}}
 	for _, p := range paare {
 		start := time.Now()
-		z, err := a.reisezeiten(context.Background(), p[0], p[1], 7, 9, "alle", nil, false)
+		z, err := a.reisezeiten(context.Background(), p[0], p[1], 7, 9, "alle", nil, false, false)
 		if err != nil {
 			t.Fatalf("%s → %s: %v", p[0], p[1], err)
 		}

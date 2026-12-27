@@ -222,11 +222,11 @@ func (a *Auskunft) seitenRouten(mux *frische.Mux) {
 	mux.HandleFunc("GET /karte/tafel", frische.NachTag, a.tafelHTTP)
 	mux.HandleFunc("GET /karte/anschluesse", frische.NachTag, a.anschluesseHTTP)
 	mux.HandleFunc("GET /karte/prognosen", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
-		frische.Tag(w, a.TagAbgeschlossen(r.URL.Query().Get("tag")))
 		ant, err := a.Prognosen(r.Context(), r.URL.Query().Get("tag"))
 		var ein EingabeFehler
 		switch {
 		case err == nil:
+			frische.Tag(w, ant.endgueltig)
 			schreibeKompakt(w, r, http.StatusOK, ant)
 		case errors.As(err, &ein):
 			schreibeJSON(w, http.StatusBadRequest, fehlerAntwort{err.Error(), "eingabe"})
@@ -317,7 +317,7 @@ func (a *Auskunft) reisezeitenHTTP(w http.ResponseWriter, r *http.Request) {
 	if art == "" {
 		art = "alle"
 	}
-	x, geh, err := a.reiseAuftragFuer(q.Get("von"), q.Get("nach"), vonH, bisH, art, q.Get("auftrag") == "", nutzung.BesucherAus(r.Context()))
+	x, geh, err := a.reiseAuftragFuer(q.Get("von"), q.Get("nach"), vonH, bisH, art, q.Get("auftrag"), nutzung.BesucherAus(r.Context()))
 	if err != nil {
 		status, f := a.reiseFehler(err, q.Get("von"), q.Get("nach"))
 		schreibeJSON(w, status, f)
@@ -330,6 +330,9 @@ func (a *Auskunft) reisezeitenHTTP(w http.ResponseWriter, r *http.Request) {
 			status, f := a.reiseFehler(err, q.Get("von"), q.Get("nach"))
 			schreibeJSON(w, status, f)
 			return
+		}
+		if !ant.bis.IsZero() {
+			frische.BisStreng(w, ant.bis, a.jetzt())
 		}
 		schreibeKompakt(w, r, http.StatusOK, ant)
 		return

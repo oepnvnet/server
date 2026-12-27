@@ -5,6 +5,26 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Reisen: In die Datenbank kommen nur noch Ergebnisse von Tagen, die sich nicht mehr ändern. Bisher blieb gestern für immer so stehen,
+  wie er am nächsten Morgen aussah, ohne spätere Berichtigungen. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 17,
+  derselbe Stand wie in 0.18.35).
+  Dasselbe gilt für die Güte der Prognosen im Arbeitsspeicher.
+- Ein Tag schließt erst, wenn während seines letzten Ladens nichts mehr für ihn ankam; sonst lädt er noch einmal. Bisher konnte eine
+  Berichtigung oder ein Fahrplan einer anderen Quelle, der dabei kam, für immer fehlen, auch in den Fakten, oder eine Meldung landete bei
+  der falschen Fahrt.
+  Solange er offen ist, liest er nach jedem Laden am Stück 30 Minuten Überlappung, bevor Fakten beendeter Fahrten entstehen: Eine
+  Zeile, die beim Lesen ankam und etwas älter war als die jüngste, fehlte dort für immer.
+  Alle Tagesdateien entstehen einmal neu (`auskunft.tag_dateien_stand` 10).
+- Filtert `auskunft.iris_echtzeit_kategorien` die Meldungen aus IRIS, zählt die Gattung, die zuletzt im Plan stand.
+- Holte der Verarbeiter auf, während die Auskunft Echtzeit las, konnten Zeilen fremder Quellen (gtfs.de, VBB, VBN) und Meldungen aus
+  IRIS bis zum nächsten Laden am Stück fehlen.
+- Endet die letzte Fahrt eines Tages am Folgetag vor 21 Uhr, zählte schon ein Laden vor Mitternacht als das letzte, und die Fakten schlossen
+  den Tag vor ihm. Beides wartet jetzt auf Mitternacht.
+- Fehlt einer Tagesdatei wegen geänderter Sollzeiten die Echtzeit einzelner Fahrten, entsteht sie neu, sobald Fakten, eine Reise oder die
+  Prognosen den Tag brauchen.
+- Ein Absturz beim Rechnen der Karte, der Fahrzeuge oder einer von mehreren Abfragen einer Seite ist nur noch ein Fehler dieser Anfrage
+  und beendet nicht mehr den Dienst (#205).
+
 ## 0.18.35 (27.12.2026)
 
 - Reisen schlagen keine Umwege mehr vor: Von Köln Hbf nach Bonn ging es mit der S-Bahn hinaus nach Mülheim und dort in den RE5, der
