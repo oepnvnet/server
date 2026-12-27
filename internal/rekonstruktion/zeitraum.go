@@ -18,9 +18,21 @@ type Zeitraumquelle interface {
 var abfrageAufzeichnungsbeginn = datenbank.Benenne("aufzeichnungsbeginn")
 
 // Aufzeichnungsbeginn: erster Abruf. Die Betriebstage davor enthalten nur Fahrten über Mitternacht.
+//
+// Den ersten Betriebstag der ganzen Tabelle kennt ClickHouse aus den Partitionen, ohne zu lesen. Nur wenn die quellen erst später
+// beginnen, sucht die zweite Abfrage ihren eigenen; dafür liest sie den Tag jeder Zeile (27.12.2026: 1,4 Mrd. Zeilen, bis zu 4 s
+// statt 0,2 s, und die Karte wartet darauf).
 func (q CHQuelle) Aufzeichnungsbeginn(ctx context.Context, quellen []string) (time.Time, error) {
-	rows, err := q.CH.Zeilen(ctx, abfrageAufzeichnungsbeginn, `SELECT min(abgerufen) FROM echtzeit_aenderung
-WHERE quelle IN ? AND start_datum <= (SELECT min(start_datum) + 1 FROM echtzeit_aenderung WHERE quelle IN ?)`, quellen, quellen)
+	t, err := q.ersterAbruf(ctx, "SELECT min(start_datum) + 1 FROM echtzeit_aenderung", quellen)
+	if err != nil || t.Year() >= 2000 {
+		return t, err
+	}
+	return q.ersterAbruf(ctx, "SELECT min(start_datum) + 1 FROM echtzeit_aenderung WHERE quelle IN ?", quellen, quellen)
+}
+
+// ersterAbruf liefert den ersten Abruf der quellen bis zum Betriebstag, den die Abfrage bis nennt; ohne Zeilen einen Zeitpunkt vor 2000.
+func (q CHQuelle) ersterAbruf(ctx context.Context, bis string, werte ...any) (time.Time, error) {
+	rows, err := q.CH.Zeilen(ctx, abfrageAufzeichnungsbeginn, "SELECT min(abgerufen) FROM echtzeit_aenderung WHERE quelle IN ? AND start_datum <= ("+bis+")", werte...)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("Der Beginn der Echtzeit-Aufzeichnung lässt sich nicht lesen: %w", err)
 	}
