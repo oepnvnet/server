@@ -457,6 +457,8 @@ func (stationenTest) NamenZu(n string) []string {
 	return []string{n}
 }
 
+func (stationenTest) Beiwerk() uint64   { return 0 }
+func (stationenTest) NamenStehen() bool { return true }
 func (stationenTest) StationenZu(n string) ([]string, []string) {
 	if n == "Marienplatz (München)" {
 		return []string{"Marienplatz"}, []string{"de:09162:2"}

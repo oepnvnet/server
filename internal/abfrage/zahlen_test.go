@@ -2,13 +2,16 @@ package abfrage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // Die Sicht „Zahlen“: je Gattung, Stufen der Verspätung, größte Verspätung, Verlauf und Anlagen; Grenzen und
@@ -135,5 +138,51 @@ func TestZahlenVerlaufQuelle(t *testing.T) {
 		if !strings.Contains(fmt.Sprint(l.par), "{zahlen_tage 7}") {
 			t.Fatalf("Parameter: %v", l.par)
 		}
+	}
+}
+
+// Die Aufzüge in den Zahlen sind von jetzt, auch zu einem alten Tag: Die Antwort gilt kurz, und repariert jemand einen, steht er nicht
+// weiter als kaputt da, nur weil die Zahlen des Tages aus dem Speicher kommen.
+func TestZahlenAnlagenSindVonJetzt(t *testing.T) {
+	jetzt := time.Date(2026, 10, 9, 11, 0, 0, 0, time.UTC)
+	kaputt := []any{"a1", "ELEVATOR", "Köln Hbf", "zu Gleis 1", "not available", jetzt.Unix() - 7200, int64(0), uint8(0), false}
+	e := einstellungen.Vorgaben().Editor
+	e.ZahlenTage = 1
+	d, l := anlagenDienst(t, e,
+		regel{"argMax(abgeschlossen", [][]any{{"2026-10-06", time.Date(2026, 10, 8, 0, 5, 0, 0, time.UTC), uint8(1), uint8(1)}}},
+		regel{"SELECT sumForEach(verteilung) FROM ankunft_tag", [][]any{{make([]uint64, datenbank.VerteilungBis+2)}}},
+		regel{"SELECT (SELECT sum(ausfaelle)", [][]any{{uint64(7), uint64(120), uint64(30)}}},
+		regel{"count() FROM (SELECT anlage_id", [][]any{{"ELEVATOR", "Köln Hbf", uint64(6)}}},
+		regel{"leadInFrame", [][]any{kaputt}})
+	d.jetzt = func() time.Time { return jetzt }
+	mux := frische.NeuerMux(frische.Lebensdauern{Abgeschlossen: time.Hour, AbgeschlossenAlt: time.Hour, Laufend: 5 * time.Second})
+	d.Routen(mux)
+	aus := func() int {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/muster/zahlen?tag=2026-10-06", nil))
+		var z Zahlen
+		if err := json.Unmarshal(w.Body.Bytes(), &z); err != nil || w.Code != 200 || z.Anlagen == nil || len(z.Anlagen.Bahnhoefe) > 0 && z.Bahnhoefe != 120 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		if cc := w.Header().Get("Cache-Control"); !strings.HasPrefix(cc, "public, max-age=5") {
+			t.Errorf("Lebensdauer: %s", cc)
+		}
+		n := 0
+		for _, o := range z.Anlagen.Bahnhoefe {
+			n += o.Aus
+		}
+		return n
+	}
+	if n := aus(); n != 1 {
+		t.Fatalf("%d Aufzüge außer Betrieb statt 1", n)
+	}
+	l.regeln[4].zeilen = nil // repariert
+	jetzt = jetzt.Add(11 * time.Minute)
+	abfragen := len(l.sqls)
+	if n := aus(); n != 0 {
+		t.Errorf("%d Aufzüge außer Betrieb, nachdem er wieder fährt", n)
+	}
+	if n := len(l.sqls) - abfragen; n > 4 { // der Stand der Tage und die Abfragen zu den Anlagen
+		t.Errorf("%d Abfragen: Auch die Zahlen des Tages entstanden neu", n)
 	}
 }

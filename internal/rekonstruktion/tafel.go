@@ -127,7 +127,6 @@ func (a *Auskunft) Bahntafel(ctx context.Context, name string, t, ende time.Time
 	if len(station) == 0 {
 		return nil, EingabeFehler{fmt.Errorf("Den Bahnhof %q kennt der Fahrplan nicht. Den Namen aus der Suche wählen.", name)}
 	}
-	a.vermisstNamen(ctx)
 	jetzt := a.jetzt()
 	var bisWissen uint32
 	switch {

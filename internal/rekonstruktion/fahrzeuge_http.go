@@ -140,7 +140,7 @@ func (a *Auskunft) kachel(x *fahrzeugStand, z, kx, ky int) ([]byte, error) {
 	if kx < 0 || ky < 0 || kx >= 1<<z || ky >= 1<<z {
 		return nil, EingabeFehler{fmt.Errorf("Kachel %d/%d/%d gibt es nicht: x und y liegen in Zoomstufe %d zwischen 0 und %d.", z, kx, ky, z, 1<<z-1)}
 	}
-	sch := kachelSchluessel{x.p.kennung(), x.stand, x.nr, z, kx, ky}
+	sch := kachelSchluessel{x.p.kennung(), a.beiwerk.Load(), x.stand, x.nr, z, kx, ky}
 	if b, ok := a.fahrzeuge.kacheln.Hole(sch); ok {
 		return b, nil
 	}
@@ -179,8 +179,8 @@ func (a *Auskunft) kachel(x *fahrzeugStand, z, kx, ky int) ([]byte, error) {
 // standKopf setzt die Köpfe für eine Antwort aus dem Stand x: Sind alle Tage endgültig, wie kopf, sonst gilt der laufende Stand bis
 // zum nächsten. Ein späterer Zeitpunkt zeigt, was jetzt erwartet wird; das gilt so kurz wie jede laufende Antwort.
 func (a *Auskunft) standKopf(w http.ResponseWriter, x *fahrzeugStand, s *sammler) {
-	if s.fest() {
-		kopf(w, s)
+	if a.fest(s) {
+		a.kopf(w, s)
 	} else if jetzt := a.jetzt().Unix(); x.stand+x.takt > jetzt && x.stand <= jetzt+x.takt { // laufender oder nächster Stand: gilt genau bis zum folgenden
 		frische.Bis(w, time.Unix(x.stand+x.takt, 0), a.jetzt())
 	}
@@ -195,7 +195,7 @@ func (a *Auskunft) fahrzeugRouten(mux *frische.Mux) {
 			a.kartenFehler(w, EingabeFehler{fmt.Errorf("Kachel %q/%q/%q: z, x und y als ganze Zahlen angeben, etwa /karte/fahrzeuge/10/541/331.", r.PathValue("z"), r.PathValue("x"), r.PathValue("y"))})
 			return
 		}
-		t, err := a.fahrzeugZeit(r.URL.Query().Get("zeit"))
+		t, err := a.kartenZeit(r.URL.Query().Get("zeit"))
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
@@ -203,7 +203,7 @@ func (a *Auskunft) fahrzeugRouten(mux *frische.Mux) {
 		if a.kenntFertiges(w, r) {
 			return
 		}
-		ctx, s := mitHerkunft(r.Context())
+		ctx, s := a.mitHerkunft(r.Context())
 		x, err := a.fahrzeugStand(ctx, t)
 		if err != nil {
 			a.kartenFehler(w, err)
@@ -227,7 +227,7 @@ func (a *Auskunft) fahrzeugRouten(mux *frische.Mux) {
 		schreibeKompakt(w, r, http.StatusOK, t)
 	})
 	mux.HandleFunc("GET /karte/fahrzeug", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
-		t, err := a.fahrzeugZeit(r.URL.Query().Get("zeit"))
+		t, err := a.kartenZeit(r.URL.Query().Get("zeit"))
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
@@ -235,7 +235,7 @@ func (a *Auskunft) fahrzeugRouten(mux *frische.Mux) {
 		if a.kenntFertiges(w, r) {
 			return
 		}
-		ctx, s := mitHerkunft(r.Context())
+		ctx, s := a.mitHerkunft(r.Context())
 		zoom, _ := strconv.ParseFloat(r.URL.Query().Get("zoom"), 64)
 		x, err := a.fahrzeugStand(ctx, t)
 		if err != nil {
@@ -305,7 +305,6 @@ func stufeZumZoom(stufen []fzStufe, zoom float64) int {
 
 // FahrzeugDetail beschreibt die Fahrt mit der Kennung id zum Stand x.
 func (a *Auskunft) FahrzeugDetail(ctx context.Context, x *fahrzeugStand, id string, zoom float64) (*FahrzeugDetail, error) {
-	a.vermisstNamen(ctx)
 	p := x.p
 	tag, f, ok := p.fahrtAusID(id)
 	// nur Fahrten der Tage, die der Stand berührt: eine Kennung von irgendwann lädt sonst einen ganzen Tag nach

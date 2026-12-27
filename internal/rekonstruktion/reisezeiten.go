@@ -269,7 +269,8 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 
 	// abgeschlossene Tage der Aufzeichnung, die der Fahrplan abdeckt, die jüngsten zuerst
 	heute := DatumAus(a.jetzt().In(a.zone))
-	erster := DatumAus(a.aufzeichnungsbeginn(ctx).In(a.zone))
+	beginn, bekannt := a.aufzeichnungAb(ctx)
+	erster := DatumAus(beginn.In(a.zone))
 	var tage []Datum
 	for d := heute - 1; d >= erster && len(tage) < a.e.ReiseZeitenMaxTage; d-- {
 		if passt(d.Zeit().Weekday()) && p.Gueltig(d) == nil {
@@ -289,6 +290,9 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	}
 	sage("", fmt.Sprintf("%d %s mit je %d Abfahrtszeiten von %d bis %d Uhr", len(tage), map[bool]string{true: "Tag", false: "Tage"}[len(tage) == 1], len(minuten), vonStunde, bisStunde), -1, ReiseSchritt{Tage: namen, Abfahrten: len(minuten)})
 	ant := &Reisezeiten{Von: start, Nach: ziel, Tagesart: tagesart, RasterMin: a.e.ReiseZeitenRasterMin, Fahrplan: p.Quelle + " " + p.Version, Hinweise: []string{}}
+	if !bekannt { // vielleicht fehlen Tage
+		ant.bis = a.jetzt().Add(time.Minute)
+	}
 	for _, m := range minuten {
 		ant.Abfahrten = append(ant.Abfahrten, ReiseAbfahrt{Ab: fmt.Sprintf("%02d:%02d", m/60, m%60), Fahrten: []ReiseFahrt{}})
 	}
@@ -315,8 +319,9 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	fehler := make([]error, len(tage))
 	tagCtx, abbruch := context.WithCancel(ctx)
 	defer abbruch()
+	beiwerk := a.beiwerk.Load() // wie in gemerkt
 	schluesselVon := func(d Datum) string {
-		return fmt.Sprintf("%d|%s|%s|%d|%d-%d|%d", k.Stand, k.Von, k.Nach, k.Raster, k.VonH, k.BisH, d)
+		return fmt.Sprintf("%d|%d|%s|%s|%d|%d-%d|%d", beiwerk, k.Stand, k.Von, k.Nach, k.Raster, k.VonH, k.BisH, d)
 	}
 	var offen []int // Tage, die noch zu rechnen sind
 	for i, d := range tage {
@@ -352,7 +357,7 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 		}
 		defer frei()
 		d, beginn := tage[i], a.jetzt()
-		ctx, s := mitHerkunft(ctx)
+		ctx, s := a.mitHerkunft(ctx)
 		f, fest, err := a.reisezeitenTag(ctx, p, n, r, d, zugang, abgang, direkt, minuten, nurFest, func(s ReiseSchritt) { sage(d.String(), s.Text, i, s) })
 		if bis[i], aus[i] = (time.Time{}), s.herkunft(); !fest || aus[i].fehlt {
 			bis[i] = beginn.Add(a.e.ReiseZeitenNachlauf.D())

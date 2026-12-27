@@ -24,15 +24,21 @@ in Konfiguration, Datenformat oder API.
   den Tag vor ihm. Beides wartet jetzt auf Mitternacht.
 - Fehlt einer Tagesdatei wegen geänderter Sollzeiten die Echtzeit einzelner Fahrten, entsteht sie neu, sobald Fakten, eine Reise oder die
   Prognosen den Tag brauchen.
-- Karte, Tafel, Anschlüsse, Fahrzeuge, Reisen und Prognosen gelten nur dann einen Tag lang, wenn alle Tage dahinter schon abgeschlossen
+- Karte, Tafel, Anschlüsse, Fahrzeuge, Reisen und Prognosen gelten nur dann länger, wenn alle Tage dahinter schon abgeschlossen
   waren, als die Rechnung begann. Bisher entschied das Datum: Ein alter Tag, der noch nachlud, oder einer, der während der Rechnung
   schloss, blieb mit falschen Zeiten einen Tag lang in Browser und Proxy und im Dienst selbst noch länger. Antworten aus offenen Tagen
   rechnet der Dienst neu, sobald sich einer davon ändert.
-- Zahlen aus den Fakten gelten erst einen Tag lang, wenn jeder Tag ihres Zeitraums abgeschlossen ist, auch in den Vorschaubildern und in
+- Antworten über abgeschlossene Tage gelten in Browser und Proxy eine Stunde statt einen Tag (`auskunft.cache_abgeschlossen`,
+  `cache_abgeschlossen_veraltet`). Danach fragen sie nach und bekommen meist nur „unverändert“.
+- Ändern sich Fahrplan, Namen der Stationen, die Wege auf der Karte oder die Fakten, rechnet die Auskunft alles einmal neu, und kein
+  Browser behält die alte Antwort über die Stunde hinaus. Bisher blieb ein Fahrzeug nach einer neuen Streckendatei am alten Ort.
+- Zahlen aus den Fakten gelten erst länger, wenn jeder Tag ihres Zeitraums abgeschlossen ist, auch in den Vorschaubildern und in
   der API. Bisher zählte nur der letzte, und sechs Stunden nach seinem Ende galt er als fertig, obwohl noch Meldungen kamen.
 - Lassen sich Gleise oder Störungsmeldungen gerade nicht laden, gilt die Antwort nur kurz. Bisher fehlten sie bis zu einen Tag lang.
-- Karte, Tafel und Reise nehmen jede Zeit auf die Minute. Bisher konnte eine Frage mit Sekunden die Antwort für die ganze Minute
-  verschieben.
+- Eine Frage mit Sekunden an Karte oder Reise verschiebt nicht mehr die Antwort aller anderen in derselben Minute.
+- Die Seite „Zahlen“ zeigt Aufzüge und Rolltreppen immer von jetzt. Zu einem alten Tag standen reparierte bis zu einen Tag lang als
+  kaputt da.
+- Das Vorschaubild eines Ortes zeigt nicht mehr den Bahnhof gleichen Namens, wenn die Abfrage zur Gemeinde scheitert.
 - Die Karte zu einem Zeitpunkt in der Zukunft und zu Tagen außerhalb des Fahrplans gilt nur noch kurz.
 - Ersetzt eine Ersatzfahrt eine ausgefallene nicht mehr, zeigt die Karte den Ausfall gleich.
 - Die Karte nennt Halte und Abschnitte mit gleich vielen Fahrten immer in derselben Reihenfolge.

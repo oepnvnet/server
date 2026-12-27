@@ -220,7 +220,7 @@ func (a *API) abfahrten(ctx context.Context, b besucher, g vertrag.Angaben) (any
 		return nil, gilt{}, err
 	}
 	jetzt := a.f.Jetzt()
-	ab := g.Zeit("zeit", jetzt).Truncate(time.Minute) // wie rekonstruktion.aufMinute
+	ab := g.Zeit("zeit", jetzt).Truncate(time.Second)
 	dauer := time.Duration(g.Zahl("stunden")) * time.Hour
 	if !a.f.TageImSpeicher(ab, ab.Add(dauer)) {
 		frei, err := a.teuer(ctx, b)

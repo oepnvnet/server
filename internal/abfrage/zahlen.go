@@ -118,7 +118,6 @@ type Zahlen struct {
 	// Pünktlichkeit nach Länge der Fahrt (editor.zahlen_strecke_stufen_km), alle Gattungen; leer ohne Längen
 	LaengenStufen []ZahlenLaengenStufe `json:"laengen_stufen"`
 	Drittel       []ZahlenDrittel      `json:"drittel"` // Pünktlichkeit nach Lage des Halts in der Fahrt
-	vollstaendig  bool                 // false: Die Auskunft rechnet die Längen noch
 }
 
 // ZahlenSpitze ist die größte Verspätung des Tages: Gattung und Halt, ohne Linie und Zugnummer.
@@ -172,7 +171,9 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 	}
 	schluessel := "zahlen|" + tag
 	if z, ok := d.ausSpeicher(schluessel).(*Zahlen); ok {
-		return z, nil
+		neu := *z // die Zahlen des Tages bleiben, die Anlagen sind von jetzt
+		err := d.nebeneinander(ctx, []func(context.Context) error{func(ctx context.Context) (err error) { neu.Anlagen, err = d.anlagenJetzt(ctx); return }})
+		return &neu, err
 	}
 	a, err := d.ausschnitt("puenktlichkeit", 0, tag, tag, nil)
 	if err != nil {
@@ -200,14 +201,14 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 		func(ctx context.Context) (err error) { z.Groesste, err = f.groesste(ctx); return },
 		func(ctx context.Context) (err error) { z.Tage, err = f.verlauf(ctx); return },
 		func(ctx context.Context) (err error) { return d.zahlenQuellen(ctx, z) },
-		func(ctx context.Context) (err error) { z.Anlagen, err = d.zahlenAnlagen(ctx); return },
+		func(ctx context.Context) (err error) { z.Anlagen, err = d.anlagenJetzt(ctx); return },
 		func(ctx context.Context) (err error) { z.Drittel, err = d.zahlenDrittel(ctx, f.par); return },
 	})
 	if err != nil {
 		return nil, err
 	}
 	fahrten.ergaenze(z)
-	if z.vollstaendig = fahrten.vollstaendig; z.vollstaendig { // sonst fehlten die Längen einen Tag lang
+	if fahrten.vollstaendig { // sonst fehlten die Längen einen Tag lang
 		d.inSpeicher(schluessel, z, d.zahlenVon(tag), tag)
 	}
 	return z, nil
@@ -380,6 +381,19 @@ func (f zahlenFrage) verlauf(ctx context.Context) ([]ZahlenTag, error) {
 		return nil
 	})
 	return aus, err
+}
+
+// anlagenJetzt ist zahlenAnlagen aus dem Speicher: Die Ausfälle zählen bis jetzt, gleich nach welchem Tag jemand fragt.
+func (d *Dienst) anlagenJetzt(ctx context.Context) (*ZahlenAnlagen, error) {
+	if x, ok := d.ausSpeicher("zahlen-anlagen").(*ZahlenAnlagen); ok {
+		return x, nil
+	}
+	x, err := d.zahlenAnlagen(ctx)
+	if err == nil {
+		heute := d.ortsTag(d.jetzt())
+		d.inSpeicher("zahlen-anlagen", x, heute, heute)
+	}
+	return x, err
 }
 
 // zahlenAnlagen bildet Ausfälle der Aufzüge und Rolltreppen aus den Statuswechseln (anlage_status): ein Ausfall

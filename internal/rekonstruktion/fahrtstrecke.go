@@ -131,6 +131,7 @@ func (a *Auskunft) rechneFahrtStrecken(p *Fahrplan) {
 	start := time.Now()
 	fs := berechneFahrtStrecken(p, []string{a.e.KarteStreckenDatei, a.e.KarteStrassenDatei}, a.log.Warn)
 	a.legeFuer(p, func() { a.strecken.Store(fs) })
+	a.BeiwerkNeu()
 	a.log.Info("Längen der Fahrten gerechnet", "fahrten", len(fs.meter), "paare", fs.paare, "paare_mit_weg", fs.wegPaar,
 		"sekunden", time.Since(start).Seconds())
 }
