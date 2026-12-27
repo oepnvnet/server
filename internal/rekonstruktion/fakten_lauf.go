@@ -47,6 +47,8 @@ type Verdichter interface {
 	// (Nullzeit) prüft sie nur.
 	// genau vergleicht mit ankunft FINAL (doppelte Zeilen nach einer abgebrochenen Runde).
 	VerdichteRunde(ctx context.Context, tag Datum, runde time.Time, abgeschlossen, genau bool, faktor float64) (datenbank.Verdichtungsbericht, error)
+	// BereinigeTag legt doppelte Zeilen eines Tages in ankunft zusammen; das braucht es auch ohne verdichtete Tabellen.
+	BereinigeTag(ctx context.Context, tag Datum) error
 	// AbweichendeTage liefert die Tage, an denen eine verdichtete Tabelle nicht zu ankunft passt.
 	AbweichendeTage(ctx context.Context) ([]Datum, error)
 }
@@ -174,22 +176,21 @@ func (fs *Faktenschreiber) tagVon(ctx context.Context, tag Datum) func(ags strin
 	if fs.kalender == nil || !fs.gebiete.MitGemeinden() {
 		return func(string) [3]string { return [3]string{} }
 	}
-	merk := map[string][3]string{}
-	gemeldet := false
+	// Alle Länder gleich hier: Der erste Zugriff lädt das Jahr aus dem Netz, und wer die Angaben braucht, hält das Nachladen an (schreibeTag)
+	merk := map[string][3]string{"": {kalender.OhneLand}}
+	for _, land := range kalender.LandVonAGS {
+		art, feiertag, ferien, err := fs.kalender.Tag(ctx, land, tag.Zeit())
+		if err != nil {
+			fs.a.log.Warn("Feiertage und Ferien nicht geladen; Tagesart bleibt für diesen Tag leer, neu schreiben füllt sie nach", "tag", tag.String(), "fehler", err)
+			break
+		}
+		merk[land] = [3]string{art, feiertag, ferien}
+	}
 	return func(ags string) [3]string {
 		land := ""
 		if len(ags) >= 2 {
 			land = kalender.LandVonAGS[ags[:2]]
 		}
-		if t, ok := merk[land]; ok {
-			return t
-		}
-		art, feiertag, ferien, err := fs.kalender.Tag(ctx, land, tag.Zeit())
-		if err != nil && !gemeldet {
-			gemeldet = true
-			fs.a.log.Warn("Feiertage und Ferien nicht geladen; Tagesart bleibt für diesen Tag leer, neu schreiben füllt sie nach", "tag", tag.String(), "fehler", err)
-		}
-		merk[land] = [3]string{art, feiertag, ferien}
 		return merk[land]
 	}
 }
@@ -377,8 +378,7 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 		}
 		stand = FaktenStand{Fahrplan: fahrplan}
 	}
-	var ruhig bool
-	k.gescheitert, ruhig = k.z.warteAufNachladen(ctx, a.e.Nachladen.D())
+	ruhig := k.z.ohneNachladen(ctx, a.e.Nachladen.D(), func() { k.gescheitert = k.z.gescheitert.Load() })
 	geschlossen := k.z.Abgeschlossen()
 	if !geschlossen {
 		// Endgültig wird eine Fahrt nur, wenn der Tag nach ihrem Ende und dem Puffer am Stück geladen ist (Auskunft.ladeFaellige):
@@ -455,6 +455,11 @@ func (fs *Faktenschreiber) setzeTagFort(ctx context.Context, r *faktenRunde, k *
 	if err != nil {
 		return n, err
 	}
+	if !r.verdichten && r.vd != nil && n > 0 && !fs.sauber[k.tag] { // Fahrten einer abgebrochenen Runde stehen vielleicht schon da
+		if err := r.vd.BereinigeTag(ctx, k.tag); err != nil {
+			return n, err
+		}
+	}
 	if r.verdichten && (n > 0 || fertig) {
 		runde := r.jetzt
 		if n == 0 {
@@ -492,7 +497,7 @@ func (fs *Faktenschreiber) zeigeTag(ctx context.Context, r *faktenRunde, k *fakt
 	offen := *k
 	offen.bisSoll = jetzt
 	fahrten := fs.fahrten(k, func(erste, letzte int64) bool { return erste <= jetzt && letzte > bis })
-	n, err := fs.schreibe(ctx, &offen, fahrten, k.tag.Basis(k.p.Zone), min(fs.e.SchreibStapel, offenerStapel), func(z [][]any) error { return ziel.SchreibeOffene(ctx, k.tag, z) })
+	n, err := fs.schreibe(ctx, &offen, fahrten, k.tag.Basis(k.p.Zone), min(fs.e.SchreibStapel, offenerStapel), func(lies func()) error { lies(); return nil }, func(z [][]any) error { return ziel.SchreibeOffene(ctx, k.tag, z) })
 	if err != nil {
 		return err
 	}
@@ -638,41 +643,63 @@ func (fs *Faktenschreiber) fahrten(k *faktenKontext, passt func(erste, letzte in
 	return fahrten
 }
 
-// schreibeTag gibt die endgültigen Zeilen der Fahrten, deren letzte Soll-Ankunft in (von, bis] liegt, an ab. Scheiterte inzwischen ein
-// Nachladen des Tages, zählen sie nicht: Von dem, was es brachte, kennen manche Fahrten vielleicht nur einen Teil.
+// schreibeTag gibt die endgültigen Zeilen der Fahrten, deren letzte Soll-Ankunft in (von, bis] liegt, an ab.
+// Gelesen wird stapelweise und nur zwischen zwei ganzen Abrufen: Mitten in einem kennt eine Fahrt vielleicht ihre Verspätung schon und
+// ihren Ausfall noch nicht. Scheitert inzwischen ein Nachladen, endet es mit einem Fehler: Von ihm kam nur ein Teil an. Das entscheidet
+// sich am Ende, wenn keins mehr läuft oder vorgemerkt ist; vor jedem Stapel spart die Frage nur Arbeit.
 func (fs *Faktenschreiber) schreibeTag(ctx context.Context, k *faktenKontext, von, bis int64, ab func([][]any) error) (uint64, error) {
 	fahrten := fs.fahrten(k, func(_, letzte int64) bool { return letzte > von && letzte <= bis })
-	n, err := fs.schreibe(ctx, k, fahrten, k.tag.Basis(k.p.Zone), fs.e.SchreibStapel, ab)
+	wenn := func(warte func(context.Context, time.Duration, func()) bool, lies func()) error {
+		ganz := false
+		warte(ctx, fs.a.e.Nachladen.D(), func() {
+			if ganz = k.z.gescheitert.Load() == k.gescheitert; ganz {
+				lies()
+			}
+		})
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !ganz {
+			return errors.New("Während die endgültigen Fahrten entstanden, lud die Echtzeit nicht vollständig nach. Die nächste Runde schreibt sie noch einmal.")
+		}
+		return nil
+	}
+	n, err := fs.schreibe(ctx, k, fahrten, k.tag.Basis(k.p.Zone), fs.e.SchreibStapel, func(lies func()) error { return wenn(k.z.zwischenAbrufen, lies) }, ab)
 	if err != nil || n == 0 {
 		return n, err
 	}
-	if g, ruhig := k.z.warteAufNachladen(ctx, fs.a.e.Nachladen.D()); !ruhig || g != k.gescheitert {
-		return n, errors.New("Während die endgültigen Fahrten entstanden, lud die Echtzeit nicht vollständig nach. Die nächste Runde schreibt sie noch einmal.")
-	}
-	return n, nil
+	return n, wenn(k.z.ohneNachladen, func() {})
 }
 
 // offenerStapel: höchstens so viele vorläufige Zeilen hält eine Runde zugleich. Zwischen den Runden der vollsten Stunde
 // (3,5 Mio. Zeilen alle fünf Minuten) belegten 100.000 Zeilen am Stück rund 250 MB, 25.000 rund 50 MB (24.12.2026).
 const offenerStapel = 25_000
 
-// schreibe gibt die Zeilen der Fahrten in Stapeln an ab und liefert ihre Zahl.
-func (fs *Faktenschreiber) schreibe(ctx context.Context, k *faktenKontext, fahrten []int32, basis int64, groesse int, ab func([][]any) error) (uint64, error) {
+// schreibe gibt die Zeilen der Fahrten in Stapeln an ab und liefert ihre Zahl. Jeden Stapel liest es in einem Aufruf von lesen, das
+// schreiben liegt dazwischen.
+func (fs *Faktenschreiber) schreibe(ctx context.Context, k *faktenKontext, fahrten []int32, basis int64, groesse int, lesen func(lies func()) error, ab func([][]any) error) (uint64, error) {
 	var stapel [][]any
 	var n uint64
 	var l Lage
-	for i, f := range fahrten {
-		k.z.Lage(k.p, f, basis, Ist, &l)
-		stapel = append(stapel, k.zeilen(f, &l)...)
-		if len(stapel) >= groesse || i == len(fahrten)-1 && len(stapel) > 0 {
-			if err := ab(stapel); err != nil {
-				return n, err
+	for len(fahrten) > 0 {
+		stapel = stapel[:0]
+		if err := lesen(func() {
+			for len(fahrten) > 0 && len(stapel) < groesse {
+				k.z.Lage(k.p, fahrten[0], basis, Ist, &l)
+				stapel, fahrten = append(stapel, k.zeilen(fahrten[0], &l)...), fahrten[1:]
 			}
-			n += uint64(len(stapel))
-			stapel = stapel[:0]
-			if err := ctx.Err(); err != nil {
-				return n, err
-			}
+		}); err != nil {
+			return n, err
+		}
+		if len(stapel) == 0 {
+			break
+		}
+		if err := ab(stapel); err != nil {
+			return n, err
+		}
+		n += uint64(len(stapel))
+		if err := ctx.Err(); err != nil {
+			return n, err
 		}
 	}
 	return n, nil
@@ -719,6 +746,10 @@ func (q CHQuelle) FaktenStand(ctx context.Context, tag Datum) (FaktenStand, erro
 
 func (q CHQuelle) VerdichteRunde(ctx context.Context, tag Datum, runde time.Time, abgeschlossen, genau bool, faktor float64) (datenbank.Verdichtungsbericht, error) {
 	return q.CH.VerdichteRunde(ctx, tag.Zeit(), runde, abgeschlossen, genau, faktor)
+}
+
+func (q CHQuelle) BereinigeTag(ctx context.Context, tag Datum) error {
+	return q.CH.BereinigeTag(ctx, tag.Zeit())
 }
 
 func (q CHQuelle) AbweichendeTage(ctx context.Context) ([]Datum, error) {

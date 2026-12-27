@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -152,6 +153,7 @@ func (a *Auskunft) ladeNach(ctx context.Context) error {
 		n++
 		go func() {
 			defer stop(nil)
+			z.abruf.Lock()
 			beginn, ab := a.jetzt(), z.staende()
 			err := a.ladeEchtzeit(lauf, p, z)
 			if err != nil { // ein Teil kam vielleicht an: Das nächste Mal liest noch einmal ab demselben Stand
@@ -173,6 +175,7 @@ func (a *Auskunft) ladeNach(ctx context.Context) error {
 			} else if err = fmt.Errorf("Der %s lädt nicht nach: %w", z.Datum, err); ctx.Err() == nil {
 				a.scheitert(z.Datum, tagNachladen, err)
 			}
+			z.abruf.Unlock()
 			z.laden.Unlock()
 			fertig <- err
 		}()
@@ -324,20 +327,36 @@ func (z *Zeitleiste) haltAn() {
 	}
 }
 
-// warteAufNachladen wartet höchstens hoechstens lang, bis der Tag gerade nicht nachlädt, und liefert, wie oft es bis dahin scheiterte.
-// ruhig ist falsch, wenn es dann noch läuft.
-func (z *Zeitleiste) warteAufNachladen(ctx context.Context, hoechstens time.Duration) (gescheitert int64, ruhig bool) {
+// zwischenAbrufen ruft f auf, während kein Nachladen des Tages etwas ändert; eins, das beginnen will, wartet so lange. f soll kurz sein.
+// Lädt der Tag gerade nach, wartet es höchstens hoechstens lang; danach liefert es false, und f lief nicht. Vielleicht ist schon das
+// nächste vorgemerkt: ladeNach hält laden, bevor es abruf nimmt. Ob eins scheiterte, sagt darum nur ohneNachladen.
+func (z *Zeitleiste) zwischenAbrufen(ctx context.Context, hoechstens time.Duration, f func()) bool {
+	return mitSperre(ctx, &z.abruf, hoechstens, f)
+}
+
+// ohneNachladen ruft f auf, während kein Nachladen des Tages läuft oder vorgemerkt ist, und wartet darauf wie zwischenAbrufen. Der Tag
+// lässt dieses Nachladen aus, wenn eins beginnen will.
+func (z *Zeitleiste) ohneNachladen(ctx context.Context, hoechstens time.Duration, f func()) bool {
+	return mitSperre(ctx, &z.laden, hoechstens, f)
+}
+
+// mitSperre ruft f mit gehaltenem mu auf und wartet höchstens hoechstens lang darauf; false: f lief nicht.
+func mitSperre(ctx context.Context, mu *sync.Mutex, hoechstens time.Duration, f func()) bool {
 	ctx, stop := context.WithTimeout(ctx, hoechstens)
 	defer stop()
-	for !z.laden.TryLock() {
+	if ctx.Err() != nil {
+		return false
+	}
+	for !mu.TryLock() {
 		select {
 		case <-ctx.Done():
-			return 0, false
+			return false
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	defer z.laden.Unlock()
-	return z.gescheitert.Load(), true
+	defer mu.Unlock()
+	f()
+	return true
 }
 
 // ladeGanz lädt den Tag von z noch einmal am Stück und setzt ihn an seine Stelle. Das Nachladen jede

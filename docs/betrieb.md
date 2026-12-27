@@ -1590,9 +1590,13 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
   In der Zeitleiste holt das nächste Laden am Stück solche Zeilen, in den Fakten schon endgültiger Fahrten fehlen sie.
 - Fehlt einer Tagesdatei wegen geänderter Sollzeiten Echtzeit, ersetzen Fakten, Reisen und Prognosen sie: Der Tag lädt einmal aus
   ClickHouse und schreibt sie neu. Karte und Tafel zeigen ihn bis dahin mit den Lücken.
-- Endgültig werden Fahrten nur zwischen zwei ganzen Abrufen. Scheitert ein Nachladen, während sie entstehen, schreibt die nächste
-  Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages warten, bis er
+- Endgültige Fahrten liest der Faktenschreiber nur zwischen zwei ganzen Abrufen, je `editor.schreib_stapel` Zeilen; ein Nachladen, das
+  dann beginnt, wartet so lange. Scheitert eins, während sie entstehen, auch noch beim Schreiben der letzten Zeilen, schreibt die
+  nächste Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages warten, bis er
   geschlossen ist; vorher gelten auch seine Fakten nicht als abgeschlossen.
+- Bricht das Lesen aus IRIS oder von Ausfällen ganzer Fahrten ab, verfällt, was noch nicht vollständig gelesen ist: Zu einem Ausfall
+  fehlt sonst vielleicht die Rücknahme oder die Fahrt, die an seiner Stelle fährt. Große IRIS-Abfragen übernimmt die Auskunft in
+  Stapeln von 200.000 Meldungen; fertige Stapel bleiben.
 - Der Faktenschreiber schreibt jeden Tag für sich. Scheitert einer, während andere gelingen, kommt er nach ihnen wieder dran,
   höchstens eine Stunde später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt. Auch
   dafür muss der Tag in Ruhe laden; sonst versucht er es 5, 10, 20, 40 und 80 Minuten nach dem ersten Mal wieder, danach jede Stunde.

@@ -2,8 +2,10 @@ package rekonstruktion
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -154,6 +156,51 @@ func TestIRISNebenDELFI(t *testing.T) {
 	z.Lage(p, 0, basis, Ist, &l)
 	if l.Ab[0] != zeit(p, 8, 0) || l.Ab[1] != zeit(p, 8, 16) || l.Ab[2] != zeit(p, 9, 10) || z.QuelleVon(0) != delfi || z.Verdraengt()["vbb_rt"] != 2 {
 		t.Fatalf("Rang: %v, Quelle %q, verdrängt %v", l.Ab, z.QuelleVon(0), z.Verdraengt())
+	}
+}
+
+// abgebrochen liefert Zeilen und danach einen Fehler, wie eine Abfrage, deren Kontext endet.
+type abgebrochen struct {
+	zeilen [][]any
+	err    error
+}
+
+func (a *abgebrochen) Next() bool { return len(a.zeilen) > 0 }
+func (a *abgebrochen) Err() error { return a.err }
+func (a *abgebrochen) Scan(ziele ...any) error {
+	for i, x := range a.zeilen[0] {
+		reflect.ValueOf(ziele[i]).Elem().Set(reflect.ValueOf(x))
+	}
+	a.zeilen = a.zeilen[1:]
+	return nil
+}
+
+// Bricht die Abfrage zwischen einem Ausfall und seiner Rücknahme ab, zählt der Ausfall nicht: Vielleicht läuft gleich danach die
+// Frist des Tages ab, und er schließt mit dem, was er hat.
+func TestIRISAbgebrochen(t *testing.T) {
+	p := irisPlan(t)
+	basis := testTag.Basis(p.Zone)
+	soll := basis + int64(p.Ab[p.Start[0]]) // ICE 100 ab A
+	ausfall := []any{"100", soll, int64(0), uint32(soll - 1800), true, true}
+	zurueck := []any{"100", soll, int64(0), uint32(soll - 900), true, false}
+	for _, x := range []struct {
+		was    string
+		zeilen [][]any
+		err    error
+		aus    bool
+	}{
+		{"nur der Ausfall", [][]any{ausfall}, nil, true},
+		{"abgebrochen", [][]any{ausfall}, context.Canceled, false},
+		{"mit Rücknahme", [][]any{ausfall, zurueck}, nil, false},
+	} {
+		z := NeueZeitleiste(testTag)
+		_, err := leseIRIS(&abgebrochen{x.zeilen, x.err}, func(zeilen []irisZeile) {
+			z.fuegeIRIS(p, "iris", irisIndex(p, testTag, []string{"zug"}), zeilen)
+		})
+		var l Lage
+		if z.Lage(p, 0, basis, Ist, &l); !errors.Is(err, x.err) || l.AbAus[0] != x.aus {
+			t.Errorf("%s: %v, ausgefallen %v", x.was, err, l.AbAus[0])
+		}
 	}
 }
 

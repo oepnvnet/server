@@ -5,6 +5,11 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Kommen die Verspätung und der Ausfall einer Fahrt mit demselben Nachladen, steht sie in den Fakten nicht mehr als gefahren, wenn der
+  Faktenschreiber genau dazwischen las.
+- Mit `editor.verdichten = false` zählt eine Runde, die abbrach und noch einmal schreibt, keine Fahrt doppelt.
+- Der Vergleich beim Start erkennt auch andere Verspätungen mit gleicher Summe und eine andere Zahl ausgefallener Fahrten.
+
 ## 0.18.37 (27.12.2026)
 
 - Karte, Tafel, Anschlüsse, Fahrzeuge, Reisen und Prognosen gelten nur dann länger, wenn alle Tage dahinter schon abgeschlossen
