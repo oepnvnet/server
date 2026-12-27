@@ -254,7 +254,7 @@ func TestNachfolgerEcht(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.BenenneNachGattung(map[string]string{"556": "ICE"}) // Linie 19 heißt im geladenen Fahrplan „ICE 19“
+		p.BenenneNachGattung(map[string][]gattungTage{"556": {{Gattung: "ICE"}}}) // Linie 19 heißt im geladenen Fahrplan „ICE 19“
 		zl := NeueZeitleiste(DatumAus(d))
 		if err := quelle.LadeEchtzeit(ctx, p, zl, Echtzeitplan{Quellen: []Echtzeitquelle{{Name: rt, Direkt: true}}}); err != nil {
 			t.Fatal(err)

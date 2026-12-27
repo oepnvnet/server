@@ -1339,7 +1339,8 @@ drei Viertel der Busse und Straßenbahnen. Die Echtzeit von DELFI passt direkt, 
 werden zugeordnet.
 
 - Linien der DB Fernverkehr heißen im DELFI-Fahrplan nur „62“. Die Auskunft setzt die IRIS-Gattung
-  der Zugnummer davor („ICE 62“, „IC 62“; `auskunft.iris_gattungen`, `iris_gattungen_tage`). Log
+  der Zugnummer davor („ICE 62“, „IC 62“; `auskunft.iris_gattungen`): die von den Tagen, an denen die Fahrt selbst verkehrt, sonst
+  die jüngste aus der ganzen Aufzeichnung. Log
   „Gattungen aus IRIS übernommen“ (07.10.: 1.196 Zugnummern, 7.124 Fahrten).
 - Flache Sollzeiten (an allen Halten dieselbe Zeit) kommen aus VBN und NAH.SH: 84.330 von 85.954
   Fahrten ersetzt. Ringlinien werden über die längste gemeinsame Folge von Halten ausgerichtet.
