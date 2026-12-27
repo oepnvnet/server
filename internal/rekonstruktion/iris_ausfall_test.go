@@ -3,6 +3,7 @@ package rekonstruktion
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -372,6 +373,35 @@ func TestBekanntAbMitErsatz(t *testing.T) {
 		if s := lageText(z, p, 0); s != f.amEnde {
 			t.Errorf("Ersatz um 7:%d: %s", f.ersatz, s)
 		}
+	}
+}
+
+// Eine nachgeladene frühere Meldung legt den Halt der zusätzlichen Fahrt auf eine andere Zeit: Sie ersetzt die ausgefallene nicht mehr.
+// Damit fällt der Vermerk weg, und Antworten im Speicher müssen das merken. Dieselbe Meldung noch einmal ändert nichts.
+func TestVermerkDesErsatzesFaelltWeg(t *testing.T) {
+	p := testPlan(t)
+	z := NeueZeitleiste(testTag)
+	basis := testTag.Basis(p.Zone)
+	a, e := p.Positionen(0)
+	melde := func(minute, spaeter int) {
+		um := uint32(zeit(p, 7, minute))
+		var halte []zusatzMeldung
+		for i := a; i < e; i++ {
+			halte = append(halte, zusatzMeldung{"neu", zusatzHalt{uint32(i - a), stationsTeil(p.Halte[p.HaltIdx[i]].ID)}, zusatzSoll{um, (basis+int64(p.Ab[i]))/60 + int64(spaeter)}})
+		}
+		z.fuegeFahrtStatus(p, "rt", map[int32][]statusWechsel{0: {{uint32(zeit(p, 7, 30)), fahrtFaelltAus}}}, map[string][]statusWechsel{"neu": {{uint32(zeit(p, 7, 30)), fahrtZusaetzlich}}}, halte)
+	}
+	melde(30, 0)
+	vorher := z.fassung.Load()
+	if s := lageText(z, p, 0); !strings.HasSuffix(s, "ausgefallen=false") {
+		t.Fatalf("mit Ersatz: %s", s)
+	}
+	if melde(30, 0); z.fassung.Load() != vorher {
+		t.Error("dieselbe Meldung zählt als Änderung")
+	}
+	melde(20, 120)
+	if s := lageText(z, p, 0); !strings.HasSuffix(s, "ausgefallen=true") || z.fassung.Load() == vorher {
+		t.Errorf("ohne Ersatz: %s, Fassung %d nach %d", s, z.fassung.Load(), vorher)
 	}
 }
 

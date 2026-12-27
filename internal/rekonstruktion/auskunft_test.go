@@ -262,9 +262,9 @@ func TestReiseAbgeschlossenAusDemSpeicher(t *testing.T) {
 		}
 	}
 	erste, _ = a.Reise(context.Background(), "halt:A", "halt:D", ab)
-	zweite, _ := a.Reise(context.Background(), "halt:A", "halt:D", ab.Add(20*time.Second))
+	zweite, _ := a.Reise(context.Background(), "halt:A", "halt:D", ab)
 	if zweite != erste || a.reisen.Laenge() != 1 {
-		t.Fatalf("abgeschlossene Tage: gleiche Minute aus dem Speicher erwartet (%d Einträge)", a.reisen.Laenge())
+		t.Fatalf("abgeschlossene Tage: dieselbe Reise aus dem Speicher erwartet (%d Einträge)", a.reisen.Laenge())
 	}
 	if dritte, _ := a.Reise(context.Background(), "halt:A", "halt:D", ab.Add(time.Minute)); dritte == erste {
 		t.Fatal("andere Minute, andere Reise")

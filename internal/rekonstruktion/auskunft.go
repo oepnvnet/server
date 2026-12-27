@@ -96,7 +96,8 @@ type Auskunft struct {
 	tagDateienLaufen sync.WaitGroup   // laufende Schreiben (Tests warten darauf)
 
 	// gemeinden nennt die Gemeinde einer Stelle für die Namenssuche (MitGemeinden), nil bis die Grenzen geladen sind
-	gemeinden atomic.Pointer[func(lat, lon float64) string]
+	gemeinden   atomic.Pointer[func(lat, lon float64) string]
+	namenFolgen atomic.Bool // NamenFolgen
 	// stationen: Namen der Halte in den Fakten (benenneStationen), nil bis zur ersten Runde des Faktenschreibers
 	stationen atomic.Pointer[stationsnamen]
 	// strecken: Länge jeder Fahrt des Fahrplans (FahrtStrecke), bei der ersten Frage im Hintergrund gerechnet;
@@ -136,6 +137,17 @@ func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger
 // seiner Gemeinde steht („Stuttgart Hbf“ für den Halt „Hauptbahnhof“ des VVS). Ohne sie sucht die Auskunft nur im
 // Namen.
 func (a *Auskunft) MitGemeinden(g func(lat, lon float64) string) { a.gemeinden.Store(&g) }
+
+// NamenFolgen sagt, dass die Gemeinden noch laden (ja) oder nicht mehr kommen (nein). Bis die Namen stehen, sind Antworten mit
+// Stationsnamen vorläufig (vermisstNamen).
+func (a *Auskunft) NamenFolgen(ja bool) { a.namenFolgen.Store(ja) }
+
+// vermisstNamen gehört an jede Rechnung über Betriebstage, deren Antwort Namen von Orten nennt.
+func (a *Auskunft) vermisstNamen(ctx context.Context) {
+	if a.namenFolgen.Load() {
+		vermisst(ctx)
+	}
+}
 
 func (a *Auskunft) gemeindeAn(lat, lon float64) (string, bool) {
 	g := a.gemeinden.Load()
@@ -531,6 +543,10 @@ func (a *Auskunft) holeTag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleis
 		if nachrangAus(ctx) == nil { // Fragen der API halten keinen Tag im Speicher
 			a.genutzt[d] = time.Now()
 		}
+		if z.ohnePlan && !z.endgueltig.Load() && a.vorbei(p, d) { // er kam außerhalb des Fahrplans in den Speicher und ging inzwischen vorbei
+			z.fassung.Add(1)
+			z.endgueltig.Store(true)
+		}
 		a.mu.Unlock()
 		speicherTage.Zugriff(true)
 		return z, nil
@@ -609,7 +625,8 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	if p.Gueltig(d) != nil { // der Fahrplan kennt an dem Tag keine Fahrt, etwa am Vortag seines ersten Tages: nichts zu laden (#19)
 		z = NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
 		z.Abschliessen()
-		z.endgueltig.Store(true) // für diesen Fahrplan; ein anderer kennt den Tag vielleicht (bleibt)
+		z.ohnePlan = true
+		z.endgueltig.Store(a.vorbei(p, d)) // für diesen Fahrplan; ein anderer kennt den Tag vielleicht (bleibt)
 		return z, nil
 	}
 	grenze := a.e.TagLadenZeitlimit.D()
@@ -736,24 +753,29 @@ func (a *Auskunft) Fehlt() []string {
 	return fehlt
 }
 
-// ParseZeit liest RFC 3339 oder „JJJJ-MM-TT HH:MM“ in Ortszeit.
+// aufMinute ist die Regel für jede Zeit, nach der jemand fragt: Sie gilt auf die Minute, gleich beim Lesen gekürzt. Danach rechnen
+// alle mit der gekürzten, und Schlüssel im Speicher nennen genau sie. Nur die Fahrzeugkarte nimmt ohne Angabe die Sekunde
+// (fahrzeugZeit): Ihre Stände liegen enger als eine Minute.
+func aufMinute(t time.Time) time.Time { return t.Truncate(time.Minute) }
+
+// ParseZeit liest RFC 3339 oder „JJJJ-MM-TT HH:MM“ in Ortszeit, auf die Minute (aufMinute).
 func (a *Auskunft) ParseZeit(s string) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, nil
+		return aufMinute(t), nil
 	}
 	for _, f := range []string{"2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02 15:04:05"} {
 		if t, err := time.ParseInLocation(f, s, a.zone); err == nil {
-			return t, nil
+			return aufMinute(t), nil
 		}
 	}
 	return time.Time{}, EingabeFehler{fmt.Errorf("Zeit %q ist nicht lesbar. Form: 2026-10-06 08:00 (Ortszeit) oder 2026-10-06T08:00:00+02:00.", s)}
 }
 
-// reiseSchluessel bezeichnet eine Reise im Zwischenspeicher: Fahrplan, Orte wie gefragt und Minute der Abfahrt.
+// reiseSchluessel bezeichnet eine Reise im Zwischenspeicher: Fahrplan, Orte wie gefragt und Abfahrt.
 type reiseSchluessel struct {
 	plan      string // Fahrplan.kennung
 	von, nach string
-	minute    int64
+	ab        int64
 }
 
 // ReiseAbgeschlossen meldet, ob eine Reise ab ab nur abgeschlossene Tage berührt (vom Vortag bis zum Ende von
@@ -774,14 +796,14 @@ func (a *Auskunft) Reise(ctx context.Context, von, nach string, ab time.Time) (*
 	if !a.ReiseAbgeschlossen(ab) {
 		return a.berechneReise(ctx, von, nach, ab)
 	}
-	k := reiseSchluessel{p.kennung(), von, nach, ab.Unix() / 60}
+	k := reiseSchluessel{p.kennung(), von, nach, ab.Unix()}
 	return merke(ctx, a, p, false, func() (gemerkt[*Antwort], bool) { return a.reisen.Hole(k) },
 		func(x gemerkt[*Antwort]) {
 			b, _ := json.Marshal(x.wert)
 			a.reisen.Lege(k, x, int64(len(b)))
 		},
 		func(ctx context.Context) (*Antwort, error) {
-			return a.berechneReise(ctx, von, nach, ab.Truncate(time.Minute))
+			return a.berechneReise(ctx, von, nach, ab)
 		})
 }
 
@@ -792,6 +814,7 @@ func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.
 	if p == nil {
 		return nil, ErrNichtBereit
 	}
+	a.vermisstNamen(ctx)
 	start, ziel, err := a.findeWeg(ctx, von, nach, p, n)
 	if err != nil {
 		return nil, err

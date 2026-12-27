@@ -259,7 +259,7 @@ func (a *Auskunft) linieFrage(ctx context.Context, r *http.Request) (x *fahrzeug
 		}
 		bei = &[2]float64{b, l}
 	}
-	t, err := a.kartenZeit(r.URL.Query().Get("zeit"))
+	t, err := a.fahrzeugZeit(r.URL.Query().Get("zeit"))
 	if err != nil {
 		return nil, nil, false, err
 	}

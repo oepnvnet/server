@@ -144,7 +144,7 @@ func (t *testZahlen) Puenktlichkeit(_ context.Context, f abfrage.Pfrage) (abfrag
 	}
 	return g, teile, t.fehler
 }
-func (t *testZahlen) TagFest(tag string) bool { return tag < "2026-12-16" } // gestern steht schon fest
+func (t *testZahlen) TageFest(_, bis string) bool { return bis < "2026-12-16" } // gestern steht schon fest
 func (t *testZahlen) AufzuegeAm(context.Context, string) ([]abfrage.Aufzug, error) {
 	return []abfrage.Aufzug{{ID: "1", Typ: "Aufzug", Bahnhof: "Köln Hbf", Laeuft: z(false), AusSeit: z(time.Unix(1_797_000_000, 0))}, {ID: "2", Typ: "Rolltreppe", Bahnhof: "Köln Hbf"}}, nil
 }

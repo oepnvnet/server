@@ -68,8 +68,8 @@ func TestKartenlage(t *testing.T) {
 	if kk := k.kanten[[2]int32{p.HaltNach["A"], p.HaltNach["B"]}]; kk == nil || kk.n != 1 {
 		t.Fatalf("Abschnitt A–B: %+v", kk)
 	}
-	if k2, _ := a.Kartenlage(ctx, time.Unix(zeit(p, 8, 15)+20, 0), true, verkehrAus("")); k2 != k {
-		t.Fatal("gleiche Minute kommt aus dem Zwischenspeicher")
+	if k2, _ := a.Kartenlage(ctx, time.Unix(zeit(p, 8, 15), 0), true, verkehrAus("")); k2 != k {
+		t.Fatal("dieselbe Zeit kommt aus dem Zwischenspeicher")
 	}
 	nurZug, _ := a.Kartenlage(ctx, time.Unix(zeit(p, 8, 15), 0), true, verkehrAus("zug"))
 	if nurZug.halte[p.HaltNach["E"]] != nil || nurZug.halte[p.HaltNach["B"]].n != 2 {

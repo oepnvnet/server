@@ -259,6 +259,7 @@ type Zeitleiste struct {
 	fassung     atomic.Int64 // steigt mit jeder Änderung und beim Schließen (herkunft.go)
 	// endgueltig: abgeschlossen, und nichts fehlt.
 	endgueltig atomic.Bool
+	ohnePlan   bool // der Fahrplan kennt an dem Tag keine Fahrt: Es gibt nichts zu laden
 	// ohneEchtzeit: So viele Fahrten verloren ihre Echtzeit, weil sich ihr Soll änderte, seit die Tagesdatei entstand (ganzerTag).
 	ohneEchtzeit int
 

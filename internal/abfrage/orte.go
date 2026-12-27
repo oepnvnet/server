@@ -136,6 +136,6 @@ func (d *Dienst) Orte(ctx context.Context, kf Kartenfrage) ([]Ort, error) {
 		o.Name = ohneEigeneStadt(o.Name)
 		fertig = append(fertig, o)
 	}
-	d.inSpeicher("orte|"+string(schluessel), fertig, a.bis.Format(time.DateOnly))
+	d.inSpeicher("orte|"+string(schluessel), fertig, a.von.Format(time.DateOnly), a.bis.Format(time.DateOnly))
 	return fertig, nil
 }
