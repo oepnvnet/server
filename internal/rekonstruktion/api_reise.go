@@ -46,6 +46,7 @@ func median(w []int) int {
 }
 
 func fasseZusammen(abfahrten []ReiseAbfahrt) []vertrag.Verbindung {
+	alleTage := map[string]bool{}
 	type gruppe struct {
 		kette  string
 		erstes int
@@ -55,6 +56,7 @@ func fasseZusammen(abfahrten []ReiseAbfahrt) []vertrag.Verbindung {
 	for _, a := range abfahrten {
 		raster := minuteAus(a.Ab)
 		for _, f := range a.Fahrten {
+			alleTage[f.Tag] = true
 			if f.SollMin == nil || f.ZugAb == "" {
 				continue // keine Verbindung im Plan
 			}
@@ -138,7 +140,9 @@ func fasseZusammen(abfahrten []ReiseAbfahrt) []vertrag.Verbindung {
 	for i := range aus {
 		rang[i] = &aus[i]
 	}
-	slices.SortStableFunc(rang, reiseRang)
+	// was an weniger als der Hälfte der Tage fuhr, empfiehlt auch die Seite nicht (selten in rangliste.ts); hier steht es hinten
+	selten := func(v *vertrag.Verbindung) int { return map[bool]int{true: 1}[v.Tage < (len(alleTage)+1)/2] }
+	slices.SortStableFunc(rang, func(x, y *vertrag.Verbindung) int { return cmp.Or(cmp.Compare(selten(x), selten(y)), reiseRang(x, y)) })
 	for i, v := range rang {
 		v.Rang = i + 1
 	}

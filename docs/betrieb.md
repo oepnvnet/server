@@ -1241,6 +1241,10 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
   Sekundengenau oder zwei Minuten zu früh heißt verpasst, an Umstiegen zählt die gemeldete Zeit. Aufgezeichnete Daten vom
   14. und 15.12.2026: 243 Züge auf dem Raster von 15 Minuten fuhren laut Meldung genau eine Minute zu früh; von 80
   Reisen mit solchen Zügen kommen 75 früher an, meist um eine Stunde, pünktlich sind 72 statt 2.
+- Kommen zwei Wege in derselben Minute an, zählt der mit weniger Umstiegen (`ohneUmwege`, seit 0.18.33). Sonst schlug die Suche vor, von
+  Köln Hbf nach Mülheim hinauszufahren und dort in den RE5 zu steigen, der danach in Köln Hbf hält. Ein Umstieg mehr bleibt, wenn er eine
+  frühere Ankunft bringt. Kosten: Eine Suche mit Umstiegen braucht rund 40 % länger (0,9 statt 0,7 ms bei 200.000 Verbindungen), das Bauen
+  der Verbindungen davor überwiegt. Je gleichzeitiger Suche kommen bei 549.000 Halten rund 11 MB je Umstieg dazu.
 - **Nach jeder Änderung an Suche, Reisender oder `Zeitleiste.Lage` `auskunft.reise_zeiten_stand` erhöhen**
   (Vorgabe im Code und in `fahrtenschreiber.toml`): gespeicherte Ergebnisse älterer Stände gelten dann nicht
   mehr und werden nachts abgeräumt.
