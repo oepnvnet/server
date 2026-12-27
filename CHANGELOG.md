@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Der Beginn der Aufzeichnung ist in 0,2 statt bis zu 4 Sekunden gelesen. Auf ihn wartete einmal in der Stunde, wer die Karte öffnete.
+
 ## 0.18.41 (27.12.2026)
 
 - Die Fakten schließen einen Tag erst, wenn seine Echtzeit nach seinem Ende einmal am Stück lud, ohne dass dabei etwas dazukam. Bisher
