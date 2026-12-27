@@ -298,8 +298,11 @@ func (a *Auskunft) aktualisiereFahrplan(ctx context.Context) (err error) {
 		a.fehler = text
 		a.mu.Unlock()
 	}()
-	v, err := a.q.NeuesteVersion(ctx, a.e.FahrplanQuelle)
-	if err != nil {
+	var v string
+	if err = absturz.Sicher(a.log, "Suche nach einem neuen Fahrplan", func() (err error) {
+		v, err = a.q.NeuesteVersion(ctx, a.e.FahrplanQuelle)
+		return err
+	}); err != nil {
 		return err
 	}
 	a.mu.RLock()

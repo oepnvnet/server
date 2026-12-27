@@ -3,7 +3,10 @@ package rekonstruktion
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,7 +161,7 @@ func TestGleiseLiestEineAnfrage(t *testing.T) {
 		for range 8 {
 			wg.Go(func() {
 				<-los
-				g := a.gleisStreckenVon(p)
+				g := a.gleisStreckenVon(context.Background(), p)
 				mu.Lock()
 				defer mu.Unlock()
 				verschiedene[g] = true
@@ -189,7 +192,7 @@ func TestBeiwerkZaehltNurGeltendes(t *testing.T) {
 	a, _ := wechselAuskunft(t)
 	alt := testPlan(t) // etwa der frühere Fahrplan, der einen alten Tag schließt
 	vorher := a.Beiwerk()
-	if a.benenneStationen(alt) == nil || a.gleisStreckenVon(alt) == nil {
+	if a.benenneStationen(alt) == nil || a.gleisStreckenVon(context.Background(), alt) == nil {
 		t.Fatal("nichts entstanden")
 	}
 	a.rechneFahrtStrecken(alt)
@@ -200,5 +203,90 @@ func TestBeiwerkZaehltNurGeltendes(t *testing.T) {
 	a.rechneFahrtStrecken(a.p)
 	if a.Beiwerk() != vorher+1 {
 		t.Fatalf("Geltendes zählt nicht: %+d", a.Beiwerk()-vorher)
+	}
+}
+
+// haltendeGleise lässt die erste Suche nach Gleisen hängen, bis ihre Anfrage endet.
+type haltendeGleise struct {
+	Quelle
+	n    atomic.Int32
+	erst chan struct{}
+}
+
+func (q *haltendeGleise) TafelGleise(ctx context.Context, _, _ Datum, _ []string) (map[irisSchluessel][2]string, error) {
+	if q.n.Add(1) == 1 {
+		close(q.erst)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return map[irisSchluessel][2]string{}, nil
+}
+
+// Geht ein Besucher, während seine Reise noch eine Adresse oder die Gleise sucht, bekommt ein anderer mit derselben Frage trotzdem die
+// ganze Antwort: Er rechnet neu, statt das abgebrochene Ergebnis zu erben.
+func TestWarteterErbtKeinenAbbruch(t *testing.T) {
+	for _, was := range []string{"Adresse", "Gleise"} {
+		t.Run(was, func(t *testing.T) {
+			_, b := herkunftBetrieb(t, false)
+			for i := range b.a.p.Fahrten {
+				b.a.p.Fahrten[i].Nummer = "101" // nur Züge haben Gleise
+			}
+			erst, nach := make(chan struct{}), "halt:C"
+			if was == "Gleise" {
+				b.a.q = &haltendeGleise{Quelle: b.a.q, erst: erst}
+			} else {
+				nach = "Christusplatz 1, Stadt"
+				var n atomic.Int32
+				photon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if n.Add(1) == 1 {
+						close(erst)
+						<-r.Context().Done()
+						return
+					}
+					h := b.a.p.Halte[b.a.p.HaltNach["C"]]
+					fmt.Fprintf(w, `{"features":[{"geometry":{"coordinates":[%f,%f]},"properties":{"name":"Christusplatz","city":"Stadt","countrycode":"DE"}}]}`, h.Lon, h.Lat)
+				}))
+				defer photon.Close()
+				b.a.geo.URL, b.a.geo.Client = photon.URL, photon.Client()
+			}
+			ab := time.Unix(testTag.Basis(b.a.p.Zone)+int64(uhr(8, 0)), 0)
+			geht, stop := context.WithCancel(context.Background())
+			defer stop()
+			weg := make(chan error, 1)
+			go func() { _, err := b.a.Reise(geht, "halt:A", nach, ab); weg <- err }()
+			<-erst
+			type ergebnis struct {
+				ant *Antwort
+				err error
+			}
+			bleibt := make(chan ergebnis, 1)
+			go func() { ant, err := b.a.Reise(context.Background(), "halt:A", nach, ab); bleibt <- ergebnis{ant, err} }()
+			time.Sleep(50 * time.Millisecond) // er wartet
+			stop()
+			if err := <-weg; !errors.Is(err, context.Canceled) {
+				t.Errorf("wer ging: %v", err)
+			}
+			x := <-bleibt
+			if x.err != nil {
+				t.Fatalf("wer wartete: %v", x.err)
+			}
+			if !x.ant.Realistisch.Erreicht || len(x.ant.Hinweise) > 0 {
+				t.Fatalf("erreicht %v, Hinweise %q", x.ant.Realistisch.Erreicht, x.ant.Hinweise)
+			}
+		})
+	}
+}
+
+// Wer geht, wartet nicht weiter auf die Streckendatei, die ein anderer liest.
+func TestGleiseWartenEndetMitDerAnfrage(t *testing.T) {
+	a := testAuskunft(t)
+	a.e.KarteStreckenDatei = "strecken.json.gz"
+	a.karte.gleisLesen.Lock()
+	defer a.karte.gleisLesen.Unlock()
+	ctx, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer stop()
+	beginn := time.Now()
+	if a.gleisStreckenVon(ctx, a.p); time.Since(beginn) > 5*time.Second {
+		t.Error("wartet weiter")
 	}
 }

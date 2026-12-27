@@ -210,6 +210,14 @@ func TestAbsturzStartseite(t *testing.T) {
 type absturzFahrplan struct {
 	*wechselQuelle
 	kaputt bool
+	suche  bool // auch die Suche nach der neuesten Version stürzt ab
+}
+
+func (q *absturzFahrplan) NeuesteVersion(ctx context.Context, quelle string) (string, error) {
+	if q.suche {
+		panic("kaputt")
+	}
+	return q.wechselQuelle.NeuesteVersion(ctx, quelle)
 }
 
 func (q *absturzFahrplan) LadeFahrplan(ctx context.Context, quelle, v string, zone *time.Location) (*Fahrplan, error) {
@@ -222,7 +230,7 @@ func (q *absturzFahrplan) LadeFahrplan(ctx context.Context, quelle, v string, zo
 // Stürzt das Laden eines neuen Fahrplans ab, gilt der bisherige weiter, alle Sperren sind frei, und der nächste Versuch gelingt (#205).
 func TestAbsturzFahrplan(t *testing.T) {
 	a, w := wechselAuskunft(t)
-	q := &absturzFahrplan{w, true}
+	q := &absturzFahrplan{w, true, true}
 	a.q = q
 	l := neuesAbsturzLog()
 	a.log = slog.New(l)
@@ -230,10 +238,12 @@ func TestAbsturzFahrplan(t *testing.T) {
 	w.nr = 2
 	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
-	if err := a.aktualisiereFahrplan(ctx); err == nil || a.p != alt || a.Zustand().Fehler == "" {
-		t.Fatalf("beim Absturz: %v, Fehler im Zustand %q", err, a.Zustand().Fehler)
+	for _, q.suche = range []bool{true, false} {
+		if err := a.aktualisiereFahrplan(ctx); err == nil || a.p != alt || a.Zustand().Fehler == "" {
+			t.Fatalf("beim Absturz: %v, Fehler im Zustand %q", err, a.Zustand().Fehler)
+		}
 	}
-	l.gemeldet(t, 1)
+	l.gemeldet(t, 2)
 	q.kaputt = false
 	jetzt := a.jetzt()
 	a.jetzt = func() time.Time { return jetzt.Add(time.Hour) }
@@ -272,6 +282,13 @@ func TestAbsturzImTakt(t *testing.T) {
 	warteBis(t, "kein Stand", func() bool { a.live.mu.Lock(); defer a.live.mu.Unlock(); return a.live.stand != nil })
 	stop()
 	<-fertig
+	// ein Besucher bekommt nach einem Absturz den letzten Stand, wie nach einem Fehler der Datenbank
+	letzter := a.live.stand
+	a.live.bis = time.Time{}
+	q.kaputt.Store(true)
+	if st, err := a.Live(context.Background()); err != nil || st != letzter {
+		t.Fatalf("nach dem Absturz: %v, %v", st, err)
+	}
 }
 
 // Stürzt das Schreiben der Fahrplandatei ab, läuft der Dienst weiter, und es bleibt keine halbe Datei liegen (#205).

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oepnvnet/server/internal/absturz"
 	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/frische"
 )
@@ -102,7 +103,7 @@ type liveSpeicher struct {
 func (a *Auskunft) Live(ctx context.Context) (*Livestand, error) { return a.liveStand(ctx, true) }
 
 func (a *Auskunft) liveStand(ctx context.Context, besucher bool) (_ *Livestand, err error) {
-	defer a.fange("Messen der Livezahlen", &err) // auch im Takt, ohne Anfrage
+	defer a.fange("Rechnen der Livezahlen", &err) // auch im Takt, ohne Anfrage
 	lq, ok := a.q.(LiveQuelle)
 	if !ok {
 		return nil, fmt.Errorf("Diese Auskunft hat keinen Zugriff auf die Aufzeichnung; die Livezahlen fehlen.")
@@ -117,8 +118,12 @@ func (a *Auskunft) liveStand(ctx context.Context, besucher bool) (_ *Livestand, 
 	if s.stand != nil && jetzt.Before(s.bis) {
 		return s.stand, nil
 	}
-	tabellen, je, err := lq.Live(ctx)
-	if err != nil {
+	var tabellen []TabellenZahl
+	var je map[string]uint64
+	if err := absturz.Sicher(a.log, "Messen der Livezahlen", func() (err error) {
+		tabellen, je, err = lq.Live(ctx)
+		return err
+	}); err != nil {
 		if s.stand != nil && jetzt.Sub(s.stand.Zeit) < frische.Hoechstens {
 			if !s.gemeldet { // einmal je Störung, nicht bei jedem Takt
 				a.log.Warn("Livezahlen nicht gemessen; der letzte Stand gilt weiter", "fehler", err)

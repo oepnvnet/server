@@ -88,7 +88,7 @@ func benutzeAlles(t *testing.T, a *Auskunft, p *Fahrplan) {
 	a.linienNetze(p, testTag, linieSeite(p.Linien[0]))
 	a.kartenHalteVon(p)
 	a.streckennetz(p)
-	if a.gleisStreckenVon(p) == nil {
+	if a.gleisStreckenVon(context.Background(), p) == nil {
 		t.Fatal("Die Streckendatei des Tests lässt sich nicht lesen, der Speicher der Gleise bliebe ungeprüft")
 	}
 	a.rechneFahrtStrecken(p)

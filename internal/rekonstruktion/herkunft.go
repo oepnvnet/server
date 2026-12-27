@@ -230,7 +230,8 @@ func (g *rechnungen[K, V]) fuehre(k K, r *rechnung[V], rechne func() (gemerkt[V]
 
 // merke liefert ein Ergebnis aus dem Speicher oder rechnet es und legt es für den geltenden Fahrplan ab. Läuft zu k schon eine Rechnung,
 // wartet es auf sie. Ihr Ergebnis gilt wie eines aus dem Speicher: Änderte sich seit ihrem Beginn ein Tag oder das Beiwerk, zählt erst die
-// nächste, denn die begann nach dieser Frage. Ein Fehler gilt für alle, die warten, außer wenn nur die Anfrage endete, die rechnete.
+// nächste, denn die begann nach dieser Frage. Ein Fehler gilt für alle, die warten. Endet aber die Anfrage, die rechnet, gilt für sie nichts
+// davon, und eine andere rechnet neu.
 func merke[K comparable, V any](ctx context.Context, a *Auskunft, p *Fahrplan, gleiche *rechnungen[K, V], k K, kurz bool, hole func() (gemerkt[V], bool), lege func(gemerkt[V]), rechne func(context.Context) (V, error)) (V, error) {
 	var leer V
 	for erste := true; ; erste = false {
@@ -241,6 +242,9 @@ func merke[K comparable, V any](ctx context.Context, a *Auskunft, p *Fahrplan, g
 		if meine {
 			return gleiche.fuehre(k, r, func() (gemerkt[V], error) {
 				x, err := rechneGemerkt(ctx, a, kurz, rechne)
+				if weg := ctx.Err(); weg != nil { // auch ohne Fehler oder mit einem anderen: Eine Suche unterwegs brach vielleicht ab
+					return x, weg
+				}
 				if err == nil && !x.aus.fehlt {
 					a.legeFuer(p, func() { lege(x) })
 				}
@@ -259,6 +263,8 @@ func merke[K comparable, V any](ctx context.Context, a *Auskunft, p *Fahrplan, g
 		case !erste:
 			uebernimm(ctx, r.x.aus)
 			return r.x.wert, nil
+		// Für die laufende Minute (kurz) prüft nimm die Tage nicht: Kam während der Rechnung etwas an, fehlt es auch dem, der hier
+		// wartete. Das ist so gewollt. Aus dem Speicher bekäme einen Augenblick später jeder dasselbe, bis die Minute um ist.
 		case r.x.nimm(ctx, a):
 			return r.x.wert, nil
 		}

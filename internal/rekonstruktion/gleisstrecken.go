@@ -1,6 +1,7 @@
 package rekonstruktion
 
 import (
+	"context"
 	"os"
 	"time"
 
@@ -39,26 +40,37 @@ func (g *gleisStrecken) gleisVerlauf(von, nach int32, stufe int) [][2]float64 {
 }
 
 // gleisStreckenVon liefert die Strecken zum Fahrplan p; die Datei wird höchstens alle karte_gleise_pruefen
-// auf Änderungen geprüft und bei Bedarf neu gelesen. Fehlt die Datei, bleiben die Abschnitte bei den Bahnhöfen.
-func (a *Auskunft) gleisStreckenVon(p *Fahrplan) *gleisStrecken {
+// auf Änderungen geprüft und bei Bedarf neu gelesen. Eine Anfrage liest, die übrigen warten, bis sie fertig ist oder ctx endet. Fehlt
+// die Datei, bleiben die Abschnitte bei den Bahnhöfen.
+func (a *Auskunft) gleisStreckenVon(ctx context.Context, p *Fahrplan) *gleisStrecken {
 	pfad := a.e.KarteStreckenDatei
 	if pfad == "" {
 		return nil
 	}
-	gemerkt := func() (g *gleisStrecken, frisch bool) {
-		a.karte.mu.Lock()
-		defer a.karte.mu.Unlock()
-		if g = a.karte.gleis; g == nil || g.p != p {
-			return nil, false
-		}
-		return g, time.Since(g.geprueft) < a.e.KarteGleisePruefen.D()
-	}
-	if g, frisch := gemerkt(); frisch {
+	g, frisch := a.gemerkteGleise(p)
+	if frisch {
 		return g
 	}
-	a.karte.gleisLesen.Lock() // eine Anfrage liest, die übrigen warten auf ihr Ergebnis
-	defer a.karte.gleisLesen.Unlock()
-	g, frisch := gemerkt()
+	mitSperre(ctx, &a.karte.gleisLesen, gleiseWarten, func() { g = a.liesGleisStrecken(p, pfad) })
+	return g
+}
+
+// gleiseWarten: So lange wartet eine Anfrage höchstens, bis eine andere die Streckendatei gelesen hat (einige Sekunden).
+const gleiseWarten = time.Minute
+
+// gemerkteGleise liefert die Strecken zu p aus dem Speicher, nil ohne; frisch: Die Datei ist noch nicht wieder zu prüfen.
+func (a *Auskunft) gemerkteGleise(p *Fahrplan) (g *gleisStrecken, frisch bool) {
+	a.karte.mu.Lock()
+	defer a.karte.mu.Unlock()
+	if g = a.karte.gleis; g == nil || g.p != p {
+		return nil, false
+	}
+	return g, time.Since(g.geprueft) < a.e.KarteGleisePruefen.D()
+}
+
+// liesGleisStrecken prüft die Streckendatei und liest sie bei Bedarf (Aufruf mit gehaltenem a.karte.gleisLesen).
+func (a *Auskunft) liesGleisStrecken(p *Fahrplan, pfad string) *gleisStrecken {
+	g, frisch := a.gemerkteGleise(p) // vielleicht las sie gerade jemand
 	if frisch {
 		return g
 	}

@@ -545,7 +545,7 @@ func TestBeiwerkMeldetSich(t *testing.T) {
 	if err := gleise.Schreibe(pfad, &gleise.Datei{Strecken: []gleise.Strecke{{Von: "B", Nach: "C", Meter: 40000, Stufen: []string{verlauf, verlauf, verlauf}}}}); err != nil {
 		t.Fatal(err)
 	}
-	steigt("Gleise der Karte", func() { b.a.gleisStreckenVon(b.a.p) })
+	steigt("Gleise der Karte", func() { b.a.gleisStreckenVon(ctx, b.a.p) })
 	steigt("Wege der Fahrzeuge", func() {
 		if _, err := b.a.neueFahrzeugWege(ctx, b.a.p); err != nil {
 			t.Fatal(err)

@@ -1082,8 +1082,8 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   halten dasselbe fest: Lagen, einzelne Reisen, Prognosen und vergangene Stände der Fahrzeugkarte aus offenen Tagen rechnen neu, sobald
   einer dieser Tage neue Meldungen hat oder schließt, höchstens einmal je Minute und nur, wenn jemand fragt. Reisen über mehrere Tage
   gelten vorläufig 15 Minuten, längstens bis einer ihrer Tage schließt.
-- Gleiche Fragen zur selben Zeit rechnet der Dienst einmal: Lagen, einzelne Reisen, Prognosen (`merke`) und Stände der Fahrzeugkarte. Die
-  übrigen warten. Ändert sich währenddessen einer der Tage oder das Beiwerk, zählt für sie erst die nächste Rechnung.
+- Gleiche Fragen zur selben Zeit rechnet der Dienst einmal: Lagen, einzelne Reisen an abgeschlossenen Tagen, Prognosen (`merke`) und Stände der
+  Fahrzeugkarte. Die übrigen warten. Ändert sich währenddessen einer der Tage oder das Beiwerk, zählt für sie erst die nächste Rechnung.
 - Was eine Antwort außer den Tagen formt, heißt Beiwerk: Fahrplan, Namen der Stationen und Gemeinden, Wege auf Gleis und Straße, Längen
   der Fahrten, zurückgesetzte Fakten. Lädt oder ersetzt die Auskunft davon etwas, steigt ein Zähler (`BeiwerkNeu`). Er steht in jedem ETag
   aus dem Stand der Daten und neben jeder Antwort im Speicher, auch bei den Auswertungen und in der API: Danach rechnet alles einmal neu. Eine neue Datei
