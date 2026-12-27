@@ -493,7 +493,7 @@ func (a *Auskunft) ladeFahrplan(ctx context.Context, v string) (*Fahrplan, error
 func (a *Auskunft) schliesseAb(p *Fahrplan, z *Zeitleiste, vollstaendig bool) {
 	start := time.Now()
 	z.Abschliessen()
-	z.endgueltig.Store(vollstaendig)
+	z.endgueltig.Store(vollstaendig && p.deckt(z.Datum) == nil)
 	aenderungen, _ := z.Umfang()
 	if a.e.SpeicherZurueckgeben {
 		debug.FreeOSMemory()
@@ -582,8 +582,7 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 			z.setzeDoppelte(p, p.doppelteAm(d))
 		}
 	}()
-	zu, _ := a.vorbei(p, d) // lädt nicht mehr nach
-	if zu {
+	if zu, _ := a.vorbei(p, d); zu { // lädt nicht mehr nach
 		if z, ok := a.ladeAusDatei(p, d); ok {
 			return z, nil
 		}
@@ -608,6 +607,7 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	start := time.Now()
 	z = NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
 	z.geladen = a.jetzt()
+	zu, _ := a.vorbeiUm(p, d, z.geladen) // erst hier: Vielleicht endete der Tag, während ein anderer lud
 	z.frisch.Store(z.geladen.Unix())
 	if err := a.q.LadeEchtzeit(ctx, p, z, a.echtzeit); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -770,7 +770,7 @@ func (a *Auskunft) Reise(ctx context.Context, von, nach string, ab time.Time) (*
 		return ant, nil
 	}
 	ant, err := a.berechneReise(ctx, von, nach, ab.Truncate(time.Minute))
-	if err == nil {
+	if err == nil && a.ReiseAbgeschlossen(ab) { // vielleicht lud eben erst ein Tag, der noch offen blieb
 		b, _ := json.Marshal(ant)
 		a.legeFuer(p, func() { a.reisen.Lege(k, ant, int64(len(b))) })
 	}

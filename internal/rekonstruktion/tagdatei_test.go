@@ -286,6 +286,13 @@ func TestEndgueltig(t *testing.T) {
 	if z := tag(p, testTag+2); z.endgueltig.Load() {
 		t.Error("gestern ist offen")
 	}
+	luecke := testPlan(t)
+	luecke.Kalender[0].Minus = []Datum{testTag - 5}
+	for _, ausDatei := range []bool{false, true} {
+		if z := tag(luecke, testTag-5); z.endgueltig.Load() || !z.Abgeschlossen() || z.ausDatei != ausDatei {
+			t.Errorf("ein Tag ohne Fahrt im Fahrplan ist nicht endgültig (aus der Datei: %v)", z.ausDatei)
+		}
+	}
 	p.Kalender[0].Von = testTag
 	if z := tag(p, testTag-1); z.endgueltig.Load() || !z.Abgeschlossen() {
 		t.Error("ein Tag vor dem Fahrplan ist nicht endgültig: Ein anderer Fahrplan kennt ihn vielleicht")

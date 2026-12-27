@@ -577,7 +577,7 @@ func Vorgaben() Einstellungen {
 			Vorladen:                true,
 			VorladenTage:            7,
 			TagDateienTage:          35,
-			TagDateienStand:         9, // 25.12.2026: 9 = erst nach der letzten Fahrt des Tages geschrieben; 8 = Meldungen aus IRIS vor dem Fahrplan ihres Halts; 7 = Ausfälle ganzer Fahrten; 6 = mit Wiederholungen; 5 = Halte, die IRIS bei Zügen mit Ausfällen weiter führt; 4 = Echtzeit alter Tage über den Inhalt der Fahrten
+			TagDateienStand:         10, // 27.12.2026: 10 = nach dem Lesen nachgeholt, was dabei ankam; 9 = erst nach der letzten Fahrt des Tages geschrieben; 8 = Meldungen aus IRIS vor dem Fahrplan ihres Halts; 7 = Ausfälle ganzer Fahrten; 6 = mit Wiederholungen; 5 = Halte, die IRIS bei Zügen mit Ausfällen weiter führt; 4 = Echtzeit alter Tage über den Inhalt der Fahrten
 			TagDateienKompression:   "standard",
 			TagDateienMaxAbweichend: 1000, // 11.10.2026: je Ladung desselben Fahrplans 4 von 2,9 Mio. Fahrten mit anderen Sollzeiten
 			StartseiteTakt:          Dauer(time.Minute),

@@ -211,12 +211,12 @@ func TestAPIReiseFrist(t *testing.T) {
 func TestSeiteUndAPIRechnenGetrennt(t *testing.T) {
 	a, q := fristAuskunft(t)
 	api := &apiReise{hoechstens: 1, darf: func() error { return nil }, frist: 100 * time.Millisecond, fertig: func(time.Duration) {}}
-	x, gehAPI, err := a.reiseAuftragMit("halt:A", "halt:C", 7, 8, "alle", true, "", api)
+	x, gehAPI, err := a.reiseAuftragMit("halt:A", "halt:C", 7, 8, "alle", "", "", api)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer gehAPI()
-	y, gehSeite, err := a.reiseAuftragFuer("halt:A", "halt:C", 7, 8, "alle", false, "")
+	y, gehSeite, err := a.reiseAuftragFuer("halt:A", "halt:C", 7, 8, "alle", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestAbgelaufeneReiseBekommtNiemand(t *testing.T) {
 			um, weiter := make(chan bool, 10), make(chan bool)
 			api := &apiReise{hoechstens: 1, darf: func() error { return nil }, frist: f.api, fertig: func(time.Duration) { um <- true; <-weiter }}
 			frage := func() *reiseAuftrag {
-				x, geh, err := a.reiseAuftragMit("halt:A", "halt:C", 7, 8, "alle", false, "", api)
+				x, geh, err := a.reiseAuftragMit("halt:A", "halt:C", 7, 8, "alle", "", "", api)
 				if err != nil {
 					t.Fatal(err)
 				}
