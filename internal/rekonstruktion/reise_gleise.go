@@ -48,6 +48,7 @@ func (a *Auskunft) addTripPlatforms(ctx context.Context, ant *Antwort) {
 	found, err := source.TafelGleise(ctx, first, last, trains)
 	if err != nil {
 		a.log.Warn("Gleise für die Reise nicht gelesen", "fehler", err)
+		vermisst(ctx)
 		ant.Hinweise = append(ant.Hinweise, "Die Gleise ließen sich gerade nicht laden; die Reise steht ohne Gleisangaben da.")
 		return
 	}

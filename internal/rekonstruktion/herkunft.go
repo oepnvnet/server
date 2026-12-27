@@ -12,6 +12,8 @@ import (
 //
 //   - tag und ganzerTag schreiben jede Zeitleiste, die sie herausgeben, in den Kontext (mitHerkunft).
 //   - Ein Speicher legt die Herkunft neben das Ergebnis (merke). Ein vorläufiges gilt nur, bis sich einer seiner Tage ändert oder schließt.
+//   - Fehlt eine Angabe, die nur nebenbei dazukommt (Gleise, Meldungen, Gemeinden), meldet das vermisst. So ein Ergebnis bleibt in
+//     keinem Speicher.
 //   - Lange Lebensdauer und ein ETag aus dem Stand der Daten kommen nur aus fest (Auskunft.kopf), nie aus dem Datum.
 //
 // Für immer in der Datenbank bleibt nur, was außerdem im Fahrplan steht (bleibt).
@@ -27,10 +29,11 @@ type tagStand struct {
 type tagHerkunft struct {
 	tage  int        // so viele
 	offen []tagStand // die davon noch nicht endgültig waren
+	fehlt bool       // eine Angabe nebenbei war gerade nicht zu haben (vermisst)
 }
 
 // fest meldet, dass sich das Ergebnis nicht mehr ändert. Ein Ergebnis ohne Betriebstage ist es nicht: Dafür gibt es andere Regeln.
-func (h tagHerkunft) fest() bool { return h.tage > 0 && len(h.offen) == 0 }
+func (h tagHerkunft) fest() bool { return h.tage > 0 && len(h.offen) == 0 && !h.fehlt }
 
 // sammler schreibt mit, was eine Rechnung liest, auch aus mehreren Goroutinen. ueber: Sie ist ein Teil einer größeren.
 type sammler struct {
@@ -52,7 +55,7 @@ func mitHerkunft(ctx context.Context) (context.Context, *sammler) {
 func (s *sammler) herkunft() tagHerkunft {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return tagHerkunft{s.h.tage, append([]tagStand(nil), s.h.offen...)}
+	return tagHerkunft{s.h.tage, append([]tagStand(nil), s.h.offen...), s.h.fehlt}
 }
 
 func (s *sammler) fest() bool { return s.herkunft().fest() }
@@ -77,6 +80,9 @@ func notiere(ctx context.Context, z *Zeitleiste) {
 	}
 }
 
+// vermisst hält fest, dass dem Ergebnis gerade eine Angabe fehlt, die später wieder da sein kann.
+func vermisst(ctx context.Context) { uebernimm(ctx, tagHerkunft{fehlt: true}) }
+
 // uebernimm rechnet die Herkunft eines gemerkten Ergebnisses der laufenden Rechnung zu.
 func uebernimm(ctx context.Context, h tagHerkunft) {
 	s, _ := ctx.Value(sammlerSchluessel{}).(*sammler)
@@ -84,6 +90,7 @@ func uebernimm(ctx context.Context, h tagHerkunft) {
 		s.mu.Lock()
 		s.h.tage += h.tage
 		s.h.offen = append(s.h.offen, h.offen...)
+		s.h.fehlt = s.h.fehlt || h.fehlt
 		s.mu.Unlock()
 	}
 }
@@ -94,9 +101,10 @@ func (a *Auskunft) giltNoch(h tagHerkunft) bool {
 	return !a.einer(h, func(x tagStand, z *Zeitleiste) bool { return z == nil || z.nr != x.nr || z.fassung.Load() != x.fassung })
 }
 
-// schlossSeither meldet, ob einer der offenen Tage inzwischen endgültig ist.
+// schlossSeither meldet, ob einer der offenen Tage inzwischen endgültig ist. Liegt er nicht mehr im Speicher, kann das sein: Ein
+// geschlossener Tag weicht dort zuerst.
 func (a *Auskunft) schlossSeither(h tagHerkunft) bool {
-	return a.einer(h, func(_ tagStand, z *Zeitleiste) bool { return z != nil && z.endgueltig.Load() })
+	return a.einer(h, func(_ tagStand, z *Zeitleiste) bool { return z == nil || z.endgueltig.Load() })
 }
 
 func (a *Auskunft) einer(h tagHerkunft, trifft func(tagStand, *Zeitleiste) bool) bool {
@@ -144,7 +152,7 @@ func merke[V any](ctx context.Context, a *Auskunft, p *Fahrplan, kurz bool, hole
 		return x.wert, nil
 	}
 	x, err := rechneGemerkt(ctx, kurz, rechne)
-	if err == nil {
+	if err == nil && !x.aus.fehlt {
 		a.legeFuer(p, func() { lege(x) })
 	}
 	return x.wert, err

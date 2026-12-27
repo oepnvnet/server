@@ -50,7 +50,7 @@ type Zahlen interface {
 	Datenstand(context.Context) (von, bis string, err error)
 	Gemeinden(context.Context) ([]abfrage.Gemeinde, error)
 	Puenktlichkeit(context.Context, abfrage.Pfrage) (abfrage.Pkennzahlen, []abfrage.Pkennzahlen, error)
-	TagFest(tag string) bool
+	TageFest(von, bis string) bool
 	AufzuegeAm(ctx context.Context, bahnhof string) ([]abfrage.Aufzug, error)
 	AufzuegeStill(context.Context) ([]abfrage.Aufzug, map[string]int, error)
 }

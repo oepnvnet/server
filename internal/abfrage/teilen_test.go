@@ -36,7 +36,7 @@ func teilDienst(t *testing.T, e einstellungen.Editor) (*Dienst, *sqlLeser) {
 		teil   string
 		zeilen [][]any
 	}{
-		{"HAVING argMax(abgeschlossen", [][]any{{"2026-10-05", time.Date(2026, 10, 7, 0, 5, 0, 0, time.UTC)}}}, // Stand der abgeschlossenen Tage
+		{"argMax(abgeschlossen", [][]any{{"2026-10-05", time.Date(2026, 10, 7, 0, 5, 0, 0, time.UTC), uint8(1), uint8(1)}}}, // Stand der Tage
 		{"FROM zusammenhang_aussage", nil}, // Zusammenhänge: noch keine
 		{"argMax(name", [][]any{{"Hamburg", "Hamburg Hbf", float32(53.55), float32(10.0)}, {"Köln", "Köln Hbf", float32(50.94), float32(6.96)}, {"München", "München Hbf", float32(48.14), float32(11.56)}}},
 		{"GROUP BY g ORDER BY anz_halte DESC", [][]any{
@@ -213,6 +213,14 @@ func TestTeilenSeiteUndBild(t *testing.T) {
 	if hole("/teilen/" + z + "/vorschau.png"); len(l.sqls) != abfragen {
 		t.Fatalf("zweites Bild nicht aus dem Speicher: %d Abfragen statt %d", len(l.sqls), abfragen)
 	}
+	// zum Neuschreiben zurückgesetzt: Das Bild zeigt die alten Zahlen und entsteht neu, mit kurzer Lebensdauer
+	alt := l.regeln[0].zeilen
+	l.regeln[0].zeilen = nil
+	d.VergissTag("2026-10-05")
+	if r, _ = hole("/teilen/" + z + "/vorschau.png"); len(l.sqls) <= abfragen+1 || strings.Contains(r.Header.Get("Cache-Control"), "max-age=3600") {
+		t.Fatalf("Bild nach dem Zurücksetzen: %d Abfragen statt mehr als %d, %q", len(l.sqls), abfragen+1, r.Header.Get("Cache-Control"))
+	}
+	l.regeln[0].zeilen = alt
 	if r, _ = hole("/teilen/kaputt!"); r.StatusCode != http.StatusFound || r.Header.Get("Location") != "/" {
 		t.Fatalf("kaputter Link: %d %s", r.StatusCode, r.Header.Get("Location"))
 	}

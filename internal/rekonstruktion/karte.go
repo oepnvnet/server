@@ -73,7 +73,7 @@ type kartenSchluessel struct {
 	ist     bool
 	verkehr string
 	rahmen  [4]float64 // leer: ganz Deutschland
-	bis     int64      // Minute, bis zu der die Lage zählt, wenn ihr Fenster noch nicht vorbei ist; sonst 0
+	bis     int64      // so weit zählt die Lage, wenn ihr Fenster noch nicht vorbei ist; sonst 0
 }
 
 type kartenSpeicher struct {
@@ -224,10 +224,10 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 		}
 	}
 	sort.Strings(namen)
-	sch := kartenSchluessel{plan: p.kennung(), zeit: t.Unix() / 60, ist: ist, verkehr: strings.Join(namen, ",")}
-	bisJetzt := a.jetzt().Unix()
+	sch := kartenSchluessel{plan: p.kennung(), zeit: t.Unix(), ist: ist, verkehr: strings.Join(namen, ",")}
+	bisJetzt := aufMinute(a.jetzt()).Unix()
 	if t.Unix()+int64(a.e.KarteFenster.D().Seconds()/2) > bisJetzt {
-		sch.bis = bisJetzt / 60
+		sch.bis = bisJetzt
 	}
 	var muster []bool
 	drin := func(int32) bool { return true }

@@ -75,6 +75,6 @@ func (d *Dienst) AehnlicheOrte(ctx context.Context, name string) ([]AehnlicherOr
 	if err := rows.Err(); err != nil {
 		return nil, uebersetze(err)
 	}
-	d.inSpeicher(schluessel, aus, gestern)
+	d.inSpeicher(schluessel, aus, gestern, gestern)
 	return aus, nil
 }

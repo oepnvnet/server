@@ -181,6 +181,15 @@ func TestVorabSpartDenHandler(t *testing.T) {
 	if e, c := r.Header.Get("ETag"), r.Header.Get("Cache-Control"); strings.HasPrefix(e, `"v`) || e == "" || c != "public, max-age=10, stale-while-revalidate=30" {
 		t.Fatalf("offener Tag: ETag %q, %q", e, c)
 	}
+	// „*“ passt auf jede Antwort. Ob sie endgültig ist, sagt erst die Rechnung
+	r = frage(t, m, "GET", "/tafel?a=offen", map[string]string{"If-None-Match": "*"})
+	if c := r.Header.Get("Cache-Control"); r.StatusCode != 304 || gebaut != 4 || c != "public, max-age=10, stale-while-revalidate=30" || r.Header.Get("ETag") == "*" {
+		t.Fatalf("Stern: %d, gebaut %d, %q, ETag %q", r.StatusCode, gebaut, c, r.Header.Get("ETag"))
+	}
+	r = frage(t, m, "GET", "/tafel?a=2&b=1", map[string]string{"If-None-Match": `"fremd", ` + etag})
+	if r.StatusCode != 304 || gebaut != 4 || r.Header.Get("ETag") != etag {
+		t.Fatalf("mehrere bekannt: %d, gebaut %d, ETag %q statt %q", r.StatusCode, gebaut, r.Header.Get("ETag"), etag)
+	}
 }
 
 func TestAbschnitteGehenDurch(t *testing.T) {

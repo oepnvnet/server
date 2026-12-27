@@ -139,7 +139,7 @@ func (d *Dienst) Netz(ctx context.Context, kf Kartenfrage) (*Netz, error) {
 	if len(n.Kanten) > d.e.NetzMaxKanten {
 		n.Kanten, n.Gekappt = n.Kanten[:d.e.NetzMaxKanten], true
 	}
-	d.inSpeicher(schluessel, n, a.bis.Format(time.DateOnly))
+	d.inSpeicher(schluessel, n, a.von.Format(time.DateOnly), a.bis.Format(time.DateOnly))
 	return n, nil
 }
 

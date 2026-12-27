@@ -26,7 +26,13 @@ in Konfiguration, Datenformat oder API.
   waren, als die Rechnung begann. Bisher entschied das Datum: Ein alter Tag, der noch nachlud, oder einer, der während der Rechnung
   schloss, blieb mit falschen Zeiten einen Tag lang in Browser und Proxy und im Dienst selbst noch länger. Antworten aus offenen Tagen
   rechnet der Dienst neu, sobald sich einer davon ändert.
-- Zahlen eines eben abgeschlossenen Tages gelten erst einige Minuten danach für länger, auch in den Vorschaubildern.
+- Zahlen aus den Fakten gelten erst einen Tag lang, wenn jeder Tag ihres Zeitraums abgeschlossen ist, auch in den Vorschaubildern und in
+  der API. Bisher zählte nur der letzte, und sechs Stunden nach seinem Ende galt er als fertig, obwohl noch Meldungen kamen.
+- Lassen sich Gleise oder Störungsmeldungen gerade nicht laden, gilt die Antwort nur kurz. Bisher fehlten sie bis zu einen Tag lang.
+- Karte, Tafel und Reise nehmen jede Zeit auf die Minute. Bisher konnte eine Frage mit Sekunden die Antwort für die ganze Minute
+  verschieben.
+- Die Karte zu einem Zeitpunkt in der Zukunft und zu Tagen außerhalb des Fahrplans gilt nur noch kurz.
+- Ersetzt eine Ersatzfahrt eine ausgefallene nicht mehr, zeigt die Karte den Ausfall gleich.
 - Die Karte nennt Halte und Abschnitte mit gleich vielen Fahrten immer in derselben Reihenfolge.
 - Ein Absturz beim Rechnen der Karte, der Fahrzeuge oder einer von mehreren Abfragen einer Seite ist nur noch ein Fehler dieser Anfrage
   und beendet nicht mehr den Dienst (#205).

@@ -109,6 +109,6 @@ GROUP BY ziel, station_name`,
 		return cmp.Or(cmp.Compare(b.Fahrten, a.Fahrten), cmp.Compare(a.Ziel, b.Ziel))
 	})
 	v.Richtungen = v.Richtungen[:min(len(v.Richtungen), d.e.LinienverlaufRichtungen)]
-	d.inSpeicher(schluessel, v, bis)
+	d.inSpeicher(schluessel, v, von, bis)
 	return v, nil
 }

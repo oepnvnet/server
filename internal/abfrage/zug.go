@@ -215,7 +215,7 @@ func (d *Dienst) zugVerlauf(ctx context.Context, art string, f Zugfrage, name, w
 	if err := rows.Err(); err != nil {
 		return nil, uebersetze(err)
 	}
-	d.inSpeicher(schluessel, v, bis)
+	d.inSpeicher(schluessel, v, von, bis)
 	return v, nil
 }
 
