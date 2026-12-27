@@ -795,7 +795,10 @@ func TestEigenschaftenBetriebEcht(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	for ; betrieb.stand[testTag][1] != 1 && jetzt.Before(um(40, 0)); jetzt = jetzt.Add(10 * time.Minute) {
+	for ; betrieb.stand[testTag][1] != 1 && jetzt.Before(um(50, 0)); jetzt = jetzt.Add(10 * time.Minute) {
+		if len(rest) == 0 && jetzt.After(um(40, 0)) && jetzt.Before(um(48, 0)) { // es kommt nichts mehr; der Tag schließt nach dem Folgetag
+			jetzt = um(48, 0)
+		}
 		sende()
 		schritt(a, fs)
 	}

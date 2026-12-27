@@ -129,6 +129,12 @@ func TestCHQuelleEcht(t *testing.T) {
 	if err := quelle.LadeEchtzeit(ctx, p, zl, plan); err != nil {
 		t.Fatal(err)
 	}
+	// die Stapel einer fremden Quelle enden bei der Zeit, bis zu der die Liste ihrer Fahrten reicht
+	for bis, soll := range map[time.Time]int{abgerufen: 1, abgerufen.Add(-time.Second): 0} {
+		if neu, err := quelle.fremdeZeilen(ctx, frt, DatumAus(tag), time.Unix(0, 0), uint32(bis.Unix()), []string{"F1"}); err != nil || len(neu["F1"]) != soll {
+			t.Fatalf("Zeilen von F1 bis %v: %v %v", bis, neu, err)
+		}
+	}
 	f := int32(slices.IndexFunc(p.Fahrten, func(x Fahrt) bool { return x.ID == "T1" }))
 	var l Lage
 	zl.Lage(p, f, basis, Ist, &l)
