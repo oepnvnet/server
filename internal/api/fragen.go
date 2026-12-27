@@ -13,6 +13,7 @@ import (
 
 	"github.com/oepnvnet/server/internal/abfrage"
 	"github.com/oepnvnet/server/internal/api/vertrag"
+	"github.com/oepnvnet/server/internal/frische"
 	"github.com/oepnvnet/server/internal/rekonstruktion"
 )
 
@@ -55,26 +56,33 @@ func woerter(s string) []string {
 
 func gleich(a, b string) bool { return slices.Equal(woerter(a), woerter(b)) }
 
-// alleOrte liefert die Gemeinden, einmal am Tag aus der Datenbank gelesen.
+// alleOrte liefert die Gemeinden, höchstens eine Stunde alt und nur, bis der Zähler des Beiwerks steigt. Eine Abfrage zugleich: Die
+// anderen Fragen bekommen ihr Ergebnis.
 func (a *API) alleOrte(ctx context.Context) ([]ort, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if time.Now().Before(a.orteBis) {
+	jetzt, beiwerk := a.f.Jetzt(), a.f.Beiwerk()
+	if jetzt.Before(a.orteBis) && beiwerk == a.orteZu {
 		return a.orte, nil
 	}
 	g, err := a.z.Gemeinden(ctx)
 	if err != nil {
-		if a.orte != nil { // der Stand von gestern ist besser als keiner
-			a.orteBis = time.Now().Add(5 * time.Minute)
-			return a.orte, nil
+		grenze := a.orteSeit.Add(frische.Hoechstens)
+		if a.orte == nil || !jetzt.Before(grenze) {
+			return nil, err
 		}
-		return nil, err
+		a.orteZu, a.orteBis = beiwerk, jetzt.Add(5*time.Minute) // der letzte Stand ist besser als keiner
+		if grenze.Before(a.orteBis) {
+			a.orteBis = grenze
+		}
+		return a.orte, nil
 	}
 	a.orte = make([]ort, len(g))
 	for i, x := range g {
 		a.orte[i] = ort{x, woerter(x.Name)}
 	}
-	a.orteBis = time.Now().Add(map[bool]time.Duration{true: 6 * time.Hour, false: 5 * time.Minute}[len(g) > 0])
+	a.orteSeit, a.orteZu = jetzt, beiwerk
+	a.orteBis = jetzt.Add(map[bool]time.Duration{true: frische.Hoechstens, false: 5 * time.Minute}[len(g) > 0])
 	return a.orte, nil
 }
 

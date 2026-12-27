@@ -68,6 +68,10 @@ func TestLive(t *testing.T) {
 	if st2, err := a.Live(ctx); err != nil || st2.ZeilenGesamt != 100 {
 		t.Fatalf("bei Fehler der letzte Stand: %v %+v", err, st2)
 	}
+	jetzt = t0.Add(60*time.Second + time.Hour)
+	if st2, err := a.Live(ctx); err == nil {
+		t.Fatalf("nach einer Stunde mit Fehlern gilt noch der Stand von %v", st2.Zeit)
+	}
 
 	// ohne ersten Stand meldet der Fehler, was zu tun ist; die Route antwortet mit 503
 	b := testAuskunft(t)

@@ -546,22 +546,11 @@ func TestBeiwerkMeldetSich(t *testing.T) {
 		t.Fatal(err)
 	}
 	steigt("Gleise der Karte", func() { b.a.gleisStreckenVon(b.a.p) })
-	laengen := b.a.strecken.Load()
 	steigt("Wege der Fahrzeuge", func() {
-		stand := b.a.Beiwerk()
-		for vorher := b.a.fahrzeugWegeVon(b.a.p); b.a.fahrzeugWegeVon(b.a.p) == vorher; {
-			time.Sleep(time.Millisecond)
-		}
-		// die Längen der Fahrten entstehen aus denselben Dateien, gleich danach, und heben ihn noch einmal
-		for ende := time.Now().Add(5 * time.Second); b.a.strecken.Load() == laengen || b.a.Beiwerk() < stand+2; time.Sleep(time.Millisecond) {
-			if time.Now().After(ende) {
-				t.Fatal("die Längen der Fahrten bleiben die alten")
-			}
+		if _, err := b.a.neueFahrzeugWege(ctx, b.a.p); err != nil {
+			t.Fatal(err)
 		}
 	})
-	if neu := b.a.strecken.Load(); laengen.wegPaar != 0 || neu.wegPaar == 0 {
-		t.Errorf("Paare mit Weg: vorher %d, nachher %d", laengen.wegPaar, neu.wegPaar)
-	}
 	kurz("Wege da", kachel, false)
 	if _, mit := b.frage(kachel, ohne.etag); mit.inhalt == ohne.inhalt {
 		t.Error("der Verlauf ändert die Kachel nicht: Der Test prüft nichts")
@@ -626,5 +615,37 @@ func TestAlterErbtSich(t *testing.T) {
 	}
 	if b.vor(10 * time.Minute); aussen.nimm(ctx, b.a) {
 		t.Error("gilt länger als das Ergebnis, aus dem es entstand")
+	}
+}
+
+// Liegt eine neue Datei mit Wegen da, nachdem lange niemand nach Fahrzeugen fragte, zeigt schon die erste Antwort zu einem alten
+// Zeitpunkt die neuen Wege, auch wenn der Stand im Speicher liegt. Dasselbe gilt für den Weg einer Linie.
+func TestAlteZeitWartetAufNeueWege(t *testing.T) {
+	p, _ := einfacheQuelle(t)
+	for name, pfad := range map[string]string{"Fahrzeuge": tagFragen(p)["Fahrzeuge"], "Fahrzeug": tagFragen(p)["Fahrzeug"],
+		"Linie": "/karte/linie?zoom=12&name=RE1%20%C2%B7%20"} {
+		t.Run(name, func(t *testing.T) {
+			_, b := herkunftBetrieb(t, false)
+			datei := filepath.Join(t.TempDir(), "strecken.json.gz")
+			schreibe := func(mitte gleise.Punkt) {
+				t.Helper()
+				verlauf := gleise.Kodiere([]gleise.Punkt{{52.1, 13.0}, mitte, {52.2, 13.0}})
+				if err := gleise.Schreibe(datei, &gleise.Datei{Strecken: []gleise.Strecke{{Von: "B", Nach: "C", Meter: 40000, Stufen: []string{verlauf, verlauf, verlauf}}}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			schreibe(gleise.Punkt{52.15, 13.3})
+			b.a.e.KarteStreckenDatei, b.a.e.KarteGleisePruefen = datei, 0
+			_, erste := b.frage(pfad, "")
+			schreibe(gleise.Punkt{52.151, 12.71234})
+			_, zweite := b.frage(pfad, erste.etag)
+			_, soll := b.frisch().frage(pfad, "")
+			if soll.inhalt == erste.inhalt {
+				t.Fatal("die neue Datei ändert die Antwort nicht: Der Test prüft nichts")
+			}
+			if zweite.inhalt != soll.inhalt {
+				t.Errorf("erste Antwort danach:\n%s\nstatt\n%s", zweite.inhalt, soll.inhalt)
+			}
+		})
 	}
 }

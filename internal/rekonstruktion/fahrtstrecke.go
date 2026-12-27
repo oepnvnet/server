@@ -12,8 +12,8 @@ import (
 )
 
 // Länge jeder Fahrt laut Plan: je Paar aufeinanderfolgender Halte der Weg auf den Gleisen (Streckendatei des Dienstes
-// gleise) oder auf der Straße (Dienst strassen), sonst die Luftlinie zwischen den Halten. Einmal je Fahrplan im
-// Hintergrund gerechnet, sobald die Sicht „Zahlen“ (Kilometer je Gattung) zum ersten Mal danach fragt. shapes.txt mit shape_dist_traveled zeichnet der
+// gleise) oder auf der Straße (Dienst strassen), sonst die Luftlinie zwischen den Halten. Einmal je Fahrplan und Stand der Dateien im
+// Hintergrund gerechnet, sobald die Sicht „Zahlen“ (Kilometer je Gattung) danach fragt. shapes.txt mit shape_dist_traveled zeichnet der
 // Verarbeiter nicht auf; die Verläufe aus DELFI folgen bei Zügen nur den Halten.
 
 // FahrtStrecke ist die geplante Länge einer Fahrt.
@@ -28,6 +28,18 @@ type fahrtStrecken struct {
 	p              *Fahrplan
 	meter, wegM    []float32
 	paare, wegPaar int // Paare von Halten, davon mit Weg aus einer Streckendatei
+	// Stand der beiden Dateien vor dem Lesen; unlesbar: Eine war da, ließ sich aber nicht lesen
+	stand    [2]dateiStand
+	unlesbar bool
+}
+
+func (a *Auskunft) wegeDateien() [2]string {
+	return [2]string{a.e.KarteStreckenDatei, a.e.KarteStrassenDatei}
+}
+
+// veraltet meldet, ob eine der Dateien da ist und einen anderen Stand hat als beim Rechnen, auch wenn sie damals noch fehlte.
+func (fs *fahrtStrecken) veraltet(dateien [2]string) bool {
+	return neueDatei(dateien[0], fs.stand[0]) || neueDatei(dateien[1], fs.stand[1])
 }
 
 // streckenDatei liest aus einer Streckendatei (gleise oder strassen) nur Von, Nach und Meter; die Polylinien bleiben
@@ -64,15 +76,18 @@ func liesStreckenMeter(pfad string) (*streckenDatei, error) {
 
 // berechneFahrtStrecken rechnet die Längen aller Fahrten von p. dateien sind Streckendateien (erst Gleise, dann
 // Straßen; ein Paar aus der ersten gilt); fehlt eine, bleibt es dort bei der Luftlinie.
-func berechneFahrtStrecken(p *Fahrplan, dateien []string, log func(msg string, args ...any)) *fahrtStrecken {
+func berechneFahrtStrecken(p *Fahrplan, dateien [2]string, log func(msg string, args ...any)) *fahrtStrecken {
+	fs := &fahrtStrecken{p: p, meter: make([]float32, len(p.Fahrten)), wegM: make([]float32, len(p.Fahrten))}
 	weg := map[[2]int32]float32{} // je Paar von Stationen (kleinere zuerst)
-	for _, pfad := range dateien {
+	for i, pfad := range dateien {
 		if pfad == "" {
 			continue
 		}
+		fs.stand[i] = dateiStandVon(pfad)
 		d, err := liesStreckenMeter(pfad)
 		if err != nil {
 			log("Streckendatei für die Längen der Fahrten nicht lesbar; dort gilt die Luftlinie", "datei", pfad, "fehler", err)
+			fs.unlesbar = fs.unlesbar || fs.stand[i] != dateiStand{}
 			continue
 		}
 		for _, s := range d.Strecken {
@@ -88,7 +103,6 @@ func berechneFahrtStrecken(p *Fahrplan, dateien []string, log func(msg string, a
 			}
 		}
 	}
-	fs := &fahrtStrecken{p: p, meter: make([]float32, len(p.Fahrten)), wegM: make([]float32, len(p.Fahrten))}
 	n := len(p.Fahrten)
 	teile := runtime.GOMAXPROCS(0)
 	var wg sync.WaitGroup
@@ -129,7 +143,12 @@ func berechneFahrtStrecken(p *Fahrplan, dateien []string, log func(msg string, a
 // rechneFahrtStrecken rechnet die Längen zum Fahrplan p (StreckenBereit startet es im Hintergrund).
 func (a *Auskunft) rechneFahrtStrecken(p *Fahrplan) {
 	start := time.Now()
-	fs := berechneFahrtStrecken(p, []string{a.e.KarteStreckenDatei, a.e.KarteStrassenDatei}, a.log.Warn)
+	fs := berechneFahrtStrecken(p, a.wegeDateien(), a.log.Warn)
+	if alt := a.strecken.Load(); fs.unlesbar && alt != nil && alt.p == p { // etwa halb kopiert: Die Längen von davor gelten bis zur nächsten
+		kopie := *alt
+		kopie.stand = fs.stand
+		fs = &kopie
+	}
 	a.legeFuer(p, func() { a.strecken.Store(fs) })
 	a.BeiwerkNeu()
 	a.log.Info("Längen der Fahrten gerechnet", "fahrten", len(fs.meter), "paare", fs.paare, "paare_mit_weg", fs.wegPaar,
@@ -151,8 +170,8 @@ func (a *Auskunft) FahrtStrecke(hash uint64) (FahrtStrecke, bool) {
 	return FahrtStrecke{Meter: float64(fs.meter[f]), WegMeter: float64(fs.wegM[f]), DauerS: fs.p.An[e-1] - fs.p.Ab[s]}, true
 }
 
-// StreckenBereit meldet, ob die Längen der Fahrten zum aktuellen Fahrplan gerechnet sind; sonst beginnt es sie
-// im Hintergrund zu rechnen (einmal je Fahrplan) und meldet false.
+// StreckenBereit meldet, ob die Längen der Fahrten zum aktuellen Fahrplan und den Streckendateien von jetzt gerechnet sind; sonst beginnt
+// es sie im Hintergrund zu rechnen und meldet false.
 func (a *Auskunft) StreckenBereit() bool {
 	a.mu.RLock()
 	p := a.p
@@ -160,13 +179,14 @@ func (a *Auskunft) StreckenBereit() bool {
 	if p == nil {
 		return false
 	}
-	if fs := a.strecken.Load(); fs != nil && fs.p == p {
+	if fs := a.strecken.Load(); fs != nil && fs.p == p && !fs.veraltet(a.wegeDateien()) {
 		return true
 	}
-	a.legeFuer(p, func() {
-		if alt := a.streckenFuer.Load(); alt != p && a.streckenFuer.CompareAndSwap(alt, p) {
-			go a.rechneFahrtStrecken(p)
-		}
-	})
+	if a.streckenLaufen.CompareAndSwap(false, true) {
+		go func() {
+			defer a.streckenLaufen.Store(false)
+			a.rechneFahrtStrecken(p)
+		}()
+	}
 	return false
 }

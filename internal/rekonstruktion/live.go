@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"github.com/oepnvnet/server/internal/datenbank"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // Livezahlen der Sicht „Zahlen“: Zeilen und Größe der Tabellen und die heutigen Änderungen je Echtzeitquelle, ohne die
@@ -96,7 +98,7 @@ type liveSpeicher struct {
 }
 
 // Live liefert den Stand für einen Besucher; neu gemessen höchstens alle auskunft.live_takt, gleich wie viele fragen.
-// Bei einem Fehler gilt der letzte Stand weiter.
+// Bei einem Fehler gilt der letzte Stand weiter, bis er eine Stunde alt ist.
 func (a *Auskunft) Live(ctx context.Context) (*Livestand, error) { return a.liveStand(ctx, true) }
 
 func (a *Auskunft) liveStand(ctx context.Context, besucher bool) (*Livestand, error) {
@@ -116,7 +118,7 @@ func (a *Auskunft) liveStand(ctx context.Context, besucher bool) (*Livestand, er
 	}
 	tabellen, je, err := lq.Live(ctx)
 	if err != nil {
-		if s.stand != nil {
+		if s.stand != nil && jetzt.Sub(s.stand.Zeit) < frische.Hoechstens {
 			if !s.gemeldet { // einmal je Störung, nicht bei jedem Takt
 				a.log.Warn("Livezahlen nicht gemessen; der letzte Stand gilt weiter", "fehler", err)
 				s.gemeldet = true

@@ -271,7 +271,7 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 
 	// abgeschlossene Tage der Aufzeichnung, die der Fahrplan abdeckt, die jüngsten zuerst
 	heute := DatumAus(a.jetzt().In(a.zone))
-	beginn, bekannt := a.aufzeichnungAb(ctx)
+	beginn, beginnBis := a.aufzeichnungAb(ctx)
 	erster := DatumAus(beginn.In(a.zone))
 	var tage []Datum
 	for d := heute - 1; d >= erster && len(tage) < a.e.ReiseZeitenMaxTage; d-- {
@@ -292,9 +292,7 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	}
 	sage("", fmt.Sprintf("%d %s mit je %d Abfahrtszeiten von %d bis %d Uhr", len(tage), map[bool]string{true: "Tag", false: "Tage"}[len(tage) == 1], len(minuten), vonStunde, bisStunde), -1, ReiseSchritt{Tage: namen, Abfahrten: len(minuten)})
 	ant := &Reisezeiten{Von: start, Nach: ziel, Tagesart: tagesart, RasterMin: a.e.ReiseZeitenRasterMin, Fahrplan: p.Quelle + " " + p.Version, Hinweise: []string{}}
-	if !bekannt { // vielleicht fehlen Tage
-		ant.bis = a.jetzt().Add(time.Minute)
-	}
+	ant.bis = beginnBis // ein früherer Beginn brächte weitere Tage
 	for _, m := range minuten {
 		ant.Abfahrten = append(ant.Abfahrten, ReiseAbfahrt{Ab: fmt.Sprintf("%02d:%02d", m/60, m%60), Fahrten: []ReiseFahrt{}})
 	}

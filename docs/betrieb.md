@@ -835,8 +835,9 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   2 GB auf einem Volume und 32 MB Schlüssel; veraltete Einträge prüft nginx mit `If-None-Match` (die Auskunft antwortet
   304) und liefert währenddessen den alten Stand (`stale-while-revalidate`, `proxy_cache_background_update`); gleiche
   Anfragen zugleich gehen nur einmal an die Auskunft (`proxy_cache_lock`). Die Kopfzeile `X-Cache` zeigt HIT, MISS,
-  STALE, UPDATING oder REVALIDATED. Einen abgelaufenen Eintrag bekommt der Nächste noch einmal, gleich wie alt er ist
-  (`proxy_cache_use_stale updating`); darum fällt nach zwei Stunden heraus, was niemand fragt.
+  STALE, UPDATING oder REVALIDATED. Einen abgelaufenen Eintrag bekommt nur jemand, solange `stale-while-revalidate` es erlaubt
+  (`proxy_cache_use_stale off`; mit `updating` oder `error` wäre es jeder Eintrag, gleich wie alt). Antwortet die Auskunft nicht, sieht
+  der Besucher danach den Fehler statt eines alten Stands. `Date` nennt die Zeit der Auskunft, damit Browser das Alter richtig zählen.
 - Geprüft am 17.12.2026 mit einem Stub, der die Köpfe der Auskunft sendet (`internal/frische`): Treffer innerhalb von
   max-age, veraltete Antwort in 3 ms mit Erneuern im Hintergrund, getrennte Formen je `Accept-Encoding` (gzip, zstd,
   ungepackt) mit eigenen ETags, 304 bei bekanntem ETag, `private` und Fehler nicht gespeichert, `X-Forwarded-For`
@@ -1060,6 +1061,12 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   `stale-while-revalidate`. In den Auswertungen zählt die Stunde ab dem Ende der Abfragen, und Vorschaubilder hängen bis zu fünf Minuten länger.
   Die Grenze gilt für Antworten, nicht für das, woraus sie entstehen: geladene Tage und ihre Dateien, und Reisezeiten fertiger Tage in der
   Datenbank. Die ändern sich nur mit `auskunft.tag_dateien_stand` und `reise_zeiten_stand`.
+- Dieselbe Stunde gilt für die älteren Tage der Startseite, den letzten Stand von `/start/zahlen` und `/start/live`, wenn die Datenbank
+  nicht antwortet (danach 503), die Liste der Gemeinden der API und den Beginn der Aufzeichnung. Die Tage der Startseite, die Gemeinden und
+  der Beginn entstehen auch neu, sobald der Zähler des Beiwerks steigt. `auskunft.cache_abgeschlossen` und `cache_abgeschlossen_veraltet`
+  dürfen höchstens eine Stunde sein; mit mehr startet der Dienst nicht.
+- Eine neue Datei mit Wegen gilt für Fahrzeuge zu alten Zeitpunkten und den Weg einer Linie sofort: Die erste Frage wartet, bis sie gelesen
+  ist (einige Sekunden). Der laufende Stand wartet nicht.
 - Endgültig ist eine Antwort aus der Echtzeit nur, wenn alle ihre Betriebstage abgeschlossen und vollständig waren, als die Rechnung
   sie zum ersten Mal las, gleich nach welchem Datum jemand fragt (`internal/rekonstruktion/herkunft.go`). Ein alter Tag, für den
   noch Echtzeit ankommt, und ein Tag, der erst während der Rechnung schließt, ergeben eine vorläufige Antwort. Die Speicher im Dienst
@@ -2315,8 +2322,8 @@ Ein Bahnhof im Überblick stellt rund 15 Anfragen zugleich. Auf dem Server desha
 (Vorgabe 4, ClickHouse hat 6 Kerne): Köln Hbf am 08.10., kalt nach einem Neustart, war mit 4 Plätzen nach 4,8 s
 fertig, mit 8 nach 2,8 s.
 
-Im Hintergrund: Beginn der Aufzeichnung einmal am Tag (vorher je Minute 257 Mio. Zeilen), Wächter für stille
-Quellen mit Grenze auf `start_datum` (190 → 55 Mio. Zeilen), Startzahlen der Tage vor gestern einmal am Tag.
+Im Hintergrund: Beginn der Aufzeichnung einmal je Stunde (vorher je Minute 257 Mio. Zeilen), Wächter für stille
+Quellen mit Grenze auf `start_datum` (190 → 55 Mio. Zeilen), Startzahlen der Tage vor gestern einmal je Stunde.
 Vorschläge, Treffer-Halte, Richtungen und Verläufe sind bei Gleichstand fest gewählt: gleiche Frage, gleiche Antwort.
 
 Offen: Die Zuordnung fremder Echtzeit schwankt zwischen zwei Ladevorgängen um einige Dutzend Fahrten
@@ -3345,7 +3352,7 @@ Position des Halts gegen die Zahl der Halte der Fahrt): `mit_echtzeit`, `puenktl
 
 - Länge einer Fahrt: je Paar aufeinanderfolgender Stationen die Meter aus der Streckendatei der Gleise
   (`auskunft.karte_strecken_datei`), sonst aus der der Straßen (`karte_strassen_datei`), sonst die Luftlinie zwischen den
-  Halten. Die Auskunft rechnet das einmal je Fahrplanversion im Hintergrund, sobald die Zahlen zum ersten Mal danach
+  Halten. Die Auskunft rechnet das einmal je Fahrplanversion und Stand der Dateien im Hintergrund, sobald die Zahlen danach
   fragen (Log „Längen der Fahrten gerechnet“): 3,6 Mio. Fahrten mit 72,7 Mio. Paaren in 3,1 s auf 16 Threads, 55 MiB
   mehr Heap. Bis dahin fehlen die km-Felder (`null`, `laengen_stufen` leer) und die Antwort wird nicht gemerkt; die
   nächste Anfrage nach ein paar Sekunden hat sie. Laden des Fahrplans und Start werden nicht langsamer.

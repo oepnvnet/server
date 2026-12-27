@@ -74,7 +74,9 @@ type API struct {
 
 	mu       sync.Mutex // schützt orte und zeitraum
 	orte     []ort
-	orteBis  time.Time
+	orteSeit time.Time // da gelesen
+	orteBis  time.Time // so lange gelten sie, wenn der Zähler noch orteZu ist
+	orteZu   uint64
 	zeitraum [2]string
 	zeitBis  time.Time
 }

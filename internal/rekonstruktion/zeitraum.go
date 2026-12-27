@@ -3,9 +3,11 @@ package rekonstruktion
 import (
 	"context"
 	"fmt"
-	"github.com/oepnvnet/server/internal/datenbank"
 	"sync"
 	"time"
+
+	"github.com/oepnvnet/server/internal/datenbank"
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // Zeitraumquelle kennt den Beginn der Echtzeit-Aufzeichnung (erster Abruf).
@@ -34,46 +36,49 @@ WHERE quelle IN ? AND start_datum <= (SELECT min(start_datum) + 1 FROM echtzeit_
 
 // zeitraumSpeicher hält den Beginn der Aufzeichnung für auskunft.nachladen.
 type zeitraumSpeicher struct {
-	mu     sync.Mutex
-	erster time.Time
-	geholt time.Time
+	mu      sync.Mutex
+	erster  time.Time
+	geholt  time.Time
+	beiwerk uint64 // Zähler, als er gelesen wurde
 }
 
-// aufzeichnungsbeginn ist aufzeichnungAb ohne die Auskunft, ob der Beginn stimmt.
+// aufzeichnungsbeginn ist aufzeichnungAb ohne die Auskunft, wie lange der Beginn gilt.
 func (a *Auskunft) aufzeichnungsbeginn(ctx context.Context) time.Time {
 	t, _ := a.aufzeichnungAb(ctx)
 	return t
 }
 
 // aufzeichnungAb liefert den ersten Abruf mit Echtzeit in der Zeitzone der Auskunft. Ohne Zeitraumquelle gilt der Beginn von heute minus
-// auskunft.tage_im_speicher, ebenso, wenn er sich noch nie lesen ließ; dann ist bekannt falsch. Sonst gilt bei einem Fehler der vorige.
-func (a *Auskunft) aufzeichnungAb(ctx context.Context) (_ time.Time, bekannt bool) {
+// auskunft.tage_im_speicher, ebenso, wenn er sich noch nie lesen ließ. Sonst gilt bei einem Fehler der vorige.
+// bis: Danach darf niemand mehr etwas herausgeben, das aus ihm entstand. Nach einem Fehler ist das eine Minute, sonst frische.Hoechstens
+// ab dem Lesen; Nullzeit: unbegrenzt.
+func (a *Auskunft) aufzeichnungAb(ctx context.Context) (ab, bis time.Time) {
 	jetzt := a.jetzt()
 	heute := time.Date(jetzt.In(a.zone).Year(), jetzt.In(a.zone).Month(), jetzt.In(a.zone).Day(), 0, 0, 0, 0, a.zone)
 	ersatz := heute.AddDate(0, 0, -(a.e.TageImSpeicher - 1))
 	zq, ok := a.q.(Zeitraumquelle)
 	if !ok {
-		return ersatz, true
+		return ersatz, time.Time{}
 	}
 	s := &a.zeitraum
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	// der Beginn ändert sich nur, wenn alte Daten gelöscht werden: einmal am Tag nachsehen reicht (vorher jede Minute,
-	// 11.10.2026: 1.336 Abfragen am Tag mit je 257 Mio. gelesenen Zeilen)
-	if !s.erster.IsZero() && DatumAus(s.geholt.In(a.zone)) == DatumAus(jetzt.In(a.zone)) {
-		return s.erster, true
+	defer s.mu.Unlock() // eine Abfrage zugleich: die anderen bekommen ihr Ergebnis
+	// der Beginn ändert sich nur, wenn alte Daten gelöscht oder nachgetragen werden: einmal je Stunde nachsehen reicht (vorher jede
+	// Minute, 11.10.2026: 1.336 Abfragen am Tag mit je 257 Mio. gelesenen Zeilen)
+	beiwerk := a.beiwerk.Load()
+	if gilt := s.geholt.Add(frische.Hoechstens); !s.erster.IsZero() && jetzt.Before(gilt) && s.beiwerk == beiwerk {
+		return s.erster, gilt
 	}
 	t, err := zq.Aufzeichnungsbeginn(ctx, a.e.EchtzeitVorrang)
 	if err != nil || t.IsZero() || t.Year() < 2000 {
 		if err != nil {
 			a.log.Warn("Beginn der Aufzeichnung nicht gelesen; es gilt der vorige, ohne ihn die Tage im Speicher", "fehler", err)
 			if !s.erster.IsZero() {
-				return s.erster, true
+				ersatz = s.erster
 			}
 		}
-		return ersatz, err == nil
+		return ersatz, jetzt.Add(time.Minute)
 	}
-	s.erster = t.In(a.zone)
-	s.geholt = jetzt
-	return s.erster, true
+	s.erster, s.geholt, s.beiwerk = t.In(a.zone), jetzt, beiwerk
+	return s.erster, jetzt.Add(frische.Hoechstens)
 }

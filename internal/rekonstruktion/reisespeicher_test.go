@@ -278,6 +278,21 @@ func TestReiseGiltAbIhrerRechnung(t *testing.T) {
 	}
 }
 
+// Eine Reise gilt nicht länger als der Beginn der Aufzeichnung, aus dem sie ihre Tage nahm: Ein früherer brächte weitere.
+func TestReiseGiltSoLangeWieDerBeginn(t *testing.T) {
+	a := testAuskunft(t)
+	jetzt := time.Unix(zeit(a.p, 12, 0)+86400, 0)
+	a.jetzt = func() time.Time { return jetzt }
+	a.q = &zeitraumQuelle{testQuelle: a.q.(*testQuelle), erster: testTag.Zeit()}
+	gelesen := jetzt
+	a.aufzeichnungsbeginn(context.Background())
+	jetzt = jetzt.Add(50 * time.Minute)
+	ant, err := a.Reisezeiten(context.Background(), "halt:A", "halt:D", 7, 9, "alle", nil)
+	if err != nil || !ant.bis.Equal(gelesen.Add(time.Hour)) {
+		t.Fatalf("gilt bis %v statt %v, %v", ant.bis, gelesen.Add(time.Hour), err)
+	}
+}
+
 // Hat der Fahrplan an einem Tag mitten in seinem Zeitraum keine Fahrt, bleibt weder das Ergebnis dieses Tages noch das des nächsten, der
 // ihn als Vortag braucht. Beantwortet wird die Frage trotzdem.
 func TestReiseNebenLueckeImFahrplan(t *testing.T) {

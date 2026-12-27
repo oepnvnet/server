@@ -289,6 +289,10 @@ func (a *Auskunft) linieRouten(mux *frische.Mux) {
 			a.linieFehler(w, err)
 			return
 		}
+		if _, err := a.neueFahrzeugWege(r.Context(), x.p); err != nil {
+			a.linieFehler(w, err)
+			return
+		}
 		zoom, _ := strconv.ParseFloat(r.URL.Query().Get("zoom"), 64)
 		schreibeKompakt(w, r, http.StatusOK, a.linieAufKarte(x.p, n, mehrfach, gleiseStufe(stufeZumZoom(x.stufen, zoom), len(x.stufen))))
 	})
