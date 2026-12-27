@@ -649,8 +649,10 @@ Weiteres auf der VM:
 - Ein Bündel geht Tabelle für Tabelle nach ClickHouse, der Stand zuletzt. Endet
   der Verarbeiter dazwischen, sucht er nach dem Neustart Zeilen ab seinem Stand
   und schreibt so weit nur, was noch fehlt (Log „standen schon da“), ebenso beim
-  zweiten Versuch nach einem Schreibfehler. Der Stand folgt jedem Bündel, auch
-  beim Aufholen. Bis zum 27.12.2026 blieben solche Zeilen doppelt, siehe
+  zweiten Versuch nach einem Schreibfehler. Bringt eine Antwort dieselbe Zeile
+  mehrmals, steht sie danach ebenso oft da. Verglichen wird in einer eigenen
+  Tabelle `<tabelle>_neustart_…`; bleibt eine liegen, löscht sie ein späterer
+  Start. Der Stand folgt jedem Bündel, auch beim Aufholen. Bis zum 27.12.2026 blieben solche Zeilen doppelt, siehe
   „Doppelte Zeilen finden und entfernen“.
 - GTFS-RT und IRIS merken sich Schlüssel als 64-Bit-Hash statt als Text: bei
   `delfi_original_rt` rund 12 Millionen Halte über drei Betriebstage. Die
@@ -741,6 +743,9 @@ sind nur Zählungen auf diesen Tabellen.
 Finden, je Betriebstag (20 Mio. Zeilen: 2,5 s, 330 MiB). Bei `iris_aenderung` heißt der Tag `betriebstag`, sonst hilft
 `toDate(abgerufen)`; `quelle` fehlt dort.
 
+Manche dieser Zeilen brachte die Quelle selbst: Eine Antwort nennt einen Halt etwa mit 60, 120 und wieder 60 Sekunden. Sie zählen hier mit,
+denn von einem Neustart unterscheidet sie nichts.
+
 ```sql
 SELECT quelle, sum(n - 1) AS zu_viel
 FROM (SELECT quelle, cityHash64(toString(tuple(*))) AS h, count() AS n
@@ -750,8 +755,13 @@ SETTINGS max_threads = 2, max_bytes_before_external_group_by = 500000000
 ```
 
 Entfernen, je Monat. ClickHouse schreibt den Monat dafür neu und braucht so lange noch einmal seinen Platz; `DEDUPLICATE` entfernt nur
-Zeilen, die in jeder Spalte gleich sind. Vorher eine Sicherung prüfen, nicht während eines Neuaufbaus. Tabellen ohne Partitionen
-(`anlage`, `gbfs_station`, `netex_*`) ohne `PARTITION` nennen.
+Zeilen, die in jeder Spalte gleich sind. Vorher eine Sicherung prüfen, nicht während eines Neuaufbaus.
+
+Nur für `echtzeit_aenderung`, `echtzeit_fahrt_aenderung` und `iris_aenderung`. Dort schadet es nicht, dass auch die Wiederholungen aus
+einer Antwort gehen: Zeitleiste, Fakten und Statistik hängen weder von der Zahl noch von der Reihenfolge gleicher Zeilen ab, denn bei
+gleicher Abrufzeit gilt die größte Verspätung. Nur die gezählten Änderungen je Stunde und Quelle werden kleiner. Die übrigen Tabellen so
+lassen: Aufzüge und Leihräder nehmen bei gleicher Abrufzeit die letzte Zeile, und das kann eine Wiederholung sein. Sie sind klein, und
+doppelte Zeilen aus einem Neustart ändern dort kein Ergebnis.
 
 ```sql
 OPTIMIZE TABLE echtzeit_aenderung PARTITION 202612 FINAL DEDUPLICATE

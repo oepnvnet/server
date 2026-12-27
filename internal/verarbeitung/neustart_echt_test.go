@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 
 var abfrageNeustart = datenbank.Benenne("test_neustart")
 
-// abbruchZiel bricht beim Schreiben Nummer bei ab, davor oder danach: wie ein Neustart (stop) oder wie eine Antwort, die nicht ankam.
+// abbruchZiel bricht beim Schreiben Nummer bei ab: davor wie ein Neustart (stop), danach wie eine Antwort, die nicht ankam.
 type abbruchZiel struct {
 	*datenbank.ClickHouse
 	n, bei int
@@ -61,12 +62,13 @@ func TestNeustartMittenImBuendelEcht(t *testing.T) {
 	}
 	t0 := time.Date(2026, 10, 6, 5, 0, 0, 0, time.UTC)
 	for _, x := range []struct {
+		name     string
 		quelle   string
 		buendel  int
 		tabellen []string
 		schreibe func(*rohspeicher.Schreiber)
 	}{
-		{"iris", 200, []string{"iris_aenderung"}, func(s *rohspeicher.Schreiber) {
+		{"IRIS", "iris", 200, []string{"iris_aenderung"}, func(s *rohspeicher.Schreiber) {
 			for i := range 3 { // eine andere Zugnummer je Runde: jedes Mal neue Zeilen in iris_plan und iris_aenderung
 				um := t0.Add(time.Duration(i) * 24 * time.Minute)
 				for j, strom := range []string{"plan/8000128/261006/05", "fchg/8000128"} {
@@ -75,18 +77,32 @@ func TestNeustartMittenImBuendelEcht(t *testing.T) {
 				}
 			}
 		}},
-		{"vbb_rt", 12, []string{"echtzeit_aenderung", "echtzeit_fahrt_aenderung"}, func(s *rohspeicher.Schreiber) {
+		{"GTFS-RT", "vbb_rt", 12, []string{"echtzeit_aenderung", "echtzeit_fahrt_aenderung"}, func(s *rohspeicher.Schreiber) {
 			for i := range 8 {
 				um := t0.Add(time.Duration(i) * 700 * time.Millisecond) // mehrere in einer Sekunde
 				s.Schreibe(rohspeicher.Datensatz{Zeit: um, Strom: "https://x/rt", Art: rohspeicher.ArtAntwort,
 					Inhalt: gtfsrtFeed(t, t0, map[string]int32{"T1": int32(60 * i), "T2": 0, fmt.Sprint("N", i): 30})})
 			}
 		}},
+		// eine Antwort nennt T1 mit 60, 120 und wieder 60 Sekunden, weit genug auseinander für mehrere Bündel
+		{"wiederholt", "vbb_rt", 16, []string{"echtzeit_aenderung", "echtzeit_fahrt_aenderung"}, func(s *rohspeicher.Schreiber) {
+			for i := range 2 {
+				var inhalt []byte // aneinandergehängte Feeds sind einer
+				for j, v := range []int32{60, 120, 60, 120, 60} {
+					fahrten := map[string]int32{"T1": v + int32(i)}
+					for n := range 7 {
+						fahrten[fmt.Sprintf("U%d.%d.%d", i, j, n)] = 30
+					}
+					inhalt = append(inhalt, gtfsrtFeed(t, t0, fahrten)...)
+				}
+				s.Schreibe(rohspeicher.Datensatz{Zeit: t0.Add(time.Duration(i) * time.Minute), Strom: "https://x/rt", Art: rohspeicher.ArtAntwort, Inhalt: inhalt})
+			}
+		}},
 	} {
-		t.Run(x.quelle, func(t *testing.T) {
+		t.Run(x.name, func(t *testing.T) {
 			t.Parallel()
 			db := einstellungen.Vorgaben().ClickHouse
-			db.Adresse, db.Datenbank = adresse, "fahrtenschreiber_test_neustart_"+x.quelle
+			db.Adresse, db.Datenbank = adresse, "fahrtenschreiber_test_neustart_"+strings.ToLower(strings.ReplaceAll(x.name, "-", ""))
 			c, err := datenbank.Verbinde(ctx, db, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
 			if err != nil {
 				t.Fatal(err)
@@ -129,11 +145,11 @@ func TestNeustartMittenImBuendelEcht(t *testing.T) {
 			if len(soll) < 10 {
 				t.Fatalf("nur %d Zeilen", len(soll))
 			}
-			for _, art := range []string{"Neustart davor", "Neustart danach", "Fehler danach"} {
+			for _, art := range []string{"Neustart", "Fehler danach"} {
 				for bei := 1; ; bei++ {
 					leere()
 					lauf, stop := context.WithCancel(ctx)
-					ziel := &abbruchZiel{ClickHouse: c, bei: bei, danach: art != "Neustart davor", stop: stop}
+					ziel := &abbruchZiel{ClickHouse: c, bei: bei, danach: art != "Neustart", stop: stop}
 					if art == "Fehler danach" {
 						ziel.stop = nil
 					}

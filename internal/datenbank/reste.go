@@ -2,19 +2,25 @@ package datenbank
 
 import (
 	"context"
-	"encoding/hex"
+	"errors"
 	"fmt"
+	"log/slog"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/cespare/xxhash/v2"
 )
 
 // Ein Bündel des Verarbeiters geht Tabelle für Tabelle hinaus, die Stelle in den Rohdaten zuletzt. Endet er dazwischen, stehen Zeilen
 // da, die er nach dem Neustart noch einmal schreibt. In den Tabellen mit ReplacingMergeTree fallen sie beim Zusammenführen weg, in
 // denen mit MergeTree blieben sie doppelt. Darum sieht er nach jedem Start nach, ob es Zeilen nach seiner Stelle gibt (Reste), und
 // schreibt so weit nur, was noch fehlt (SchreibeNeue). Danach kostet es nichts mehr.
+//
+// Eine Antwort darf dieselbe Zeile mehrmals bringen, etwa einen Halt mit 60, 120 und wieder 60 Sekunden, alle mit derselben Abrufzeit.
+// Fehlt danach die dritte, ändert das manche Auswertung: Die Ausfälle der Aufzüge und die freien Leihräder nehmen bei gleicher Abrufzeit
+// die letzte Zeile, und die Änderungen je Stunde zählen alle. (Die Zeitleiste und damit Fakten und Statistik nicht: Sie ordnet Angaben
+// derselben Zeit nach ihrem Wert, die größte Verspätung gilt.) Darum zählt der Vergleich mit: Er ergänzt eine Zeile so oft, wie die
+// Antwort sie bringt.
 
 var (
 	abfrageReste    = Benenne("reste_suchen")
@@ -27,11 +33,18 @@ type Reste struct {
 	Seit time.Time // sie stehen in Teilen, die ClickHouse seither schrieb
 }
 
-// spielraumTeile: um so viel dürfen die Uhren von Verarbeiter und ClickHouse auseinandergehen.
-const spielraumTeile = 10 * time.Minute
+// spielraumTeile: So weit vor der letzten Stelle sucht Reste noch nach Teilen. Bricht ein Verarbeiter ab, holt der nächste einen Teil
+// nach und bricht wieder ab, sind die Reste des ersten älter als die Stelle des zweiten. Lag mehr als ein Tag dazwischen, bleiben sie
+// doppelt.
+const spielraumTeile = 24 * time.Hour
 
-// behaeltAlles meldet, ob eine Tabelle gleiche Zeilen mehrfach behält und ihre Abrufzeit nennt.
-func behaeltAlles(tabelle string) bool {
+// nebenAlter: So lange nach ihrem Entstehen gilt eine Vergleichstabelle als liegen geblieben; ein Vergleich dauert Sekunden.
+var nebenAlter = time.Hour
+
+const nebenName = "_neustart_"
+
+// BehaeltAlles meldet, ob eine Tabelle gleiche Zeilen mehrfach behält und ihre Abrufzeit nennt.
+func BehaeltAlles(tabelle string) bool {
 	return slices.Contains(rohTabellen, tabelle)
 }
 
@@ -68,8 +81,23 @@ func derQuelle(tabelle, quelle string) string {
 	return "quelle = '" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(quelle) + "'"
 }
 
-// Reste sucht Zeilen von quelle ab der letzten gemerkten Stelle. ordner ist der Name, unter dem die Stelle steht.
-func (c *ClickHouse) Reste(ctx context.Context, ordner, quelle string) (Reste, error) {
+// raeumeVergleicheAuf löscht Vergleichstabellen, die ein beendeter Verarbeiter liegen ließ. Sie stören niemanden, darum hält ein Fehler
+// nichts auf.
+func (c *ClickHouse) raeumeVergleicheAuf(ctx context.Context) {
+	namen, err := c.texte(ctx, abfrageReste, fmt.Sprintf("SELECT name FROM system.tables WHERE database = currentDatabase() AND name LIKE '%%\\_neustart\\_%%' AND metadata_modification_time <= now() - %d", int(nebenAlter.Seconds())))
+	for _, n := range namen {
+		if t, _, ok := strings.Cut(n, nebenName); ok && BehaeltAlles(t) {
+			err = errors.Join(err, c.conn.Exec(ctx, abfrageReste, "DROP TABLE IF EXISTS "+n+" SYNC"))
+		}
+	}
+	if err != nil {
+		slog.Warn("Liegen gebliebene Vergleichstabellen nicht gelöscht; der nächste Start versucht es wieder", "fehler", err)
+	}
+}
+
+// Reste sucht Zeilen von quelle ab der letzten gemerkten Stelle. ordner ist der Name, unter dem die Stelle steht, format das der Quelle.
+func (c *ClickHouse) Reste(ctx context.Context, ordner, quelle, format string) (Reste, error) {
+	c.vergleicheEinmal.Do(func() { c.raeumeVergleicheAuf(ctx) })
 	var letzte, aktualisiert int64
 	if err := c.conn.QueryRow(ctx, abfrageReste, "SELECT toUnixTimestamp64Milli(argMax(letzte_zeit, aktualisiert)), toInt64(toUnixTimestamp(max(aktualisiert))) FROM verarbeitung_stand WHERE quelle = ?", ordner).Scan(&letzte, &aktualisiert); err != nil {
 		return Reste{}, fmt.Errorf("Letzte Stelle von %s lässt sich nicht lesen: %w", ordner, err)
@@ -77,7 +105,7 @@ func (c *ClickHouse) Reste(ctx context.Context, ordner, quelle string) (Reste, e
 	r := Reste{Seit: time.Unix(aktualisiert, 0)}
 	var teile []string
 	for _, t := range rohTabellen {
-		if !slices.Contains(Spalten[t], "quelle") && quelle != "iris" {
+		if !slices.Contains(Spalten[t], "quelle") && format != "iris" {
 			continue
 		}
 		teile = append(teile, fmt.Sprintf("SELECT toUnixTimestamp64Milli(toDateTime64(max(abgerufen), 3)) AS t FROM %s WHERE %s AND abgerufen >= %s AND %s", t, derQuelle(t, quelle), ms(time.UnixMilli(letzte)), neueTeile(t, r.Seit)))
@@ -93,9 +121,10 @@ func (c *ClickHouse) Reste(ctx context.Context, ordner, quelle string) (Reste, e
 }
 
 // SchreibeNeue ist Schreibe ohne die Zeilen, die in Teilen seit seit schon genauso dastehen, und liefert, wie viele das waren. Alle
-// Zeilen gehören zu einer Quelle.
-func (c *ClickHouse) SchreibeNeue(ctx context.Context, tabelle string, zeilen [][]any, seit time.Time) (schonDa uint64, err error) {
-	if len(zeilen) == 0 || !behaeltAlles(tabelle) {
+// Zeilen gehören zu einer Quelle. wievielte nennt zu jeder Zeile, zum wievielten Mal ihre Antwort sie bringt, ab 1: Steht sie weniger oft
+// da, kommt sie dazu.
+func (c *ClickHouse) SchreibeNeue(ctx context.Context, tabelle string, zeilen [][]any, wievielte []uint32, seit time.Time) (schonDa uint64, err error) {
+	if len(zeilen) == 0 || !BehaeltAlles(tabelle) {
 		return 0, c.Schreibe(ctx, tabelle, zeilen)
 	}
 	spalten := Spalten[tabelle]
@@ -124,30 +153,49 @@ func (c *ClickHouse) SchreibeNeue(ctx context.Context, tabelle string, zeilen []
 	if n == 0 {
 		return 0, c.Schreibe(ctx, tabelle, zeilen)
 	}
-	// ClickHouse vergleicht selbst: So sind die Typen auf beiden Seiten dieselben. Als Text, weil ein Hash über NULL keiner ist
+	fehler := func(err error) error {
+		return fmt.Errorf("Zeilen für %s lassen sich nicht mit den vorhandenen vergleichen: %w", tabelle, err)
+	}
+	// Jeder Vergleich hat seine eigene Tabelle: Eine Quelle und ihr Nachtrag schreiben vielleicht zugleich
+	neben := fmt.Sprintf("%s%s%016x", tabelle, nebenName, rand.Uint64())
+	if err := c.conn.Exec(ctx, abfrageNurNeues, "CREATE TABLE "+neben+" AS "+tabelle+" ENGINE = MergeTree ORDER BY tuple()"); err != nil {
+		return 0, fehler(err)
+	}
+	defer func() { // auch wenn der Verarbeiter gerade endet
+		ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer stop()
+		if weg := c.conn.Exec(ctx, abfrageNurNeues, "DROP TABLE IF EXISTS "+neben+" SYNC"); weg != nil {
+			slog.Warn("Vergleichstabelle nicht gelöscht; ein späterer Start räumt sie weg", "tabelle", neben, "fehler", weg)
+		}
+	}()
+	if err := c.conn.Exec(ctx, abfrageNurNeues, "ALTER TABLE "+neben+" ADD COLUMN wievielte UInt32"); err != nil {
+		return 0, fehler(err)
+	}
 	s := strings.Join(spalten, ", ")
+	b, err := c.conn.roh.PrepareBatch(ctx, "INSERT INTO "+neben+" ("+s+", wievielte)")
+	if err != nil {
+		return 0, fehler(err)
+	}
+	for i, z := range zeilen {
+		if err := b.Append(append(slices.Clone(z), wievielte[i])...); err != nil {
+			b.Abort()
+			return 0, fmt.Errorf("Zeile %d für %s passt nicht zum Schema: %w", i, tabelle, err)
+		}
+	}
+	if err := b.Send(); err != nil {
+		return 0, fehler(err)
+	}
+	// ClickHouse vergleicht selbst: So sind die Typen auf beiden Seiten dieselben. Als Text, weil ein Hash über NULL keiner ist
 	abdruck := "cityHash64(toString(tuple(" + s + ")))"
-	summe := xxhash.Sum64String(quelle)
-	neben := tabelle + "_neustart_" + hex.EncodeToString([]byte{byte(summe >> 24), byte(summe >> 16), byte(summe >> 8), byte(summe)})
-	exec := func(sql string) error {
-		if err := c.conn.Exec(ctx, abfrageNurNeues, sql); err != nil {
-			return fmt.Errorf("Zeilen für %s lassen sich nicht mit den vorhandenen vergleichen: %w", tabelle, err)
-		}
-		return nil
+	mit := " FROM (SELECT *, " + abdruck + " AS _h FROM " + neben + ") AS x LEFT JOIN (SELECT " + abdruck + " AS _h, count() AS _da" + da + " GROUP BY _h) AS y ON y._h = x._h"
+	if err := c.conn.QueryRow(ctx, abfrageNurNeues, "SELECT countIf(wievielte <= _da)"+mit).Scan(&schonDa); err != nil {
+		return 0, fehler(err)
 	}
-	if err := exec("CREATE OR REPLACE TABLE " + neben + " AS " + tabelle + " ENGINE = MergeTree ORDER BY tuple()"); err != nil {
-		return 0, err
+	if schonDa == uint64(len(zeilen)) {
+		return schonDa, nil
 	}
-	if err := c.schreibeNach(ctx, tabelle, neben, zeilen); err != nil {
-		return 0, err
+	if err := c.conn.Exec(ctx, abfrageNurNeues, "INSERT INTO "+tabelle+" ("+s+") SELECT "+s+mit+" WHERE wievielte > _da SETTINGS max_threads = 1"); err != nil { // ein Kern hält die Reihenfolge
+		return 0, fehler(err)
 	}
-	if err := c.conn.QueryRow(ctx, abfrageNurNeues, "SELECT count() FROM "+neben+" WHERE "+abdruck+" IN (SELECT "+abdruck+da+")").Scan(&schonDa); err != nil {
-		return 0, fmt.Errorf("Zeilen für %s lassen sich nicht mit den vorhandenen vergleichen: %w", tabelle, err)
-	}
-	if schonDa < uint64(len(zeilen)) {
-		if err := exec("INSERT INTO " + tabelle + " (" + s + ") SELECT " + s + " FROM " + neben + " WHERE " + abdruck + " NOT IN (SELECT " + abdruck + da + ")"); err != nil {
-			return 0, err
-		}
-	}
-	return schonDa, exec("DROP TABLE " + neben + " SYNC")
+	return schonDa, nil
 }

@@ -66,7 +66,7 @@ func TestKontextZeilenPassenZuClickHouse(t *testing.T) {
 			je[z[0]] = append(je[z[0]], z)
 		}
 		for quelle, zeilen := range je {
-			if n, err := c.SchreibeNeue(ctx, tab, zeilen, beginn); err != nil || (tab != "dwd_warnung") != (n == uint64(len(zeilen))) {
+			if n, err := c.SchreibeNeue(ctx, tab, zeilen, (&buendel{}).wievielte(tab, zeilen), beginn); err != nil || (tab != "dwd_warnung") != (n == uint64(len(zeilen))) {
 				t.Errorf("%s: %d von %d Zeilen von %v standen schon da, %v", tab, n, len(zeilen), quelle, err)
 			}
 		}
