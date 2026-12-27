@@ -194,7 +194,7 @@ func TestIRISAbgebrochen(t *testing.T) {
 		{"mit Rücknahme", [][]any{ausfall, zurueck}, nil, false},
 	} {
 		z := NeueZeitleiste(testTag)
-		_, err := leseIRIS(&abgebrochen{x.zeilen, x.err}, func(zeilen []irisZeile) {
+		_, _, err := leseIRIS(&abgebrochen{x.zeilen, x.err}, 0, func(zeilen []irisZeile) {
 			z.fuegeIRIS(p, "iris", irisIndex(p, testTag, []string{"zug"}), zeilen)
 		})
 		var l Lage
