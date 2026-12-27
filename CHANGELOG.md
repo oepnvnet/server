@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.39 (27.12.2026)
+
 - Weitere Zahlen sind höchstens eine Stunde alt: die älteren Tage der Startseite, die Liste der Gemeinden der API und der Beginn der
   Aufzeichnung. Bisher blieben sie sechs Stunden oder bis Mitternacht, auch wenn alte Tage dazukamen. Antwortet die Datenbank nicht, zeigt
   die Startseite nach einer Stunde einen Fehler statt des letzten Stands.
