@@ -67,6 +67,6 @@ func (d *Dienst) WetterZu(ctx context.Context, f Wetterfrage) ([]WetterOrt, erro
 	if err := rows.Err(); err != nil {
 		return nil, uebersetze(err)
 	}
-	d.inSpeicher(schluessel, aus, d.ortsTag(bis)) // das Fenster kann in den nächsten Tag reichen
+	d.inSpeicher(schluessel, aus, d.ortsTag(von.AddDate(0, 0, -1)), d.ortsTag(bis)) // Fahrten vom Vortag reichen in das Fenster, das Fenster in den nächsten Tag
 	return aus, nil
 }

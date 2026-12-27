@@ -407,7 +407,7 @@ func (d *Dienst) AnlagenUebersicht(ctx context.Context) (*AnlagenUebersicht, err
 	if u.Netz, err = d.bahnhoefeImNetz(ctx, u); err != nil {
 		return nil, err
 	}
-	d.inSpeicher(schluessel, u, d.ortsTag(jetzt))
+	d.inSpeicher(schluessel, u, d.ortsTag(jetzt), d.ortsTag(jetzt))
 	return u, nil
 }
 

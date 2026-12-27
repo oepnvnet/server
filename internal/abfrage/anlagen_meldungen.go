@@ -118,7 +118,7 @@ SELECT anlage_id, toInt64(toUnixTimestamp(abgerufen)), aus, vorher FROM w WHERE 
 	}
 	slices.Reverse(m.Meldungen)
 	m.Meldungen = m.Meldungen[:min(len(m.Meldungen), d.e.AnlagenFeedMax)]
-	d.inSpeicher(schluessel, m, d.ortsTag(jetzt))
+	d.inSpeicher(schluessel, m, d.ortsTag(jetzt), d.ortsTag(jetzt))
 	return m, nil
 }
 

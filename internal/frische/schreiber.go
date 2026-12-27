@@ -277,20 +277,20 @@ func grundform(etag string) string {
 }
 
 // passt meldet, ob If-None-Match den ETag nennt, gleich in welcher gepackten Form.
-func passt(ifNoneMatch, etag string) bool {
-	if ifNoneMatch == "" {
-		return false
-	}
-	if strings.TrimSpace(ifNoneMatch) == "*" {
-		return true
+func passt(ifNoneMatch, etag string) bool { return passend(ifNoneMatch, etag) != "" }
+
+// passend liefert den Eintrag aus If-None-Match, der etag nennt („*“ nennt jeden); leer: keiner.
+func passend(ifNoneMatch, etag string) string {
+	if s := strings.TrimSpace(ifNoneMatch); s == "" || s == "*" {
+		return s
 	}
 	g := grundform(etag)
 	for _, t := range strings.Split(ifNoneMatch, ",") {
 		if grundform(t) == g {
-			return true
+			return strings.TrimSpace(t)
 		}
 	}
-	return false
+	return ""
 }
 
 func finde(w http.ResponseWriter) *schreiber {
@@ -344,7 +344,8 @@ func Setze(w http.ResponseWriter, k Klasse) {
 }
 
 // Vorab nennt den ETag einer Antwort, die sich nicht mehr ändert, aus dem Stand der Daten (version) und der Anfrage, ohne sie zu
-// bauen. Kennt der Browser oder der Proxy ihn schon (If-None-Match), schreibt Vorab 304 und liefert true; der Handler endet dann.
+// bauen. Kennt der Browser oder der Proxy ihn schon (If-None-Match), schreibt Vorab 304 und liefert true; der Handler endet dann. „*“
+// zählt nicht: Ob die Antwort endgültig ist, weiß erst die Rechnung.
 // Sonst trägt ihn die Antwort nur, wenn Tag sie danach als abgeschlossen meldet: Wer ihn hat, hat also etwas Endgültiges. version muss
 // alles nennen, wovon die Antwort außer der Adresse abhängt (Programm, Fahrplan, Regeln).
 func Vorab(w http.ResponseWriter, r *http.Request, version string) bool {
@@ -356,12 +357,13 @@ func Vorab(w http.ResponseWriter, r *http.Request, version string) bool {
 	h.WriteString(version)
 	h.WriteString("\x00" + r.Method + " " + r.URL.Path + "?" + geordneteAbfrage(r.URL.Query()))
 	s.vorab = `"v` + strconv.FormatUint(h.Sum64(), 36) + `"`
-	if !passt(r.Header.Get("If-None-Match"), s.vorab) || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+	bekannt := passend(r.Header.Get("If-None-Match"), s.vorab)
+	if bekannt == "" || bekannt == "*" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		return false
 	}
 	s.abgeschlossen = true
 	s.cacheControl(http.StatusNotModified)
-	s.w.Header().Set("ETag", strings.TrimSpace(strings.Split(r.Header.Get("If-None-Match"), ",")[0]))
+	s.w.Header().Set("ETag", bekannt)
 	s.w.WriteHeader(http.StatusNotModified)
 	s.fertig, s.kopf = true, true
 	return true

@@ -131,7 +131,7 @@ func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechs
 		}
 		if len(evas) == 0 {
 			g.Hinweis = fmt.Sprintf("Für %s liegen keine Gleisangaben der DB (IRIS) vor; sie gibt es nur für Bahnhöfe der DB.", b)
-			d.inSpeicher(schluessel, g, bis)
+			d.inSpeicher(schluessel, g, von, bis)
 			return g, nil
 		}
 		par = append(par, clickhouse.Named("evas", evas))
@@ -189,7 +189,7 @@ func (d *Dienst) GleiswechselIm(ctx context.Context, f Musterfrage) (*Gleiswechs
 	if g.Bahnhof != "" && !g.Gefunden {
 		g.Hinweis = fmt.Sprintf("Für %s liegen im Zeitraum keine Gleisangaben der DB (IRIS) vor.", g.Bahnhof)
 	}
-	d.inSpeicher(schluessel, g, bis)
+	d.inSpeicher(schluessel, g, von, bis)
 	return g, nil
 }
 

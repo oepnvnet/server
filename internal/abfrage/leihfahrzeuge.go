@@ -226,7 +226,7 @@ func (d *Dienst) LeihPunkt(ctx context.Context, f Leihfrage) (*LeihBestand, erro
 		b.Anbieter = append(b.Anbieter, a)
 	}
 	sort.Strings(b.Anbieter)
-	d.inSpeicher(schluessel, b, d.ortsTag(zeit))
+	d.inSpeicher(schluessel, b, d.ortsTag(zeit), d.ortsTag(zeit))
 	return b, nil
 }
 
@@ -290,7 +290,7 @@ func (d *Dienst) LeihKarte(ctx context.Context, f Leihfrage) (*LeihBestand, erro
 		b.Zellen = append(b.Zellen, c)
 	}
 	sort.Slice(b.Zellen, func(i, j int) bool { return b.Zellen[i].Gesamt > b.Zellen[j].Gesamt })
-	d.inSpeicher(schluessel, b, d.ortsTag(zeit))
+	d.inSpeicher(schluessel, b, d.ortsTag(zeit), d.ortsTag(zeit))
 	return b, nil
 }
 
@@ -336,6 +336,6 @@ func (d *Dienst) LeihAmBahnhof(ctx context.Context, f Leihfrage) (*LeihBahnhof, 
 		s.Arten, s.Gesamt = d.summiere(zeilen)
 		aus.Stunden = append(aus.Stunden, s)
 	}
-	d.inSpeicher(schluessel, aus, bis)
+	d.inSpeicher(schluessel, aus, bis, bis)
 	return aus, nil
 }

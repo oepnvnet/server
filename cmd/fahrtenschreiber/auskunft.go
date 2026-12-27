@@ -140,6 +140,7 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 		}
 		var schreiber atomic.Pointer[rekonstruktion.Faktenschreiber]
 		ak.MitInternenRouten(rekonstruktion.FaktenNeuRoute(&schreiber, ed.NeuSchreibenMaxTage))
+		ak.NamenFolgen(true)
 		go func() {
 			// Grenzen im Hintergrund: der Abruf der Gemeinden dauert, die Auskunft antwortet schon
 			g, err := warteAufGebiete(ctx, ed, e.Abruf.Nutzeragent, a.TagDateien, log)
@@ -149,6 +150,9 @@ func befehlAuskunft(e einstellungen.Einstellungen, getenv func(string) string) e
 			}
 			if g.MitGemeinden() {
 				ak.MitGemeinden(func(lat, lon float64) string { return g.Bestimme(lat, lon).Gemeinde })
+			}
+			if !g.MitGemeinden() || !ed.FaktenSchreiben {
+				ak.NamenFolgen(false) // sonst benennt der Faktenschreiber gleich die Stationen
 			}
 			if ctx.Err() == nil {
 				var kal *kalender.Kalender
