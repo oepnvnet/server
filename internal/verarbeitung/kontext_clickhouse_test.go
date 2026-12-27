@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
@@ -54,9 +55,20 @@ func TestKontextZeilenPassenZuClickHouse(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Schliesse()
+	beginn := time.Now()
 	for tab, zeilen := range aus.z {
 		if err := c.Schreibe(ctx, tab, zeilen); err != nil {
 			t.Errorf("%s: %v", tab, err)
+		}
+		// noch einmal, wie nach einem Neustart: In Tabellen, die alles behalten, kommt keine dazu
+		je := map[any][][]any{} // nach Quelle: Ein Bündel hat nur eine
+		for _, z := range zeilen {
+			je[z[0]] = append(je[z[0]], z)
+		}
+		for quelle, zeilen := range je {
+			if n, err := c.SchreibeNeue(ctx, tab, zeilen, (&buendel{}).wievielte(tab, zeilen), beginn); err != nil || (tab != "dwd_warnung") != (n == uint64(len(zeilen))) {
+				t.Errorf("%s: %d von %d Zeilen von %v standen schon da, %v", tab, n, len(zeilen), quelle, err)
+			}
 		}
 	}
 	for _, tab := range []string{"gbfs_fahrzeug", "gbfs_station_status", "gbfs_station", "autobahn_ereignis", "dwd_warnung", "anlage_status", "anlage", "netex_bahnhof", "dokument"} {

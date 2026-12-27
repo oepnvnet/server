@@ -363,7 +363,8 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 		if err := q.ladeNachfolger(ctx, p, z, quelle, plan.Regeln.Fassung); err != nil {
 			return err
 		}
-		ab := time.Unix(int64(z.ladeAb(quelle)), 0).UTC()
+		ab, gelesen := time.Unix(int64(z.ladeAb(quelle)), 0).UTC(), z.gelesenBis(quelle)
+		hoechste := gelesen
 		rows, err := q.CH.Zeilen(ctx, abfrageLadeEchtzeit, `SELECT cityHash64(trip_id), stop_sequence, toUInt32(toUnixTimestamp(abgerufen)),
 			ifNull(toUnixTimestamp(an_zeit), toUInt32(0)), ifNull(toUnixTimestamp(ab_zeit), toUInt32(0)), halt_status, fahrt_status
 			FROM echtzeit_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? ORDER BY trip_id`,
@@ -386,10 +387,14 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 				f, ok = z.nachfolger[aktuell]
 			}
 			if ok {
-				z.Fuege(p, quelle, f, seq, t, an, abz, hst, fst)
+				z.fuegeNach(p, quelle, gelesen, f, seq, t, an, abz, hst, fst)
 			} else {
 				z.mu.Lock()
-				z.unpassend += len(seq)
+				for _, x := range t {
+					if x > gelesen {
+						z.unpassend++
+					}
+				}
 				z.mu.Unlock()
 			}
 			seq, t, an, abz, hst, fst = seq[:0], t[:0], an[:0], abz[:0], hst[:0], fst[:0]
@@ -406,6 +411,7 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 				fertig()
 				aktuell = hash
 			}
+			hoechste = max(hoechste, zeit)
 			seq, t, an, abz, hst, fst = append(seq, sq), append(t, zeit), append(an, int64(x)), append(abz, int64(y)), append(hst, h), append(fst, f)
 		}
 		fertig()
@@ -414,6 +420,7 @@ func (q CHQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitleiste, 
 		if err != nil {
 			return fmt.Errorf("Echtzeit von %s für den %s: %w", quelle, z.Datum, err)
 		}
+		z.merkeGelesen(quelle, hoechste)
 		if err := q.ladeFahrtStatus(ctx, p, z, quelle); err != nil {
 			return err
 		}

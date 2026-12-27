@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -27,6 +28,12 @@ type versionsQuelle interface {
 // inhaltsQuelle liefert die gespeicherten Fahrtinhalte einer GTFS-Quelle (ClickHouse, Speicher).
 type inhaltsQuelle interface {
 	GTFSInhalte(ctx context.Context, quelle string) (map[uint64]struct{}, error)
+}
+
+// pruefend findet Zeilen, die ein abgebrochenes Bündel schon schrieb, und lässt sie beim Wiederholen aus (ClickHouse).
+type pruefend interface {
+	Reste(ctx context.Context, ordner, quelle, format string) (datenbank.Reste, error)
+	SchreibeNeue(ctx context.Context, tabelle string, zeilen [][]any, wievielte []uint32, seit time.Time) (schonDa uint64, err error)
 }
 
 // QuellenStand beschreibt den Fortschritt einer Quelle für Statusseite und Metriken.
@@ -466,6 +473,11 @@ func (v *Verarbeiter) ladeStand(ctx context.Context, z *zustand) error {
 			}
 		}
 	}
+	if p, ok := v.ziel.(pruefend); ok && z.parser != nil {
+		if z.buendel.reste, err = p.Reste(ctx, z.quelle, basis(z.quelle), z.format); err != nil {
+			return err
+		}
+	}
 	z.tag, z.nr, z.gesichert, z.geladen = tag.UTC(), nr, nr, true
 	v.aendere(z.quelle, func(s *QuellenStand) { s.Tag, s.Datensatz = z.tag.Format(time.DateOnly), nr })
 	if ok && !v.beendet(z.quelle, z.tag) {
@@ -696,6 +708,10 @@ func (v *Verarbeiter) sichere(ctx context.Context, z *zustand) error {
 	if err := z.buendel.leere(); err != nil {
 		return err
 	}
+	z.buendel.voll, z.buendel.davor = false, nil // der Datensatz ist zu Ende
+	if r := z.buendel.reste.Bis; !r.IsZero() && z.letzte.After(r.Add(resteNach)) {
+		z.buendel.reste = datenbank.Reste{} // ab hier ist alles neu
+	}
 	if z.leser != nil {
 		if rest, err := z.leser.Rest(); err == nil {
 			z.m.rueckstand.Set(float64(rest))
@@ -721,10 +737,19 @@ func (v *Verarbeiter) sichere(ctx context.Context, z *zustand) error {
 	return nil
 }
 
-// buendel sammelt Zeilen und schreibt sie, sobald max erreicht ist oder sichere aufgerufen wird. Scheitert das
+// resteNach: So weit nach dem jüngsten Rest prüft ein Bündel noch. Die Zeiten der Datensätze einer Quelle steigen fast immer.
+const resteNach = 10 * time.Second
+
+// buendel sammelt Zeilen und schreibt sie, sobald sichere aufgerufen wird, spätestens bei max. Scheitert das
 // Schreiben, gehen dieselben Zeilen nach warten noch einmal hinaus, bis es klappt oder der Verarbeiter endet. Ein
 // Neubeginn ab dem gesicherten Stand schriebe sonst die Tabellen, die vor dem Fehler schon geschrieben waren, ein
 // zweites Mal (#98).
+//
+// Der Stand wandert mit jedem Bündel mit: Nach dem Datensatz, der es fast füllt, ist es fällig. Nur einer, der allein mehr als ein
+// Viertel ausmacht, kann es mittendrin füllen; dann folgt der Stand nach ihm (voll).
+//
+// Endet der Verarbeiter zwischen zwei Tabellen, stehen nach dem Neustart schon Zeilen da. Bis er an ihnen vorbei ist (reste), und
+// bei jedem zweiten Versuch, schreibt er nur, was noch fehlt (pruefend): Auch ein gescheitertes Schreiben kam vielleicht an.
 type buendel struct {
 	ctx    context.Context
 	ziel   datenbank.Ziel
@@ -732,6 +757,9 @@ type buendel struct {
 	zeilen datenbank.Zeilen
 	anzahl int
 	seit   time.Time
+	voll   bool // seit dem letzten Stand ging ein Teil hinaus
+	reste  datenbank.Reste
+	davor  map[string]map[uint64]uint32 // je Tabelle: so oft ging eine Zeile dieses Datensatzes schon hinaus (wievielte)
 	fehler error
 	m      *quellenMetriken
 	quelle string
@@ -746,13 +774,52 @@ func (b *buendel) Fuege(tabelle string, werte ...any) error {
 	b.zeilen.Fuege(tabelle, werte...)
 	b.anzahl++
 	if b.anzahl >= b.max {
-		return b.leere()
+		b.voll = true
+		vorher := maps.Clone(b.zeilen)
+		if err := b.leere(); err != nil {
+			return err
+		}
+		b.merkeDavor(vorher)
 	}
 	return nil
 }
 
+// merkeDavor zählt Zeilen, die mitten in einem Datensatz hinausgingen. Es rechnet je Zeile einen Abdruck, aber nur nach Datensätzen, die
+// allein mehr als ein Viertel eines Bündels ausmachen.
+func (b *buendel) merkeDavor(zeilen datenbank.Zeilen) {
+	for t, zz := range zeilen {
+		if _, kann := b.ziel.(pruefend); !kann || !datenbank.BehaeltAlles(t) {
+			continue
+		}
+		if b.davor == nil {
+			b.davor = map[string]map[uint64]uint32{}
+		}
+		if b.davor[t] == nil {
+			b.davor[t] = make(map[uint64]uint32, len(zz))
+		}
+		for _, z := range zz {
+			b.davor[t][fingerabdruck(z...)]++
+		}
+	}
+}
+
+// wievielte nennt zu jeder Zeile, zum wievielten Mal ihr Datensatz sie bringt, ab 1.
+func (b *buendel) wievielte(tabelle string, zeilen [][]any) []uint32 {
+	bisher, nr := make(map[uint64]uint32, len(zeilen)), make([]uint32, len(zeilen))
+	for i, z := range zeilen {
+		h := fingerabdruck(z...)
+		if _, ok := bisher[h]; !ok {
+			bisher[h] = b.davor[tabelle][h]
+		}
+		bisher[h]++
+		nr[i] = bisher[h]
+	}
+	return nr
+}
+
+// faellig meldet nach einem ganzen Datensatz, ob Zeilen und Stand jetzt hinausgehen.
 func (b *buendel) faellig(abstand time.Duration) bool {
-	return b.anzahl > 0 && time.Since(b.seit) >= abstand
+	return b.voll || b.anzahl > 0 && (time.Since(b.seit) >= abstand || b.anzahl >= b.max-b.max/4)
 }
 
 func (b *buendel) leere() error {
@@ -768,7 +835,7 @@ func (b *buendel) leere() error {
 	// der Plan aus IRIS zuerst: Die Auskunft liest eine Meldung nur mit ihm und suchte ihn später nicht mehr weit genug zurück
 	sort.SliceStable(tabellen, func(i, j int) bool { return tabellen[i] == "iris_plan" && tabellen[j] != "iris_plan" })
 	for _, t := range tabellen {
-		if err := b.wiederhole(ctx, t, len(b.zeilen[t]), func() error { return b.ziel.Schreibe(ctx, t, b.zeilen[t]) }); err != nil {
+		if err := b.schreibe(ctx, t, b.zeilen[t]); err != nil {
 			b.fehler = err
 			return err
 		}
@@ -777,6 +844,25 @@ func (b *buendel) leere() error {
 	}
 	b.anzahl, b.fehler = 0, nil
 	return nil
+}
+
+func (b *buendel) schreibe(ctx context.Context, tabelle string, zeilen [][]any) error {
+	p, kann := b.ziel.(pruefend)
+	seit, pruefe := b.reste.Seit, !b.reste.Bis.IsZero()
+	if !pruefe {
+		seit = time.Now()
+	}
+	return b.wiederhole(ctx, tabelle, len(zeilen), func() error {
+		if !kann || !pruefe {
+			pruefe = true
+			return b.ziel.Schreibe(ctx, tabelle, zeilen)
+		}
+		n, err := p.SchreibeNeue(ctx, tabelle, zeilen, b.wievielte(tabelle, zeilen), seit)
+		if n > 0 && err == nil && b.log != nil {
+			b.log.Info("Zeilen aus einem abgebrochenen Bündel standen schon da", "quelle", b.quelle, "tabelle", tabelle, "zeilen", n, "von", len(zeilen))
+		}
+		return err
+	})
 }
 
 // wiederhole führt schreibe aus, bis es gelingt, und wartet nach jedem Fehler b.warten. Ein Fehler kommt nur zurück,

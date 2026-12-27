@@ -276,3 +276,86 @@ func TestNachfolgerEcht(t *testing.T) {
 		t.Errorf("Fahrplan des Tages: %s", s)
 	}
 }
+
+// Nach jedem Laden am Stück liest ein Tag überlappend. Die Zähler sagen danach dasselbe wie bei einem, der alles auf einmal las (#212).
+// Läuft nur mit FS_TEST_CLICKHOUSE.
+func TestZaehlerZaehlenEinmalEcht(t *testing.T) {
+	adresse := os.Getenv("FS_TEST_CLICKHOUSE")
+	if adresse == "" {
+		t.Skip("FS_TEST_CLICKHOUSE nicht gesetzt")
+	}
+	ctx := context.Background()
+	e := einstellungen.Vorgaben()
+	e.ClickHouse.Adresse, e.ClickHouse.Datenbank = adresse, "fahrtenschreiber_test_zaehler"
+	ch, err := datenbank.Verbinde(ctx, e.ClickHouse, os.Getenv("FS_TEST_CLICKHOUSE_PASSWORT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ch.Schliesse()
+	for _, tab := range []string{"echtzeit_aenderung", "iris_plan", "iris_aenderung"} {
+		if err := ch.Loesche(ctx, tab, "1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := testPlan(t)
+	p.Fahrten[0].Nummer = "101"
+	hashes := slices.Clone(p.fahrtHash)
+	rows, err := ch.Zeilen(ctx, abfrageFahrtStatus, "SELECT cityHash64('F1')")
+	if err != nil || !rows.Next() || rows.Scan(&hashes[0]) != nil {
+		t.Fatal("Hash", err)
+	}
+	rows.Close()
+	p.Indexe(hashes)
+	tag := testTag.Zeit()
+	um := func(h, m int) time.Time { return time.Unix(zeit(p, h, m), 0).UTC() }
+	schreibe := func(tab string, z ...[]any) {
+		t.Helper()
+		if err := ch.Schreibe(ctx, tab, z); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ist := um(8, 5)
+	halt := func(quelle string, t time.Time, trip string, seq uint32) []any {
+		return []any{quelle, t, t, tag, trip, "", seq, "", &ist, (*int32)(nil), &ist, (*int32)(nil), uint8(0), uint8(0)}
+	}
+	plan := func(t time.Time, id, nummer string) []any {
+		soll := um(8, 0)
+		return []any{tag, uint32(1), id, t, "RE", nummer, "", "", "", "", (*time.Time)(nil), &soll, "", "", "", ""}
+	}
+	meldung := func(t time.Time, id string) []any {
+		return []any{tag, uint32(1), id, t, "dp", &ist, "", "", (*time.Time)(nil), "", ""}
+	}
+	plaene := Echtzeitplan{Quellen: []Echtzeitquelle{{Name: "eins", Direkt: true}, {Name: "zwei", Direkt: true}, {Name: "iris", IRIS: true, Klassen: e.Auskunft.IRISEchtzeitKlassen}}}
+	quelle := CHQuelle{CH: ch}
+	lade := func(z *Zeitleiste) string {
+		t.Helper()
+		if err := quelle.LadeEchtzeit(ctx, p, z, plaene); err != nil {
+			t.Fatal(err)
+		}
+		_, unpassend := z.Umfang()
+		return fmt.Sprint(unpassend, z.OhneHalt(), z.Verdraengt(), z.IRISZuordnung())
+	}
+	seq := p.Seq[p.Start[0]]
+	for i, h := range []int{6, 7} {
+		schreibe("echtzeit_aenderung", halt("eins", um(h, 0), "F1", seq), halt("eins", um(h, 1), "F1", 99), halt("eins", um(h, 2), "unbekannt", 1), halt("zwei", um(h, 3), "F1", seq))
+		schreibe("iris_aenderung", meldung(um(h, 4), "a"), meldung(um(h, 4), "b"), meldung(um(h, 4), "spaet"))
+		if i == 0 {
+			schreibe("iris_plan", plan(um(5, 0), "a", "101"), plan(um(5, 0), "b", "999"))
+		}
+	}
+	z := NeueZeitleiste(testTag)
+	lade(z)
+	for i := range 3 {
+		if i == 1 { // Neues kommt dazu, auch ein Plan zu Meldungen, die schon da waren
+			schreibe("echtzeit_aenderung", halt("eins", um(7, 31), "F1", 99), halt("zwei", um(7, 33), "F1", seq))
+			schreibe("iris_plan", plan(um(7, 32), "spaet", "101"))
+		}
+		z.setzeZurueck(map[string]uint32{"eins": uint32(um(6, 0).Unix()), "zwei": uint32(um(6, 0).Unix()), "iris": uint32(um(6, 0).Unix())})
+		if ist, soll := lade(z), lade(NeueZeitleiste(testTag)); ist != soll {
+			t.Fatalf("nach %d-mal Überlappen: %s, am Stück %s", i+1, ist, soll)
+		}
+	}
+	if s := lade(NeueZeitleiste(testTag)); s != "5 map[eins:3 iris:0 zwei:0] map[zwei:3] {4 0 2}" {
+		t.Fatalf("am Stück: %s", s)
+	}
+}

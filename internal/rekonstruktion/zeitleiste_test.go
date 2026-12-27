@@ -284,3 +284,23 @@ func TestVerspaetungUnmoeglich(t *testing.T) {
 		}
 	}
 }
+
+// Nennt eine Antwort einen Halt mehrmals verschieden, gilt die größte Verspätung, gleich in welcher Folge und wie oft die Zeilen
+// ankommen. Fakten und Statistik entstehen daraus und hängen deshalb auch nicht davon ab.
+func TestGleicheAbrufzeitGroessteVerspaetungGilt(t *testing.T) {
+	p := testPlan(t)
+	basis := testTag.Basis(p.Zone)
+	s, _ := p.Positionen(0)
+	soll := basis + int64(p.An[s+1])
+	for _, folge := range [][]int64{{60, 120, 60}, {60, 120}, {120, 60}, {120, 60, 60, 120}, {60, 60, 120}} {
+		z := NeueZeitleiste(testTag)
+		for _, v := range folge { // wie ClickHouse: in mehreren Stücken und beliebiger Folge
+			z.FuegePositionen(p, "rt", 0, []int32{1}, []uint32{uint32(zeit(p, 7, 0))}, []int64{soll + v}, []int64{0}, []uint8{0}, []uint8{0})
+		}
+		var l Lage
+		z.Lage(p, 0, basis, Ist, &l)
+		if n, _ := z.Umfang(); l.An[1]-soll != 120 || n != 2 {
+			t.Errorf("%v: %+d s, %d Angaben", folge, l.An[1]-soll, n)
+		}
+	}
+}
