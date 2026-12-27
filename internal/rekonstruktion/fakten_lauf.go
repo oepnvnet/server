@@ -384,7 +384,8 @@ func (fs *Faktenschreiber) schreibeRunde(ctx context.Context, r *faktenRunde, ta
 		// Die mit der letzten Ankunft warten, bis er geschlossen ist: So schließen die Fakten nie einen Tag, der noch nachlädt.
 		neuBis = min(neuBis, k.z.geladen.Unix()-puffer, ende-1)
 		// Nicht, während er nachlädt: Scheitert das, fehlt ein Teil (schreibeTag prüft es danach noch einmal).
-		if !ruhig || !k.z.bestaetigt.Load() || neuBis < stand.Bis {
+		// Ist der Tag vorbei, schließt er gleich, mit einem Stand, bei dem nichts mehr dazukam: Bis dahin wird nichts mehr endgültig.
+		if !ruhig || !k.z.bestaetigt.Load() || neuBis < stand.Bis || a.vorbei(p, tag) {
 			neuBis = stand.Bis
 		}
 	}

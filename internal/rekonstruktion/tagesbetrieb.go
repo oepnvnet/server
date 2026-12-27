@@ -16,8 +16,8 @@ import (
 // am Stück (ladeFaellige, einer nach dem anderen) und Fahrplan und Vorladen.
 //
 // Offen ist ein Tag, bis seine letzte Fahrt und auskunft.verspaetung_puffer vorbei sind, mindestens bis zum Ende des Folgetags:
-// Fernbusse fahren bis 68:55. Dann lädt er ein letztes Mal am Stück, danach noch einmal nach, und schließt. Gelingt das bis auskunft.echtzeit_abschluss_frist
-// nicht, schließt er mit dem, was er hat.
+// Fernbusse fahren bis 68:55. Dann lädt er am Stück, bis dabei keine Zeile für ihn dazukommt, und schließt (beobachte): Mehr sähe auch
+// ein frischer Dienst nicht. Gelingt das bis auskunft.echtzeit_abschluss_frist nicht, schließt er mit dem, was er hat.
 
 // versuch zählt, wie oft etwas hintereinander scheiterte, und nennt den nächsten Zeitpunkt dafür.
 type versuch struct {
@@ -211,9 +211,9 @@ func (a *Auskunft) halteGanzAn() (weiter func()) {
 	return a.ganzMu.Unlock
 }
 
-// ladeFaellige schließt Tage, die vorbei und nach ihrem Ende am Stück geladen sind und danach noch einmal nachluden, und lädt höchstens einen offenen Tag am Stück neu: einen, dessen letztes Laden
-// auskunft.echtzeit_ganz_takt her ist oder dem es zum Schließen noch fehlt. Tage ohne Fehlversuch gehen vor, dann der älteste
-// Stand. versucht: Ein Tag war dran.
+// ladeFaellige lädt höchstens einen offenen Tag am Stück neu: einen, dessen letztes Laden auskunft.echtzeit_ganz_takt her ist, oder
+// einen, der vorbei ist; der schließt damit, wenn dabei nichts dazukam. Tage ohne Fehlversuch gehen vor, dann der älteste Stand.
+// Wessen Frist um ist, der schließt mit dem, was er hat. versucht: Ein Tag war dran.
 func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) {
 	a.ganzMu.Lock()
 	defer a.ganzMu.Unlock()
@@ -236,11 +236,9 @@ func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) 
 		zu := !jetzt.Before(ab)
 		v := a.stand(z.Datum, tagAmStueck)
 		switch {
-		case zu && !z.geladen.Before(ab): // die Frist zählt ab dem Laden: Ein Tag, der erst nach ihr zum ersten Mal lädt, soll noch nachholen
-			a.schliesse(p, z, true, !jetzt.Before(z.geladen.Add(a.e.EchtzeitAbschlussFrist.D())))
-		case zu && v.fehler > 0 && !jetzt.Before(ab.Add(a.e.EchtzeitAbschlussFrist.D())):
-			a.log.Warn("Tag schließt mit dem, was er hat: Er ließ sich bis auskunft.echtzeit_abschluss_frist nicht am Stück laden", "tag", z.Datum.String(), "fehler", v.text)
-			a.schliesse(p, z, false, true)
+		case zu && v.fehler > 0 && !jetzt.Before(spaeter(ab, z.anfang).Add(a.e.EchtzeitAbschlussFrist.D())): // wer erst danach in den Speicher kam, bekommt sie ganz
+			a.log.Warn("Tag schließt mit dem, was er hat: Bis auskunft.echtzeit_abschluss_frist lud er nicht in Ruhe am Stück", "tag", z.Datum.String(), "fehler", v.text)
+			a.schliesse(p, z, !z.geladen.Before(ab))
 		case (zu || jetzt.Sub(z.geladen) >= a.e.EchtzeitGanzTakt.D()) && !jetzt.Before(v.naechster):
 			dran = append(dran, kandidat{z, v.fehler})
 		}
@@ -256,6 +254,10 @@ func (a *Auskunft) ladeFaellige(ctx context.Context) (versucht bool, err error) 
 			return true, ctx.Err()
 		}
 		a.scheitert(x.z.Datum, tagAmStueck, err)
+		if errors.Is(err, errUnruhig) {
+			a.log.Info("Ein Tag schließt noch nicht: Während er lud, kam noch Echtzeit für ihn an", "tag", x.z.Datum.String())
+			return true, nil
+		}
 		return true, err
 	}
 	a.gelingt(x.z.Datum, tagAmStueck)
@@ -268,23 +270,48 @@ func (a *Auskunft) setzeGanzStop(stop context.CancelCauseFunc) {
 	a.mu.Unlock()
 }
 
-// schliesse schließt einen Tag, wenn er gerade nicht nachlädt und sein letztes Nachladen gelang; sonst ist er beim nächsten Mal dran.
-// Nach Ablauf der Frist (frist) schließt er in jedem Fall: Ein Nachladen, das noch läuft oder hängt, bricht dafür ab. ganz: Er ist nach
-// seinem Ende am Stück geladen.
-func (a *Auskunft) schliesse(p *Fahrplan, z *Zeitleiste, ganz, frist bool) {
-	if !z.laden.TryLock() {
-		if !frist {
-			return
+func spaeter(x, y time.Time) time.Time {
+	if x.After(y) {
+		return x
+	}
+	return y
+}
+
+// errUnruhig: Der Tag lud am Stück, aber dabei kam noch etwas für ihn an.
+var errUnruhig = errors.New("während er lud, kam noch Echtzeit für ihn an")
+
+// beobachte merkt sich, welche Zeilen es für den Tag d gibt. unveraendert meldet später, ob es noch dieselben sind. Dann hat ein Laden
+// am Stück dazwischen alles auf einmal gesehen, gleich in welcher Folge es liest und zuordnet. Lässt sich das nicht feststellen, gilt es
+// als nein.
+func (a *Auskunft) beobachte(ctx context.Context, p *Fahrplan, d Datum) (unveraendert func() bool) {
+	umfang := func() (string, bool) {
+		ctx, stop := context.WithTimeout(ctx, a.e.TagLadenZeitlimit.D())
+		defer stop()
+		s, err := a.q.EchtzeitUmfang(ctx, p, d, a.echtzeit)
+		if err != nil && ctx.Err() == nil {
+			a.log.Warn("Nicht festzustellen, ob für einen Tag noch Echtzeit ankommt; er bleibt offen und lädt noch einmal", "tag", d.String(), "fehler", err)
 		}
+		return s, err == nil
+	}
+	vorher, ok := umfang()
+	return func() bool {
+		if !ok {
+			return false
+		}
+		nachher, ok := umfang()
+		return ok && nachher == vorher
+	}
+}
+
+// schliesse schließt einen Tag, dessen Frist um ist. Ein Nachladen, das noch läuft oder hängt, bricht dafür ab. ganz: Er ist nach seinem
+// Ende am Stück geladen.
+func (a *Auskunft) schliesse(p *Fahrplan, z *Zeitleiste, ganz bool) {
+	if !z.laden.TryLock() {
 		z.haltAn()
 		z.laden.Lock()
 	}
 	defer z.laden.Unlock()
-	gut := ganz && z.bestaetigt.Load() // erst hier: Bis eben lud er vielleicht nach
-	if !gut && !frist {
-		return
-	}
-	a.schliesseAb(p, z, gut)
+	a.schliesseAb(p, z, ganz && z.bestaetigt.Load()) // erst hier: Bis eben lud er vielleicht nach
 	a.gelingt(z.Datum, tagAmStueck)
 	a.gelingt(z.Datum, tagNachladen)
 }
@@ -321,23 +348,36 @@ func (z *Zeitleiste) warteAufNachladen(ctx context.Context, hoechstens time.Dura
 //
 // Während er liest, lädt z weiter nach. Was dabei dazukam, holt er nach, bevor er an die Stelle von z tritt; so lange lädt z
 // nicht mehr nach. Sonst ginge es zurück. Was erst beim Tausch kommt, bringt das nächste Nachladen (bestaetigt).
+//
+// Ist der Tag vorbei und kam in der Zeit nichts dazu, schließt er dabei; sonst kommt errUnruhig, und er lädt später noch einmal.
 func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) error {
 	start, beginn := time.Now(), a.jetzt()
 	ab := nachholAb(p, z, beginn)
 	neu := NeueZeitleisteMit(z.Datum, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
+	vorbei := !beginn.Before(a.vorbeiAb(p, z.Datum))
+	unveraendert := func() bool { return false }
+	if vorbei {
+		unveraendert = a.beobachte(ctx, p, z.Datum)
+	}
 	if err := a.ladeEchtzeit(ctx, p, neu); err != nil {
 		return fmt.Errorf("Der %s ließ sich nicht am Stück laden, er behält seinen Stand: %w", z.Datum, err)
 	}
-	neu.geladen = beginn
+	neu.geladen, neu.anfang = beginn, z.anfang
 	neu.setzeDoppelte(p, p.doppelteAm(z.Datum))
 	z.haltAn()
 	z.laden.Lock()
 	defer z.laden.Unlock()
-	if err := a.holeNach(ctx, p, neu, ab); err != nil {
-		z.abgeloest.Store(false)
-		return fmt.Errorf("Der %s ist am Stück geladen, aber nicht, was dabei dazukam; er behält seinen Stand: %w", z.Datum, err)
+	zu := unveraendert() // erst hier: z lädt nicht mehr nach und kennt nichts, was neu fehlt
+	if !zu {
+		if err := a.holeNach(ctx, p, neu, ab); err != nil {
+			z.abgeloest.Store(false)
+			return fmt.Errorf("Der %s ist am Stück geladen, aber nicht, was dabei dazukam; er behält seinen Stand: %w", z.Datum, err)
+		}
 	}
 	neu.Straffe()
+	if zu {
+		a.schliesseAb(p, neu, true)
+	}
 	a.mu.Lock()
 	if a.p == p && a.tage[z.Datum] == z {
 		a.tage[z.Datum] = neu
@@ -349,6 +389,9 @@ func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) err
 	zeilen, _ := neu.Umfang()
 	vorher, _ := z.Umfang()
 	a.log.Info("Echtzeit eines Tages am Stück neu geladen", "tag", z.Datum.String(), "aenderungen", zeilen, "vorher", vorher, "millisekunden", time.Since(start).Milliseconds())
+	if vorbei && !zu {
+		return errUnruhig
+	}
 	return nil
 }
 
@@ -361,8 +404,7 @@ const nachholenHoechstens = time.Minute
 const ueberlappung = 30 * time.Minute
 
 // nachholAb liefert je Quelle, ab wann nach einem Laden am Stück nachzuholen ist, das bei beginn zu lesen begann: ueberlappung vor dem
-// Stand, den z hat, höchstens vor beginn, und spätestens ab der letzten Soll-Ankunft des Tages. Danach kommt nur noch wenig, und es
-// entscheidet über Fakten, die gleich endgültig werden.
+// Stand, den z hat, höchstens vor beginn, und spätestens ab der letzten Soll-Ankunft des Tages. Danach kommt nur noch wenig.
 func nachholAb(p *Fahrplan, z *Zeitleiste, beginn time.Time) map[string]uint32 {
 	ab, ende := z.staende(), z.Datum.Basis(p.Zone)+int64(p.TagesEnde(z.Datum))
 	for quelle, t := range ab {
@@ -386,20 +428,12 @@ func (a *Auskunft) holeNach(ctx context.Context, p *Fahrplan, neu *Zeitleiste, a
 }
 
 // holeRest macht einen zum ersten Mal geladenen Tag so vollständig wie einen, der am Stück neu lud (ladeGanz): Es holt nach, was ankam,
-// während er las. Was dabei kommt, bringt das nächste Nachladen (bestaetigt). Lädt er nicht mehr nach (zu), holt es auch das gleich.
-// Scheitert es, bleibt der Tag offen, und es müssen ebenso viele Nachladen gelingen (nochNach), bis er schließt oder Fakten endgültig
-// werden, längstens bis auskunft.echtzeit_abschluss_frist.
-func (a *Auskunft) holeRest(ctx context.Context, p *Fahrplan, z *Zeitleiste, zu bool) error {
-	mal := 1
-	if zu {
-		mal = 2
-	}
-	ab := nachholAb(p, z, z.geladen)
-	for i := range mal {
-		if err := a.holeNach(ctx, p, z, ab); err != nil {
-			z.nochNach = 1 - i
-			return fmt.Errorf("Der %s ist geladen, aber nicht, was dabei dazukam: %w", z.Datum, err)
-		}
+// während er las. Was dabei kommt, bringt das nächste Nachladen (bestaetigt). Scheitert es, müssen zwei gelingen (nochNach), bis Fahrten
+// endgültig werden.
+func (a *Auskunft) holeRest(ctx context.Context, p *Fahrplan, z *Zeitleiste) error {
+	if err := a.holeNach(ctx, p, z, nachholAb(p, z, z.geladen)); err != nil {
+		z.nochNach = 1
+		return fmt.Errorf("Der %s ist geladen, aber nicht, was dabei dazukam: %w", z.Datum, err)
 	}
 	return nil
 }

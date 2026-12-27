@@ -176,6 +176,7 @@ type fremdStand struct {
 	linie      map[string]string       // route_id → Linienname aus der Fahrt-Quelle
 	halt       map[string][]int32      // fremder Halt → Halte des Fahrplans (leer: keiner)
 	zeilen     int
+	gelesen    uint32 // höchste Abrufzeit der Zeilen, die ordneZu bekam
 	verworfen  int
 	abgelegt   int
 	endgueltig map[string]bool                 // Fahrten mit Sollfahrt ohne eindeutigen Treffer: neue Zeilen werden abgelegt
