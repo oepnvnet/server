@@ -15,14 +15,14 @@ func TestAPIAbfahrtUndFahrt(t *testing.T) {
 	a := testAuskunft(t) // 8:15; F4 (Bus 4, E 8:16 → D 8:35) fällt aus
 	a.p.Fahrten[3].Nummer = "0044"
 	ctx := context.Background()
-	ab, _, err := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, 10), 0), time.Hour, false, "")
+	ab, _, _, err := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, 10), 0), time.Hour, false, "")
 	if err != nil || len(ab) != 2 || ab[0].Status != "faellt_aus" || ab[1].Status != "unbekannt" || ab[1].Tatsaechlich != nil {
 		t.Fatalf("Abfahrten an der Ecke: %+v %v", ab, err)
 	}
-	if z, _, _ := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, 10), 0), time.Hour, false, "zug"); len(z) != 0 {
+	if z, _, _, _ := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, 10), 0), time.Hour, false, "zug"); len(z) != 0 {
 		t.Errorf("verkehrsmittel=zug nennt Busse: %+v", z)
 	}
-	f, err := a.APIFahrt(ctx, ab[0].Fahrt, "", "")
+	f, _, err := a.APIFahrt(ctx, ab[0].Fahrt, "", "")
 	if err != nil || f == nil || !f.FaelltAus || f.Von != "Ecke" || f.Nach != "Dorf" || len(f.Halte) != 2 {
 		t.Fatalf("Fahrt %s: %+v %v", ab[0].Fahrt, f, err)
 	}
@@ -31,25 +31,25 @@ func TestAPIAbfahrtUndFahrt(t *testing.T) {
 	}
 	tag := testTag.Zeit().Format(time.DateOnly)
 	for _, zug := range []string{"Bus 4 44", "bus4 44", "44"} { // Linie und Nummer, ohne Leerzeichen, nur die Nummer
-		if g, err := a.APIFahrt(ctx, "", zug, tag); err != nil || g == nil || g.Fahrt != ab[0].Fahrt {
+		if g, _, err := a.APIFahrt(ctx, "", zug, tag); err != nil || g == nil || g.Fahrt != ab[0].Fahrt {
 			t.Errorf("%q: %+v %v", zug, g, err)
 		}
 	}
 	for _, zug := range []string{"Bus 6 44", "Bus 4", "4"} {
-		if g, err := a.APIFahrt(ctx, "", zug, tag); g != nil || err != nil {
+		if g, _, err := a.APIFahrt(ctx, "", zug, tag); g != nil || err != nil {
 			t.Errorf("%q ist kein Zug: %+v %v", zug, g, err)
 		}
 	}
 	// F6 (Plan 8:30) fährt 20 min später: Ab 8:40 steht er noch da, ab 8:55 nicht mehr
 	fuegeEchtzeit(t, a, 5, 1200, 1200, 0)
 	for minute, n := range map[int]int{40: 1, 55: 0} {
-		if z, _, err := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, minute), 0), 10*time.Minute, false, ""); err != nil || len(z) != n || n == 1 && (*z[0].VerspaetungMin != 20 || z[0].Status != "faehrt") {
+		if z, _, _, err := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, minute), 0), 10*time.Minute, false, ""); err != nil || len(z) != n || n == 1 && (*z[0].VerspaetungMin != 20 || z[0].Status != "faehrt") {
 			t.Errorf("ab 8:%d: %+v %v", minute, z, err)
 		}
 	}
 	// Tage außerhalb des Fahrplans sind ein eigener Fehler, der den Zeitraum nennt
 	var ohne ErrOhneFahrplan
-	if _, _, err := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, 10), 0).AddDate(1, 0, 0), time.Hour, false, ""); !errors.As(err, &ohne) {
+	if _, _, _, err := a.APIAbfahrten(ctx, "Ecke", time.Unix(zeit(a.p, 8, 10), 0).AddDate(1, 0, 0), time.Hour, false, ""); !errors.As(err, &ohne) {
 		t.Errorf("in einem Jahr: %v", err)
 	}
 }

@@ -1039,7 +1039,7 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 | Klasse | Cache-Control (Vorgaben) | Routen |
 |---|---|---|
 | abgeschlossen | `public, max-age=86400, stale-while-revalidate=604800` (`auskunft.cache_abgeschlossen`, `cache_abgeschlossen_veraltet`) | Klasse „nach Tag“ über abgeschlossene Tage |
-| nach Tag | wie „laufend“, über abgeschlossene Tage wie „abgeschlossen“ | `/karte/tafel` (Fenster vor gestern), `/reise/einzeln` (Vortag bis Ende von `max_reisedauer` vor gestern), `/karte/lage`, `/karte/halt`, `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), `/karte/anschluesse` (`bis` vor gestern), `/karte/fahrzeuge/…` und `/karte/fahrzeug` (mit `zeit` vor gestern; der laufende Stand gilt genau bis zum nächsten: `max-age` bis dahin, `stale-while-revalidate` höchstens 5 s), `/karte/prognosen`, `/muster/zahlen`, `/muster/zusammenhang` (`tag` abgeschlossen bzw. fest), `/vorschau.png`, `/teilen/{z}/vorschau.png` (Zeitraum vor heute) |
+| nach Tag | wie „laufend“, aus endgültigen Tagen wie „abgeschlossen“ | `/karte/tafel`, `/reise/einzeln`, `/karte/lage`, `/karte/halt`, `/karte/anschluesse`, `/karte/prognosen`, `/karte/fahrzeuge/…`, `/karte/fahrzeug`, `/karte/linie/fahrzeuge`, `/karte/ausfaelle/…` (der laufende Stand gilt genau bis zum nächsten: `max-age` bis dahin, `stale-while-revalidate` höchstens 5 s), `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), aus den Fakten `/zug`, `/linie`, `/muster/zahlen`, `/muster/zusammenhang`, `/vorschau.png`, `/teilen/{z}/vorschau.png` (Tag seit fünf Minuten und `editor.zwischenspeicher` abgeschlossen) |
 | laufend | `public, max-age=5, stale-while-revalidate=30` (`auskunft.cache_laufend`, `cache_laufend_veraltet`) | `/start/zahlen`, `/start/live`, `/karte/konfig`, `/karte/warnungen` |
 | Minute | `public, max-age=60, stale-while-revalidate=60` | `/erkunden/…`, `/muster/…` (POST), `/editor/…`, `/muster/nutzung`, `/muster/anlagen/uebersicht`, `/muster/anlagen/meldungen` |
 | Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/api/v1/openapi.json`, `/reise/zeiten` (Ergebnis bis gestern; mit Tagen, die sich noch ändern, höchstens 15 Minuten ab deren Rechnung), `/muster/zusammenhaenge`, `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
@@ -1050,10 +1050,15 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 
 - `/api/v1/…`: über abgeschlossene Tage wie „abgeschlossen“, sonst genau so lange, wie die Antwort im Zwischenspeicher der
   API noch gilt (15 s bis 30 min).
-- ETag abgeschlossener Tage ohne Rechnung: Tafel, Reise und Karte über abgeschlossene Tage bilden ihren ETag aus
-  Fassung des Programms, Fahrplan und Stand der Tagesdateien (`tag_dateien_stand`, Echtzeitplan, Raster) und der
-  Anfrage. Kennt der Browser oder der Proxy diesen Stand, antwortet die Auskunft 304, bevor sie etwas rechnet. Andere
-  Antworten bekommen einen ETag aus ihrem Inhalt (xxhash).
+- Endgültig ist eine Antwort aus der Echtzeit nur, wenn alle ihre Betriebstage abgeschlossen und vollständig waren, als die Rechnung
+  sie zum ersten Mal las, gleich nach welchem Datum jemand fragt (`internal/rekonstruktion/herkunft.go`). Ein alter Tag, dessen
+  Nachholen scheiterte, und ein Tag, der erst während der Rechnung schließt, ergeben eine vorläufige Antwort. Die Speicher im Dienst
+  halten dasselbe fest: Lagen, einzelne Reisen, Prognosen und vergangene Stände der Fahrzeugkarte aus offenen Tagen rechnen neu, sobald
+  einer dieser Tage neue Meldungen hat oder schließt, höchstens einmal je Minute und nur, wenn jemand fragt. Reisen über mehrere Tage
+  gelten vorläufig 15 Minuten, längstens bis einer ihrer Tage schließt.
+- ETag ohne Rechnung: Tafel, Reise, Lage und Fahrzeuge aus endgültigen Tagen bilden ihren ETag aus Fassung des Programms, Fahrplan und
+  Stand der Tagesdateien (`tag_dateien_stand`, Echtzeitplan, Raster) und der Anfrage. Kennt der Browser oder der Proxy ihn, antwortet die
+  Auskunft 304, bevor sie etwas rechnet. Alle anderen Antworten bekommen einen ETag aus ihrem Inhalt (xxhash).
 - Gepackte Antworten mit festem ETag bleiben bis `auskunft.antworten_gepackt_mb` (64 MB) im Speicher (Zähler
   `fahrtenschreiber_zwischenspeicher_*{speicher="gepackt"}`), damit dieselbe große Antwort nicht jedes Mal neu gepackt
   wird.

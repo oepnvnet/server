@@ -39,6 +39,12 @@ in Konfiguration, Datenformat oder API.
   den Tag vor ihm. Beides wartet jetzt auf Mitternacht.
 - Fehlt einer Tagesdatei wegen geänderter Sollzeiten die Echtzeit einzelner Fahrten, entsteht sie neu, sobald Fakten, eine Reise oder die
   Prognosen den Tag brauchen.
+- Karte, Tafel, Anschlüsse, Fahrzeuge, Reisen und Prognosen gelten nur dann einen Tag lang, wenn alle Tage dahinter schon abgeschlossen
+  waren, als die Rechnung begann. Bisher entschied das Datum: Ein alter Tag, der noch nachlud, oder einer, der während der Rechnung
+  schloss, blieb mit falschen Zeiten einen Tag lang in Browser und Proxy und im Dienst selbst noch länger. Antworten aus offenen Tagen
+  rechnet der Dienst neu, sobald sich einer davon ändert.
+- Zahlen eines eben abgeschlossenen Tages gelten erst einige Minuten danach für länger, auch in den Vorschaubildern.
+- Die Karte nennt Halte und Abschnitte mit gleich vielen Fahrten immer in derselben Reihenfolge.
 - Ein Absturz beim Rechnen der Karte, der Fahrzeuge oder einer von mehreren Abfragen einer Seite ist nur noch ein Fehler dieser Anfrage
   und beendet nicht mehr den Dienst (#205).
 
