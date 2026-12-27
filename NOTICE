@@ -29,3 +29,9 @@ Drittanbieter-Software
 ----------------------
 Die Abhängigkeiten stehen in go.mod und behalten ihre eigenen Lizenzen. Die eingebettete Schrift Archivo
 steht unter der SIL Open Font License (internal/abfrage/schrift/OFL.txt).
+
+Daten unter eigener Lizenz
+--------------------------
+internal/umwelt/tabellen/osm.csv enthält Zahlen aus OpenStreetMap: © OpenStreetMap-Mitwirkende, Open Database License (ODbL) 1.0
+(https://opendatacommons.org/licenses/odbl/1-0/). Die Tabelle steht unter der ODbL, nicht unter der AGPL. Die Zuordnung zu Gemeinden
+nutzt VG250, © GeoBasis-DE / BKG, dl-de/by-2-0.

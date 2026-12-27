@@ -2991,7 +2991,7 @@ einmal je Takt (etwa die Stationsliste eines DWD-Verzeichnisses).
 | `dwd_radolan` | Radarniederschlag RADOLAN RW je Stunde auf dem 1-km-Raster, jede Zelle mit Niederschlag | 06.10.2026 | je Stunde eine Datei, 40 min nach der Stunde | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `dwd_warnwetter` | Meldungen der WarnWetter-App (Glätte, Nebel, Schnee, Hagel …) mit Ort und Zeit | 06.10.2026 | je Tag eine Datei, zwei Tage später kurz nach Mitternacht UTC; manche Tage sind leer (01.11.2026) | CC BY 4.0, „Deutscher Wetterdienst“ |
 | `dwd_sicht` | Sichtweite (Nebel) je Station und Stunde (205 Stationen) | 06.10.2026 | montags 11:30, September bis April; nur „recent“ (rund 550 Tage, bis gestern) | CC BY 4.0, „Deutscher Wetterdienst“ |
-| `smard` | Netzlast, Erzeugung aus Wind an Land, auf See und Photovoltaik in Deutschland je Stunde (Flächenreihe, Gebiet `00`) | 06.10.2026 | täglich 06:40 die letzten zwei Wochen je Reihe (12 Abrufe); ohne Großhandelspreis, dessen Lizenz prüft der Anbieter noch | CC BY 4.0, „Bundesnetzagentur \| SMARD.de“ |
+| `smard` | Netzlast, Erzeugung aus Wind an Land, auf See und Photovoltaik in Deutschland je Stunde (Flächenreihe, Gebiet `00`) | 06.10.2026 | täglich 06:40 die letzten zwei Wochen je Reihe (12 Abrufe); ohne Großhandelspreis, siehe „SMARD-Großhandelspreis“ | CC BY 4.0, „Bundesnetzagentur \| SMARD.de“ |
 | `destatis_gemeinden` | je Gemeinde Fläche, Einwohner, Einwohner je km², Grad der Verstädterung, Mittelpunkt (Profil) | Stand 31.12.2025 | dienstags 05:10, eine Datei (1,9 MB), neu je Quartal | Quellenangabe Pflicht: „Statistisches Bundesamt (Destatis), Gemeindeverzeichnis-Informationssystem GV-ISys“; Änderungen kenntlich machen |
 | `rki_gisd` | Deprivationsindex je Gemeinde und Kreis, Wert und Quintil (Profil) | Stand 2023 | dienstags 05:20 mit ETag, eine Datei (33 MB), neu einmal im Jahr | CC BY 4.0, „Robert Koch-Institut“ |
 | `dwd_phaenologie` | Blattverfärbung und Blattfall von Rotbuche und Stiel-Eiche je Meldestation | 06.10.2026 | täglich 07:00 | CC BY 4.0, „Deutscher Wetterdienst“ |
@@ -3003,6 +3003,7 @@ einmal je Takt (etwa die Stationsliste eines DWD-Verzeichnisses).
 | `rki` | Viruslast im Abwasser je Kläranlage und Tag (AMELAG); Influenzafälle und Arztbesuche wegen Atemwegserkrankungen je Land und Woche | 06.10.2026 | täglich 06:20 mit ETag, neu meist einmal die Woche | CC BY 4.0, „Robert Koch-Institut“; keine Seite zeigt es (`umwelt_quelle.oeffentlich = 0`), bis der Betreiber das Ergebnis gesehen hat |
 | `kalender` (gerechnet) | Zeitumstellung, Fahrplanwechsel, Zahltag (letzter Bankarbeitstag: Gehälter und Renten), Black Friday, Adventszeit und -samstage, Karneval; je Land Feiertage, Schulferien, Brückentage; je Kreis Sonnenaufgang, -untergang, Ende der Dämmerung und Tageslicht in Minuten | 06.10.2026 bis heute + `kalender_vorlauf_tage` (400) | Umweltlauf einmal am Tag; Feiertage und Ferien zwei Abrufe je Jahr bei der OpenHolidays API | gerechnet; „OpenHolidays API“ |
 | `inkar` | je Kreis Pkw je 1.000 Einwohner, Haushaltseinkommen je Einwohner und Monat, Anteil der Ein- und Auspendler, Weg zur nächsten Haltestelle, Fahrzeit mit dem Pkw zum nächsten Fernbahnhof (Profil) | Stand 2022 bis 2024, Ausgabe 07/2025 | Umweltlauf, aus der eingebauten Tabelle `inkar.csv` | dl-de/by-2.0, „BBSR Bonn 2025“; Auswahl, gerundet |
+| `osm` | je Gemeinde die Zahl der Bahnübergänge und der Ampelanlagen (Profil) | Stand 26.12.2026 | Umweltlauf, aus der eingebauten Tabelle `osm.csv` | ODbL 1.0, „© OpenStreetMap-Mitwirkende“; Gemeinden „© GeoBasis-DE / BKG“ (dl-de/by-2-0) |
 | `hand_streiks`, `hand_messen`, `hand_konzerte`, `hand_semester` | Tabellen von Hand, siehe unten | 06.10.2026 | Umweltlauf | eigene Zusammenstellung, Quelle je Zeile |
 
 Jede Seite, die Werte zeigt, nennt die Namensnennung aus `umwelt_quelle` (`namensnennung`, `lizenz`, `bedingungen`).
@@ -3072,7 +3073,7 @@ Stellen), `substring(ags, 1, 5)` (Kreis), `substring(ags, 1, 2)` (Land; `'00'` i
 Merkmale in `umwelt_profil`: `flaeche_km2`, `einwohner`, `einwohner_je_km2`, `verstaedterung` (1 dicht, 2 mittel, 3
 gering besiedelt), `mitte_lat`, `mitte_lon` (Destatis, je Gemeinde); `gisd_wert`, `gisd_quintil` (RKI, je Gemeinde und
 Kreis); `pkw_je_1000`, `haushaltseinkommen_euro`, `einpendler_prozent`, `auspendler_prozent`, `haltestelle_entfernung_m` (zur
-nächsten Haltestelle mit mindestens 20 Abfahrten am Tag), `pkw_min_fernbahnhof` (INKAR, je Kreis). Größen in `umwelt_gebiet`: `netzlast_mwh`, `wind_land_mwh`, `wind_see_mwh`, `photovoltaik_mwh` (SMARD),
+nächsten Haltestelle mit mindestens 20 Abfahrten am Tag), `pkw_min_fernbahnhof` (INKAR, je Kreis); `bahnuebergaenge`, `ampeln` (OpenStreetMap, je Gemeinde). Größen in `umwelt_gebiet`: `netzlast_mwh`, `wind_land_mwh`, `wind_see_mwh`, `photovoltaik_mwh` (SMARD),
 `influenza_faelle`, `influenza_inzidenz`, `are_konsultationen_je_100000` (RKI, je Land und Woche), `sonnenaufgang_min`,
 `sonnenuntergang_min`, `daemmerung_ende_min`, `tageslicht_min` (Kalender, je Kreis). Größen in `umwelt_punkt`: `sichtweite_m` (DWD Stunde, `zeit` = MESS_DATUM minus eine Stunde), `temperatur_c`, `temperatur_boden_c`, `feuchte_prozent`, `niederschlag_mm`, `wind_ms`,
 `boe_ms` (DWD 10 Minuten, `zeit` = MESS_DATUM minus 10 Minuten); `niederschlag_mm`, `schneehoehe_cm`, `neuschnee_cm`
@@ -3129,6 +3130,39 @@ der Anwendung auf [inkar.de](https://www.inkar.de/) für die Ebene Kreise mit de
 13301, 13302, 13114, 13103) und die Tabelle ersetzen, danach Ausgabe und Jahr der Namensnennung in `internal/umwelt/lauf.go`.
 Lizenz laut der [Seite des BBSR](https://www.bbsr.bund.de/BBSR/DE/daten-karten/raumentwicklung/2025/inkar.html), geprüft am
 25.12.2026: Datenlizenz Deutschland, Namensnennung, Version 2.0.
+
+### Bahnübergänge und Ampeln
+
+`internal/umwelt/tabellen/osm.csv` hält je Gemeinde zwei Zahlen aus OpenStreetMap, auch die Null. Die Dienste `gleise` und
+`strassen` lesen denselben Auszug, zählen aber nicht mit: Die Zahlen ändern sich kaum, einmal im Jahr genügt. Das braucht
+rund 5 GB Platz, 1 GB Speicher und auf vier Kernen eine Minute, auf einem beliebigen Rechner mit Go, nicht auf dem Server:
+
+```sh
+curl -fLO https://download.geofabrik.de/europe/germany-latest.osm.pbf
+curl -f "<editor.gemeinden_url>" | gzip > gemeinden.json.gz
+go run ./internal/umwelt/osmzaehlung germany-latest.osm.pbf gemeinden.json.gz > osm.csv && mv osm.csv internal/umwelt/tabellen/
+```
+
+- **Bahnübergänge** (18.716): Punkte mit `railway=level_crossing` auf Gleisen der Eisenbahn. Es fehlen reine Fußwege
+  (`railway=crossing`), Straßenbahnen, Stadtbahnen sowie Werks-, Museums- und Abstellgleise. Punkte bis 30 m Abstand sind ein
+  Übergang, denn OpenStreetMap hat einen je Gleis.
+- **Ampeln** (65.347): Ampelanlagen an Kreuzungen und Überwegen. Punkte bis 40 m Abstand sind eine Anlage, denn OpenStreetMap hat
+  oft einen je Zufahrt. Für Berlin kommen so 2.338 heraus, für Hamburg 1.880; ein
+  [Bericht des Berliner Senats](https://www.berlin.de/sen/uvk/_assets/verkehr/verkehrsplanung/fussverkehr/mobilitaetsgesetz/fussverkehrsstrategie/abschlussbericht_fussverkehrsfreundlich_ampeln2016.pdf)
+  nennt 2.147 und 1.719 (2016). Die Zahl hängt am Abstand: Bei 20 m wären es bundesweit rund 95.500, bei 80 m rund 59.700. Sie taugt zum Vergleich von
+  Gemeinden, nicht als Bestand. Wo weniger Freiwillige eintragen, kann sie zu klein sein.
+- **Eingleisige Abschnitte** fehlen mit Absicht. OpenStreetMap zeichnet jedes Gleis einzeln und trägt die Zahl der Gleise einer Strecke nicht verlässlich ein.
+
+Die Tabelle ist eine abgeleitete Datenbank und steht deshalb selbst unter der ODbL, nicht unter der AGPL (`NOTICE`). Eine Seite, die
+die Zahlen zeigt, nennt „© OpenStreetMap-Mitwirkende“ mit Verweis auf <https://www.openstreetmap.org/copyright>.
+
+### SMARD-Großhandelspreis
+
+Der Preis bleibt aus. Die [Seite zur Datennutzung](https://www.smard.de/home/datennutzung) stellt alle Daten aus „Marktdaten
+visualisieren“ unter CC BY 4.0, schreibt aber dahinter, gelesen am 27.12.2026: „Wir überprüfen rechtliche Fragen zur Lizenzierung der
+Großhandelspreise derzeit umfassend im Rahmen des aktuellen Festlegungsverfahrens HEDWIG. […] Wir sind bestrebt hierzu ein neues
+Konzept aufzustellen.“ Damit ist die Lizenz für den Preis offen. Fällt der Vorbehalt weg, kommt der Filter des Preises in
+`quellen.smard.zeitreihen` und sein Name in `smardGroessen` (`internal/verarbeitung/smard.go`) dazu.
 
 ### Abfragen je Form
 

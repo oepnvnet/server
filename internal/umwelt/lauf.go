@@ -120,11 +120,18 @@ func (l *Lauf) Runde(ctx context.Context) error {
 	for _, k := range zahlen {
 		zp = append(zp, []any{"inkar", k.Merkmal, "kreis", k.Kreis, k.Wert, k.Stand, geschrieben})
 	}
+	orte, err := Gemeindezahlen(l.e.Umwelt.Tabellen)
+	if err != nil {
+		return err
+	}
+	for _, g := range orte {
+		zp = append(zp, []any{"osm", g.Merkmal, "gemeinde", g.AGS, g.Wert, g.Stand, geschrieben})
+	}
 	if err := l.db.Schreibe(ctx, "umwelt_profil", zp); err != nil {
 		return err
 	}
 	l.fertig = heute.Format(time.DateOnly)
-	l.log.Info("Umweltlauf fertig", "kalender", len(zk), "gemeinden", len(mitten), "sonne", nSonne, "bezug", nBezug, "hand", nHand, "kreiszahlen", len(zp),
+	l.log.Info("Umweltlauf fertig", "kalender", len(zk), "gemeinden", len(mitten), "sonne", nSonne, "bezug", nBezug, "hand", nHand, "profil", len(zp),
 		"sekunden", int(time.Since(beginn).Seconds()))
 	return nil
 }
@@ -144,7 +151,8 @@ func (l *Lauf) quellen(geschrieben time.Time) [][]any {
 	}
 	z = append(z,
 		[]any{"kalender", "kalender", "gerechnet; Feiertage und Schulferien: OpenHolidays API", "OpenHolidays API", "https://www.openholidaysapi.org/", uint8(1), geschrieben},
-		[]any{"inkar", "inkar", "dl-de/by-2.0", "BBSR Bonn 2025 (INKAR, Ausgabe 07/2025), Auswahl, gerundet", "https://www.inkar.de/", uint8(1), geschrieben})
+		[]any{"inkar", "inkar", "dl-de/by-2.0", "BBSR Bonn 2025 (INKAR, Ausgabe 07/2025), Auswahl, gerundet", "https://www.inkar.de/", uint8(1), geschrieben},
+		[]any{"osm", "osm", "ODbL 1.0", "© OpenStreetMap-Mitwirkende; Gemeinden © GeoBasis-DE / BKG (dl-de/by-2-0)", "https://www.openstreetmap.org/copyright", uint8(1), geschrieben})
 	for _, t := range []string{"streiks", "messen", "konzerte", "semester"} {
 		z = append(z, []any{"hand_" + t, t, "eigene Zusammenstellung", "oepnv.net nach öffentlichen Angaben (Quelle je Zeile)", "", uint8(1), geschrieben})
 	}
