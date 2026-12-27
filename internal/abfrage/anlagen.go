@@ -212,7 +212,7 @@ func (d *Dienst) AnlagenIm(ctx context.Context, f Musterfrage) (*Anlagen, error)
 	if umkreis > 0 && !antwort.Gefunden {
 		antwort.Hinweis = fmt.Sprintf("Im Umkreis von %d m um %s melden die Quellen keine Aufzüge oder Rolltreppen.", umkreis, antwort.Bahnhof)
 	}
-	d.inSpeicher(schluessel, antwort, bis)
+	d.inSpeicher(schluessel, antwort, von, bis)
 	return antwort, nil
 }
 
@@ -355,7 +355,7 @@ func (d *Dienst) AnlagenAus(ctx context.Context, f Anlagenfrage) ([]AnlageAus, e
 		return nil, uebersetze(err)
 	}
 	sort.Slice(aus, func(i, j int) bool { return aus[i].Seit < aus[j].Seit })
-	d.inSpeicher(schluessel, aus, d.ortsTag(zeit))
+	d.inSpeicher(schluessel, aus, d.ortsTag(zeit), d.ortsTag(zeit))
 	return aus, nil
 }
 

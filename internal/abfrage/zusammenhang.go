@@ -128,7 +128,7 @@ func (d *Dienst) Zusammenhang(ctx context.Context, tag string) (*Zusammenhang, e
 	if err := d.woche(ctx, z, par, q.woche); err != nil {
 		return nil, err
 	}
-	d.inSpeicher(schluessel, z, tag)
+	d.inSpeicher(schluessel, z, von, tag)
 	return z, nil
 }
 

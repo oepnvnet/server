@@ -380,6 +380,7 @@ func (a *Auskunft) APIFahrt(ctx context.Context, kennung, zug, tag string) (_ *v
 		return nil, false, err
 	}
 	ctx, mit := mitHerkunft(ctx)
+	a.vermisstNamen(ctx)
 	z, err := a.tag(mitNachrang(ctx, &nachrang{}), p, d)
 	if err != nil {
 		return nil, false, err
@@ -434,6 +435,7 @@ func (a *Auskunft) fahrtGleise(ctx context.Context, d Datum, nummer, klasse stri
 	g, err := gq.TafelGleise(ctx, d, d+1, []string{nummer, ZugNummer(nummer)})
 	if err != nil {
 		a.log.Warn("Gleise für die API nicht gelesen", "fehler", err)
+		vermisst(ctx)
 	}
 	return g
 }

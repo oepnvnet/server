@@ -80,7 +80,7 @@ func (d *Dienst) Routen(mux *frische.Mux) {
 				fehlerAntwort(w, err)
 				return
 			}
-			frische.Tag(w, d.istFest(v.Bis))
+			frische.Tag(w, d.istFest(v.Von, v.Bis))
 			schreibe(w, http.StatusOK, v)
 		}
 	}
@@ -251,12 +251,12 @@ func (d *Dienst) Routen(mux *frische.Mux) {
 		w.Write(b)
 	})
 	mux.HandleFunc("GET /muster/zusammenhang", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
-		frische.Tag(w, d.istFest(r.URL.Query().Get("tag")))
 		z, err := d.Zusammenhang(r.Context(), r.URL.Query().Get("tag"))
 		if err != nil {
 			fehlerAntwort(w, err)
 			return
 		}
+		frische.Tag(w, d.istFest(z.Von, z.Bis))
 		schreibe(w, http.StatusOK, z)
 	})
 	mux.HandleFunc("GET /muster/zusammenhaenge", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
@@ -284,12 +284,12 @@ func (d *Dienst) Routen(mux *frische.Mux) {
 		schreibe(w, http.StatusOK, u)
 	})
 	mux.HandleFunc("GET /muster/zahlen", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
-		frische.Tag(w, d.istFest(r.URL.Query().Get("tag")))
 		z, err := d.Zahlen(r.Context(), r.URL.Query().Get("tag"))
 		if err != nil {
 			fehlerAntwort(w, err)
 			return
 		}
+		frische.Tag(w, z.vollstaendig && d.istFest(d.zahlenVon(z.Tag), z.Tag))
 		schreibe(w, http.StatusOK, z)
 	})
 	mux.HandleFunc("POST /erkunden/verbindungen", frische.Minute, func(w http.ResponseWriter, r *http.Request) {

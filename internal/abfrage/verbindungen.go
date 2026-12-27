@@ -192,7 +192,7 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 		v.Linien, v.Gekappt = v.Linien[:d.e.AnsichtVerbindungenAnzahl], true
 	}
 	if len(v.Linien) == 0 || kf.NurLinien {
-		d.inSpeicher(schluessel, v, a.bis.Format(time.DateOnly))
+		d.inSpeicher(schluessel, v, a.von.Format(time.DateOnly), a.bis.Format(time.DateOnly))
 		return v, nil
 	}
 	nummer, liste := map[string]int{}, make([]string, len(v.Linien))
@@ -246,7 +246,7 @@ func (d *Dienst) Verbindungen(ctx context.Context, kf Kartenfrage) (*Verbindunge
 			v.Linien[i].Ziele = n - 1 // ohne den Bahnhof selbst
 		}
 	}
-	d.inSpeicher(schluessel, v, a.bis.Format(time.DateOnly))
+	d.inSpeicher(schluessel, v, a.von.Format(time.DateOnly), a.bis.Format(time.DateOnly))
 	return v, nil
 }
 
