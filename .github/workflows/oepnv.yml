@@ -81,20 +81,23 @@ jobs:
           path: dateien
           retention-days: 7
 
-  # Startet jede Datei auf dem System, für das sie gebaut ist. Vor einem Release fragt sie auch oepnv.net.
+  # Startet jede Datei auf dem System, für das sie gebaut ist. Vor einem Release fragt sie auch oepnv.net. Die für Macs mit Apple-Chip
+  # ist nur vor einem Release dabei: Bei GitHub ist oft 15 Minuten lang keiner frei, und dann schlägt der Lauf fehl.
   starten:
     needs: bauen
     strategy:
       fail-fast: false
       matrix:
+        datei: ${{ fromJSON(github.event_name == 'workflow_dispatch'
+          && '["oepnv-windows-amd64.exe","oepnv-windows-arm64.exe","oepnv-macos-intel","oepnv-linux-arm64","oepnv-macos-apple"]'
+          || '["oepnv-windows-amd64.exe","oepnv-windows-arm64.exe","oepnv-macos-intel","oepnv-linux-arm64"]') }}
         include:
-          - { runs-on: windows-latest, datei: oepnv-windows-amd64.exe }
-          - { runs-on: windows-11-arm, datei: oepnv-windows-arm64.exe }
-          - { runs-on: macos-latest, datei: oepnv-macos-apple }
-          - { runs-on: macos-15-intel, datei: oepnv-macos-intel }
-          - { runs-on: ubuntu-24.04-arm, datei: oepnv-linux-arm64 }
+          - { datei: oepnv-windows-amd64.exe, runs-on: windows-latest }
+          - { datei: oepnv-windows-arm64.exe, runs-on: windows-11-arm }
+          - { datei: oepnv-macos-intel, runs-on: macos-15-intel }
+          - { datei: oepnv-linux-arm64, runs-on: ubuntu-24.04-arm }
     name: starten (${{ matrix.datei }})
-    runs-on: ${{ matrix.runs-on }}
+    runs-on: ${{ matrix.runs-on || 'macos-latest' }}
     timeout-minutes: 5
     defaults:
       run:
