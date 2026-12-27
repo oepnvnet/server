@@ -835,7 +835,8 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   2 GB auf einem Volume und 32 MB Schlüssel; veraltete Einträge prüft nginx mit `If-None-Match` (die Auskunft antwortet
   304) und liefert währenddessen den alten Stand (`stale-while-revalidate`, `proxy_cache_background_update`); gleiche
   Anfragen zugleich gehen nur einmal an die Auskunft (`proxy_cache_lock`). Die Kopfzeile `X-Cache` zeigt HIT, MISS,
-  STALE, UPDATING oder REVALIDATED.
+  STALE, UPDATING oder REVALIDATED. Einen abgelaufenen Eintrag bekommt der Nächste noch einmal, gleich wie alt er ist
+  (`proxy_cache_use_stale updating`); darum fällt nach zwei Stunden heraus, was niemand fragt.
 - Geprüft am 17.12.2026 mit einem Stub, der die Köpfe der Auskunft sendet (`internal/frische`): Treffer innerhalb von
   max-age, veraltete Antwort in 3 ms mit Erneuern im Hintergrund, getrennte Formen je `Accept-Encoding` (gzip, zstd,
   ungepackt) mit eigenen ETags, 304 bei bekanntem ETag, `private` und Fehler nicht gespeichert, `X-Forwarded-For`
@@ -1040,9 +1041,9 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
 
 | Klasse | Cache-Control (Vorgaben) | Routen |
 |---|---|---|
-| abgeschlossen | `public, max-age=86400, stale-while-revalidate=604800` (`auskunft.cache_abgeschlossen`, `cache_abgeschlossen_veraltet`) | Klasse „nach Tag“ über abgeschlossene Tage |
-| nach Tag | wie „laufend“, aus endgültigen Tagen wie „abgeschlossen“ | `/karte/tafel`, `/reise/einzeln`, `/karte/lage`, `/karte/halt`, `/karte/anschluesse`, `/karte/prognosen`, `/karte/fahrzeuge/…`, `/karte/fahrzeug`, `/karte/linie/fahrzeuge`, `/karte/ausfaelle/…` (der laufende Stand gilt genau bis zum nächsten: `max-age` bis dahin, `stale-while-revalidate` höchstens 5 s), `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), aus den Fakten `/zug`, `/linie`, `/muster/zahlen`, `/muster/zusammenhang`, `/vorschau.png`, `/teilen/{z}/vorschau.png` (jeder Tag des Zeitraums seit gut einer Stunde abgeschlossen) |
-| laufend | `public, max-age=5, stale-while-revalidate=30` (`auskunft.cache_laufend`, `cache_laufend_veraltet`) | `/start/zahlen`, `/start/live`, `/karte/konfig`, `/karte/warnungen` |
+| abgeschlossen | `public, max-age=3600, stale-while-revalidate=3600` (`auskunft.cache_abgeschlossen`, `cache_abgeschlossen_veraltet`) | Klasse „nach Tag“ über abgeschlossene Tage |
+| nach Tag | wie „laufend“, aus endgültigen Tagen wie „abgeschlossen“ | `/karte/tafel`, `/reise/einzeln`, `/karte/lage`, `/karte/halt`, `/karte/anschluesse`, `/karte/prognosen`, `/karte/fahrzeuge/…`, `/karte/fahrzeug`, `/karte/linie/fahrzeuge`, `/karte/ausfaelle/…` (der laufende Stand gilt genau bis zum nächsten: `max-age` bis dahin, `stale-while-revalidate` höchstens 5 s), `/karte/baustellen`, `/karte/baustelle` (Fenster samt `verspaetung_puffer` vor gestern), aus den Fakten `/zug`, `/linie`, `/muster/zusammenhang`, `/vorschau.png`, `/teilen/{z}/vorschau.png` (jeder Tag des Zeitraums seit gut einer Stunde abgeschlossen) |
+| laufend | `public, max-age=5, stale-while-revalidate=30` (`auskunft.cache_laufend`, `cache_laufend_veraltet`) | `/start/zahlen`, `/start/live`, `/karte/konfig`, `/karte/warnungen`, `/muster/zahlen` (auch zu einem alten Tag stehen darin die Aufzüge von jetzt) |
 | Minute | `public, max-age=60, stale-while-revalidate=60` | `/erkunden/…`, `/muster/…` (POST), `/editor/…`, `/muster/nutzung`, `/muster/anlagen/uebersicht`, `/muster/anlagen/meldungen` |
 | Stunde | `public, max-age=3600, stale-while-revalidate=3600` | `/api/v1/openapi.json`, `/reise/zeiten` (Ergebnis bis gestern; mit Tagen, die sich noch ändern, höchstens 15 Minuten ab deren Rechnung), `/muster/zusammenhaenge`, `/karte/namen`, `/karte/strecken-odbl.json.gz`, `/teilen/{z}`, `/robots.txt`, `/sitemap.xml` |
 | Datei | `public, max-age=31536000, immutable` | `/assets/…` (Hash im Namen) |
@@ -1058,14 +1059,21 @@ immer `no-store`. Antworten auf POST bekommen keinen ETag.
   halten dasselbe fest: Lagen, einzelne Reisen, Prognosen und vergangene Stände der Fahrzeugkarte aus offenen Tagen rechnen neu, sobald
   einer dieser Tage neue Meldungen hat oder schließt, höchstens einmal je Minute und nur, wenn jemand fragt. Reisen über mehrere Tage
   gelten vorläufig 15 Minuten, längstens bis einer ihrer Tage schließt.
-- Fehlt gerade eine Angabe, die nebenbei dazukommt, ist die Antwort auch vorläufig und bleibt in keinem Speicher (`vermisst`): Gleise
-  (Tafel, einzelne Reise, `/api/v1/abfahrten`, `/api/v1/fahrt`), Störungsmeldungen einer einzelnen Reise, nach einem Start die Namen
-  der Gemeinden (Tafel, Reise, Fahrzeug, Fahrt der API), in `/muster/zahlen` die Längen der Fahrten.
-- Eine Zeit in der Frage gilt auf die Minute, gekürzt beim Lesen; Rechnung und Schlüssel im Speicher nehmen dieselbe. Nur die
-  Fahrzeugkarte zeigt ohne `zeit` den Stand der laufenden 30 Sekunden.
+- Was eine Antwort außer den Tagen formt, heißt Beiwerk: Fahrplan, Namen der Stationen und Gemeinden, Wege auf Gleis und Straße, Längen
+  der Fahrten, zurückgesetzte Fakten. Lädt oder ersetzt die Auskunft davon etwas, steigt ein Zähler (`BeiwerkNeu`). Er steht in jedem ETag
+  aus dem Stand der Daten und neben jeder Antwort im Speicher, auch bei den Auswertungen und in der API: Danach rechnet alles einmal neu.
+  Fehlt etwas davon noch, etwa nach einem Start, oder ändert es sich während der Rechnung, ist die Antwort vorläufig. Der Zähler beginnt
+  mit jedem Start neu; ETags von davor gelten dann nicht mehr. In den Auswertungen gilt nach jeder Änderung fünf Minuten lang nichts als
+  abgeschlossen.
+- Ist eine eingestellte Datei mit Wegen (`auskunft.karte_strecken_datei`, `karte_strassen_datei`) noch nie lesbar gewesen, bleibt jede
+  Antwort kurz. Wer ohne sie auskommt, leert die Einstellung.
+- Scheitert eine Abfrage nebenbei, ist die Antwort auch vorläufig und bleibt in keinem Speicher (`vermisst`): Gleise (Tafel, einzelne
+  Reise, `/api/v1/abfahrten`, `/api/v1/fahrt`) und Störungsmeldungen einer einzelnen Reise.
+- Sekunden in einer Frage zählen: Um 8:05:30 ist der Zug um 8:05 weg. Nur `/karte/lage` zählt je Minute, damit alle Besucher einer Minute
+  sich eine Rechnung teilen, und rechnet dann mit der vollen.
 - Ein Zeitpunkt in der Zukunft und Tage, die der Fahrplan nicht kennt, gelten wie „laufend“, bis sie vorbei sind.
-- ETag ohne Rechnung: Tafel, Reise, Lage und Fahrzeuge aus endgültigen Tagen bilden ihren ETag aus Fassung des Programms, Fahrplan und
-  Stand der Tagesdateien (`tag_dateien_stand`, Echtzeitplan, Raster) und der Anfrage. Kennt der Browser oder der Proxy ihn, antwortet die
+- ETag ohne Rechnung: Tafel, Reise, Lage und Fahrzeuge aus endgültigen Tagen bilden ihren ETag aus Fassung des Programms, Fahrplan,
+  Stand der Tagesdateien (`tag_dateien_stand`, Echtzeitplan, Raster), Beiwerk und der Anfrage. Kennt der Browser oder der Proxy ihn, antwortet die
   Auskunft 304, bevor sie etwas rechnet. Alle anderen Antworten bekommen einen ETag aus ihrem Inhalt (xxhash).
 - Gepackte Antworten mit festem ETag bleiben bis `auskunft.antworten_gepackt_mb` (64 MB) im Speicher (Zähler
   `fahrtenschreiber_zwischenspeicher_*{speicher="gepackt"}`), damit dieselbe große Antwort nicht jedes Mal neu gepackt
@@ -1242,7 +1250,7 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
   Ein kaputter Link führt auf `/`.
 - Vorschaubilder: 1200 × 630 PNG, gezeichnet in Go (`abfrage/teilbild.go`, Schrift Archivo unter SIL OFL in
   `abfrage/schrift/`). Im Speicher bis zu `teilen_bilder` Bilder; im Speicher bleiben Bilder mit dem laufenden Tag
-  5 Minuten, sonst 24 Stunden; die Köpfe für Browser und Netzwerke setzt die Klasse der Route (siehe „Zwischenspeicher
+  5 Minuten, sonst eine Stunde; die Köpfe für Browser und Netzwerke setzt die Klasse der Route (siehe „Zwischenspeicher
   und Köpfe“). Der eigene Text wird von Steuerzeichen befreit,
   auf `teilen_text_max` Zeichen gekürzt und als Zitat gesetzt; Zahlen und Karte kommen immer aus der Aufzeichnung.
 - Prüfen, wie Netzwerke den Link sehen: `curl -s https://oepnv.net/teilen/{z} | grep og:` und das Bild direkt öffnen.
@@ -2264,7 +2272,8 @@ Dimensionen der Frage; alle Dimensionen stehen dort als aufklappbare Ebenen. Des
     geschrieben: eine Stunde, auch über seine Runden hinweg. Danach kommen nur vereinzelte Nachzügler (am 09.10.2026 rund 100 Zeilen
     eines Tages mit 16 Mio.). Das braucht es für gestern: Der Tag schließt erst um Mitternacht, und ohne diese Stufe rechnete jede
     Frage nach ihm alle paar Minuten neu. Nach außen gelten diese Antworten kurz.
-  - Sonst `editor.zwischenspeicher`, höchstens bis zur nächsten Runde.
+  - Sonst `editor.zwischenspeicher`, höchstens bis zur nächsten Runde. Ein Tag ab `editor.ab_tag`, der in `ankunft_lauf` noch fehlt,
+    zählt als offen.
   Schreibt der Faktenschreiber einen Tag für `fakten-neu` neu, verwirft die Auskunft sofort alles, was eine Runde überdauert, auch die
   Vorschaubilder.
 

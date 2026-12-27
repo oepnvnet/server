@@ -85,8 +85,9 @@ type Dienst struct {
 	allgemein     map[string]gemerkt  // Antworten von Frage, /erkunden und /muster
 	belegt        int                 // Größe aller Antworten in allgemein als JSON
 	tage          map[string]tagStand // Stand je Tag (ankunft_lauf), siehe reifeVon
-	ersterStand   string              // der erste Tag darin
-	tageBis       time.Time           // bis dahin gelten beide, danach neu lesen
+	tageBis       time.Time           // bis dahin gilt er, danach neu lesen
+	beiwerk       *uint64             // Stand des Beiwerks, zu dem alles im Speicher gehört (pruefeBeiwerk), nil: noch keiner
+	beiwerkSeit   time.Time           // seit wann, Nullzeit: seit Beginn
 	leih          leihStand           // Leihfahrzeuge der Karte (/karte/leihen)
 	u             *Ursachen
 	gleis         *gleisWege // Wege auf den Gleisen für die Karte (MitGleisen), nil: ohne Streckendatei
@@ -104,6 +105,9 @@ type Stationen interface {
 	NamenZu(name string) []string
 	// StationenZu liefert die Namen im Fahrplan und die IDs der Stationen (leer: alle mit diesem Namen).
 	StationenZu(name string) (namen, ids []string)
+	// Beiwerk steigt, wenn sich Namen, Fahrplan oder Längen ändern; NamenStehen: Die Namen zum Fahrplan sind da.
+	Beiwerk() uint64
+	NamenStehen() bool
 }
 
 // MitStationen gibt dem Dienst die Namen der Halte. Aufruf vor der ersten Anfrage.

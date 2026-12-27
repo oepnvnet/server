@@ -162,6 +162,7 @@ func TestKarteCacheControlUndVorab(t *testing.T) {
 	a := testAuskunft(t)
 	a.e.CacheLaufend, a.e.CacheLaufendVeraltet = einstellungen.Dauer(7*time.Second), einstellungen.Dauer(9*time.Second)
 	a.e.CacheAbgeschlossen, a.e.CacheAbgeschlossenAlt = einstellungen.Dauer(time.Hour), einstellungen.Dauer(2*time.Hour)
+	a.e.KarteStreckenDatei, a.e.KarteStrassenDatei = "", "" // sonst fehlten die Wege
 	srv := httptest.NewServer(a.Handler())
 	defer srv.Close()
 	jetzt := a.jetzt().In(a.zone)
