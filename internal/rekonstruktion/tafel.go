@@ -353,6 +353,7 @@ func (a *Auskunft) tafelGleise(ctx context.Context, t *Tafel, von, bis Datum) {
 	g, err := gq.TafelGleise(ctx, von, bis, zuege)
 	if err != nil {
 		a.log.Warn("Gleise für die Tafel nicht gelesen", "bahnhof", t.Bahnhof, "fehler", err)
+		vermisst(ctx)
 		t.Hinweise = append(t.Hinweise, "Die Gleise ließen sich gerade nicht laden; die Tafel zeigt Zeiten und Züge.")
 		return
 	}

@@ -73,7 +73,7 @@ type kartenSchluessel struct {
 	ist     bool
 	verkehr string
 	rahmen  [4]float64 // leer: ganz Deutschland
-	bis     int64      // Minute, bis zu der die Lage zählt, wenn ihr Fenster noch nicht vorbei ist; sonst 0
+	bis     int64      // so weit zählt die Lage, wenn ihr Fenster noch nicht vorbei ist; sonst 0
 }
 
 type kartenSpeicher struct {
@@ -82,7 +82,7 @@ type kartenSpeicher struct {
 	netz  *Streckennetz
 	gleis *gleisStrecken
 	// berechnete Lagen je Minute, Wissen und Verkehr, begrenzt nach Bytes (auskunft.karte_zwischenspeicher_mb)
-	lagen *zwischenspeicher.Speicher[kartenSchluessel, *Kartenlage]
+	lagen *zwischenspeicher.Speicher[kartenSchluessel, gemerkt[*Kartenlage]]
 }
 
 // groesse schätzt den Speicher einer Lage: je Halt Eintrag und Zähler, je Abschnitt Eintrag, Zähler und die Map der
@@ -206,11 +206,16 @@ func (a *Auskunft) Kartenlage(ctx context.Context, t time.Time, ist bool, verkeh
 	return a.KartenlageIm(ctx, t, ist, verkehr, nil)
 }
 
+// volleMinute: Die Lage zählt je Minute, damit alle Besucher derselben Minute sich eine Rechnung teilen. Sie rechnet dann auch mit
+// der vollen Minute, sonst hinge die gemeinsame Antwort an den Sekunden des Ersten.
+func volleMinute(t time.Time) time.Time { return t.Truncate(time.Minute) }
+
 // KartenlageIm berechnet die Lage im Rahmen (w, s, o, n; nil: ganz Deutschland). Sie rechnet nur Fahrten, deren
 // Muster den Rahmen berührt, und zählt nur Halte darin und Abschnitte mit einem Ende darin: Halte, Abschnitte und
 // Summe im Rahmen sind dieselben wie in der Lage für ganz Deutschland. Sie zählt nur, was bis jetzt geschah: Was der
 // Fahrplan oder eine Prognose für später sagt, ist keine Lage.
 func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verkehr map[string]bool, rahmen *[4]float64) (*Kartenlage, error) {
+	t = volleMinute(t)
 	a.mu.RLock()
 	p := a.p
 	a.mu.RUnlock()
@@ -224,10 +229,10 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 		}
 	}
 	sort.Strings(namen)
-	sch := kartenSchluessel{plan: p.kennung(), zeit: t.Unix() / 60, ist: ist, verkehr: strings.Join(namen, ",")}
-	bisJetzt := a.jetzt().Unix()
+	sch := kartenSchluessel{plan: p.kennung(), zeit: t.Unix(), ist: ist, verkehr: strings.Join(namen, ",")}
+	bisJetzt := volleMinute(a.jetzt()).Unix()
 	if t.Unix()+int64(a.e.KarteFenster.D().Seconds()/2) > bisJetzt {
-		sch.bis = bisJetzt / 60
+		sch.bis = bisJetzt
 	}
 	var muster []bool
 	drin := func(int32) bool { return true }
@@ -238,12 +243,18 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 		}
 		drin = func(h int32) bool { return imRahmen(p.Halte[h], *rahmen) }
 	}
-	netz := a.streckennetz(p)
-	gleis := a.gleisStreckenVon(p)
-	if k, ok := a.karte.lagen.Hole(sch); ok {
-		return k, nil
-	}
+	a.gleisStreckenVon(p) // eine neue Datei hebt den Zähler des Beiwerks, bevor die Rechnung ihn liest
+	return merke(ctx, a, p, sch.bis > 0, func() (gemerkt[*Kartenlage], bool) { return a.karte.lagen.Hole(sch) },
+		func(x gemerkt[*Kartenlage]) { a.karte.lagen.Lege(sch, x, x.wert.groesse()) },
+		func(ctx context.Context) (*Kartenlage, error) {
+			gleis := a.gleisStreckenVon(p)
+			brauchtWege(ctx, gleis == nil && a.e.KarteStreckenDatei != "")
+			return a.rechneLage(ctx, p, a.streckennetz(p), gleis, t, ist, verkehr, muster, drin, bisJetzt)
+		})
+}
 
+// rechneLage zählt die Lage um t, nur Muster aus muster (nil: alle) und Halte, für die drin gilt, bis zum Zeitpunkt bisJetzt.
+func (a *Auskunft) rechneLage(ctx context.Context, p *Fahrplan, netz *Streckennetz, gleis *gleisStrecken, t time.Time, ist bool, verkehr map[string]bool, muster []bool, drin func(int32) bool, bisJetzt int64) (*Kartenlage, error) {
 	arbeiter := max(1, a.e.KarteRechenkerne)
 	teile := make([]*Kartenlage, arbeiter)
 	for i := range teile {
@@ -308,7 +319,6 @@ func (a *Auskunft) KartenlageIm(ctx context.Context, t time.Time, ist bool, verk
 	for _, t := range teile[1:] {
 		k.fuegeHinzu(t)
 	}
-	a.legeFuer(p, func() { a.karte.lagen.Lege(sch, k, k.groesse()) })
 	return k, nil
 }
 
@@ -410,7 +420,10 @@ func (k *Kartenlage) GeoJSON(rahmen [4]float64, grenze int, stufe int) (map[stri
 			hs = append(hs, hEintrag{h, x})
 		}
 	}
-	slices.SortFunc(hs, func(a, b hEintrag) int { return int((b.x.n + b.x.ausfall) - (a.x.n + a.x.ausfall)) })
+	// gleich viele nach Nummer: Dieselbe Lage gibt immer dieselbe Antwort, auch hinter der Grenze
+	slices.SortFunc(hs, func(a, b hEintrag) int {
+		return cmp.Or(cmp.Compare(b.x.n+b.x.ausfall, a.x.n+a.x.ausfall), cmp.Compare(a.h, b.h))
+	})
 	alleH := len(hs)
 	if len(hs) > grenze {
 		hs = hs[:grenze]
@@ -440,7 +453,9 @@ func (k *Kartenlage) GeoJSON(rahmen [4]float64, grenze int, stufe int) (map[stri
 			ks = append(ks, kEintrag{s, x})
 		}
 	}
-	slices.SortFunc(ks, func(a, b kEintrag) int { return int(b.x.n - a.x.n) })
+	slices.SortFunc(ks, func(a, b kEintrag) int {
+		return cmp.Or(cmp.Compare(b.x.n, a.x.n), cmp.Compare(a.s[0], b.s[0]), cmp.Compare(a.s[1], b.s[1]))
+	})
 	alleK := len(ks)
 	if len(ks) > grenze {
 		ks = ks[:grenze]

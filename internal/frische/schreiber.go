@@ -44,7 +44,9 @@ type schreiber struct {
 	abgeschlossen bool   // von Tag (Klasse NachTag)
 	bis           int    // von Bis: so viele Sekunden gilt die Antwort; 0: nach der Klasse
 	streng        bool   // von BisStreng: danach darf sie niemand mehr ausliefern
-	etag          string // von Vorab
+	etag          string // vorab, sobald Fertig die Antwort meldet
+	vorab         string // von Vorab
+	vorabAb       int64  // Unix-Sekunden: Beginn der Stunde, für die vorab gilt
 }
 
 func neuerSchreiber(w http.ResponseWriter, r *http.Request, x *Mux) *schreiber {
@@ -276,20 +278,20 @@ func grundform(etag string) string {
 }
 
 // passt meldet, ob If-None-Match den ETag nennt, gleich in welcher gepackten Form.
-func passt(ifNoneMatch, etag string) bool {
-	if ifNoneMatch == "" {
-		return false
-	}
-	if strings.TrimSpace(ifNoneMatch) == "*" {
-		return true
+func passt(ifNoneMatch, etag string) bool { return passend(ifNoneMatch, etag) != "" }
+
+// passend liefert den Eintrag aus If-None-Match, der etag nennt („*“ nennt jeden); leer: keiner.
+func passend(ifNoneMatch, etag string) string {
+	if s := strings.TrimSpace(ifNoneMatch); s == "" || s == "*" {
+		return s
 	}
 	g := grundform(etag)
 	for _, t := range strings.Split(ifNoneMatch, ",") {
 		if grundform(t) == g {
-			return true
+			return strings.TrimSpace(t)
 		}
 	}
-	return false
+	return ""
 }
 
 func finde(w http.ResponseWriter) *schreiber {
@@ -305,10 +307,19 @@ func finde(w http.ResponseWriter) *schreiber {
 	}
 }
 
-// Tag meldet, ob die Antwort nur abgeschlossene Tage betrifft (Klasse NachTag). Vor dem ersten Schreiben aufrufen.
+// Tag meldet, ob die Antwort nur abgeschlossene Tage betrifft (Klasse NachTag). Aufruf nach der Rechnung und vor dem ersten Schreiben.
 func Tag(w http.ResponseWriter, abgeschlossen bool) {
 	if s := finde(w); s != nil {
-		s.abgeschlossen = abgeschlossen
+		s.abgeschlossen, s.etag = abgeschlossen, ""
+	}
+}
+
+// Fertig ist Tag für eine abgeschlossene Antwort nach Vorab; seit ist der Beginn ihrer ältesten Rechnung. Stammt etwas aus der Stunde
+// davor, bekommt sie den ETag aus ihrem Inhalt: Der von Vorab bestätigte sie sonst länger als Hoechstens.
+func Fertig(w http.ResponseWriter, seit time.Time) {
+	Tag(w, true)
+	if s := finde(w); s != nil && seit.Unix() >= s.vorabAb {
+		s.etag = s.vorab
 	}
 }
 
@@ -339,10 +350,13 @@ func Setze(w http.ResponseWriter, k Klasse) {
 	}
 }
 
-// Vorab setzt den ETag aus dem Stand der Daten (version) und der Anfrage, ohne die Antwort zu bauen. Kennt der Browser
-// oder der Proxy diesen Stand schon (If-None-Match), schreibt Vorab 304 und liefert true; der Handler endet dann. version
-// muss alles nennen, wovon die Antwort außer der Adresse abhängt (Fahrplan, Stand der Echtzeit eines Tages).
-func Vorab(w http.ResponseWriter, r *http.Request, version string) bool {
+// Vorab nennt den ETag einer Antwort, die sich nicht mehr ändert, aus dem Stand der Daten (version) und der Anfrage, ohne sie zu
+// bauen. Kennt der Browser oder der Proxy ihn schon (If-None-Match), schreibt Vorab 304 und liefert true; der Handler endet dann. „*“
+// zählt nicht: Ob die Antwort endgültig ist, weiß erst die Rechnung.
+// Sonst trägt ihn die Antwort nur, wenn Fertig sie danach meldet: Wer ihn hat, hat also etwas Endgültiges. version muss alles nennen,
+// wovon die Antwort außer der Adresse abhängt (Programm, Fahrplan, Regeln). Der ETag wechselt außerdem jede Stunde (Hoechstens), je Frage
+// zu einer anderen Zeit, damit nicht alles zugleich neu rechnet.
+func Vorab(w http.ResponseWriter, r *http.Request, version string, jetzt time.Time) bool {
 	s := finde(w)
 	if s == nil {
 		return false
@@ -350,12 +364,18 @@ func Vorab(w http.ResponseWriter, r *http.Request, version string) bool {
 	h := xxhash.New()
 	h.WriteString(version)
 	h.WriteString("\x00" + r.Method + " " + r.URL.Path + "?" + geordneteAbfrage(r.URL.Query()))
-	s.etag = `"v` + strconv.FormatUint(h.Sum64(), 36) + `"`
-	if !passt(r.Header.Get("If-None-Match"), s.etag) || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+	const stunde = int64(Hoechstens / time.Second)
+	versatz := int64(h.Sum64() % uint64(stunde))
+	s.vorabAb = (jetzt.Unix()+versatz)/stunde*stunde - versatz
+	h.WriteString("\x00" + strconv.FormatInt(s.vorabAb, 10))
+	s.vorab = `"v` + strconv.FormatUint(h.Sum64(), 36) + `"`
+	bekannt := passend(r.Header.Get("If-None-Match"), s.vorab)
+	if bekannt == "" || bekannt == "*" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		return false
 	}
+	s.abgeschlossen = true
 	s.cacheControl(http.StatusNotModified)
-	s.w.Header().Set("ETag", strings.TrimSpace(strings.Split(r.Header.Get("If-None-Match"), ",")[0]))
+	s.w.Header().Set("ETag", bekannt)
 	s.w.WriteHeader(http.StatusNotModified)
 	s.fertig, s.kopf = true, true
 	return true

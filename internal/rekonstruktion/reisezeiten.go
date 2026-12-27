@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/frische"
 )
 
 // Reisezeiten beantworten „Ich will von A nach B: wann fahre ich am besten los?“. Für jede Abfahrtszeit im
@@ -73,9 +74,14 @@ type Reisezeiten struct {
 	Fahrplan   string         `json:"fahrplan"`
 	Hinweise   []string       `json:"hinweise"`
 
-	// bis: So lange gilt die Antwort, auskunft.reise_zeiten_nachlauf ab der ältesten Rechnung eines Tages, der sich noch ändern kann.
-	// Nullzeit: Alle Tage sind endgültig.
+	// bis: So lange gilt die Antwort. Es zählt der Tag, dessen Ergebnis zuerst abläuft (reiseErgebnis).
 	bis time.Time
+	aus tagHerkunft
+}
+
+// abgelaufen meldet, ob die Antwort nicht mehr gilt: Ihre Zeit ist um, oder einer ihrer offenen Tage schloss.
+func (r *Reisezeiten) abgelaufen(a *Auskunft, jetzt time.Time) bool {
+	return !r.bis.IsZero() && (!jetzt.Before(r.bis) || a.schlossSeither(r.aus))
 }
 
 // frueher liefert die frühere von zwei Zeiten; die Nullzeit zählt nicht.
@@ -114,8 +120,11 @@ type reiseSpeicher struct {
 }
 
 type reiseErgebnis struct {
-	f   []ReiseFahrt
-	bis time.Time // Ergebnis eines Tages, der sich noch ändern kann: Es gilt nur bis dahin. Nullzeit: endgültig
+	f []ReiseFahrt
+	// bis: auskunft.reise_zeiten_nachlauf ab der Rechnung, längstens bis der Tag schließt; ist er endgültig, frische.Hoechstens ab der
+	// Rechnung oder dem Lesen aus der Datenbank
+	bis time.Time
+	aus tagHerkunft // offene Tage darin
 }
 
 // rechenplaetze begrenzen, wie viele Reisen zugleich rechnen, damit ihr Speicher eine feste Obergrenze hat: Tage von
@@ -166,10 +175,10 @@ func (s *reiseSpeicher) hole(k string, jetzt time.Time) (reiseErgebnis, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	x, ok := s.m[k]
-	return x, ok && (x.bis.IsZero() || jetzt.Before(x.bis))
+	return x, ok && jetzt.Before(x.bis)
 }
 
-func (s *reiseSpeicher) lege(k string, f []ReiseFahrt, bis time.Time, max int) {
+func (s *reiseSpeicher) lege(k string, f []ReiseFahrt, bis time.Time, aus tagHerkunft, max int) {
 	// Die Namen von Linien und Halten liegen in den Textblöcken des Fahrplans (textLager), je 1 MB; ein einziger hielte einen
 	// ganzen Block eines alten Fahrplans fest. Darum eigene Texte
 	if b, err := json.Marshal(f); err == nil {
@@ -186,7 +195,7 @@ func (s *reiseSpeicher) lege(k string, f []ReiseFahrt, bis time.Time, max int) {
 	if _, ok := s.m[k]; !ok {
 		s.reihe = append(s.reihe, k)
 	}
-	s.m[k] = reiseErgebnis{f, bis}
+	s.m[k] = reiseErgebnis{f, bis, aus}
 	for len(s.reihe) > max {
 		delete(s.m, s.reihe[0])
 		s.reihe = s.reihe[1:]
@@ -262,7 +271,8 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 
 	// abgeschlossene Tage der Aufzeichnung, die der Fahrplan abdeckt, die jüngsten zuerst
 	heute := DatumAus(a.jetzt().In(a.zone))
-	erster := DatumAus(a.aufzeichnungsbeginn(ctx).In(a.zone))
+	beginn, bekannt := a.aufzeichnungAb(ctx)
+	erster := DatumAus(beginn.In(a.zone))
 	var tage []Datum
 	for d := heute - 1; d >= erster && len(tage) < a.e.ReiseZeitenMaxTage; d-- {
 		if passt(d.Zeit().Weekday()) && p.Gueltig(d) == nil {
@@ -282,6 +292,9 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	}
 	sage("", fmt.Sprintf("%d %s mit je %d Abfahrtszeiten von %d bis %d Uhr", len(tage), map[bool]string{true: "Tag", false: "Tage"}[len(tage) == 1], len(minuten), vonStunde, bisStunde), -1, ReiseSchritt{Tage: namen, Abfahrten: len(minuten)})
 	ant := &Reisezeiten{Von: start, Nach: ziel, Tagesart: tagesart, RasterMin: a.e.ReiseZeitenRasterMin, Fahrplan: p.Quelle + " " + p.Version, Hinweise: []string{}}
+	if !bekannt { // vielleicht fehlen Tage
+		ant.bis = a.jetzt().Add(time.Minute)
+	}
 	for _, m := range minuten {
 		ant.Abfahrten = append(ant.Abfahrten, ReiseAbfahrt{Ab: fmt.Sprintf("%02d:%02d", m/60, m%60), Fahrten: []ReiseFahrt{}})
 	}
@@ -308,22 +321,26 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	fehler := make([]error, len(tage))
 	tagCtx, abbruch := context.WithCancel(ctx)
 	defer abbruch()
+	beiwerk := a.beiwerk.Load() // wie in gemerkt
 	schluesselVon := func(d Datum) string {
-		return fmt.Sprintf("%d|%s|%s|%d|%d-%d|%d", k.Stand, k.Von, k.Nach, k.Raster, k.VonH, k.BisH, d)
+		return fmt.Sprintf("%d|%d|%s|%s|%d|%d-%d|%d", beiwerk, k.Stand, k.Von, k.Nach, k.Raster, k.VonH, k.BisH, d)
 	}
 	var offen []int // Tage, die noch zu rechnen sind
 	for i, d := range tage {
 		ant.Tage = append(ant.Tage, d.String())
 		x, ok := a.reise.hole(schluesselVon(d), a.jetzt())
+		ok = ok && !a.schlossSeither(x.aus)
 		speicherReiseZeiten.Zugriff(ok)
 		if ok {
 			ergebnis[i], ant.bis = x.f, frueher(ant.bis, x.bis)
+			ant.aus.offen = append(ant.aus.offen, x.aus.offen...)
 			sage(d.String(), "aus dem Zwischenspeicher", i, ReiseSchritt{TagAnteil: 1, Fertig: len(minuten)})
 			continue
 		}
 		if f, ok := gespeichert[d]; ok && len(f) == len(minuten) {
-			ergebnis[i] = f
-			a.reise.lege(schluesselVon(d), f, time.Time{}, a.e.ReiseZeitenSpeicher)
+			bis := a.jetzt().Add(frische.Hoechstens)
+			ergebnis[i], ant.bis = f, frueher(ant.bis, bis)
+			a.reise.lege(schluesselVon(d), f, bis, tagHerkunft{}, a.e.ReiseZeitenSpeicher)
 			sage(d.String(), "aus der Datenbank", i, ReiseSchritt{TagAnteil: 1, Fertig: len(minuten)})
 			continue
 		}
@@ -332,7 +349,7 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	if len(offen) > 0 && nachrangAus(ctx) == nil {
 		defer a.vorfahrt.seite()() // Rechnungen der API machen Platz
 	}
-	bis := make([]time.Time, len(tage)) // je gerechnetem Tag wie reiseErgebnis.bis
+	bis, aus, fuerImmer := make([]time.Time, len(tage)), make([]tagHerkunft, len(tage)), make([]bool, len(tage)) // je gerechnetem Tag wie in reiseErgebnis
 	rechneTag := func(ctx context.Context, i int) (f []ReiseFahrt, err error) {
 		defer a.fange("Reisezeiten eines Tages", &err)
 		reiseTageWartend.Add(1)
@@ -342,10 +359,14 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 			return nil, err
 		}
 		defer frei()
-		d, beginn := tage[i], a.jetzt()
+		d := tage[i]
+		ctx, s := a.mitHerkunft(ctx)
 		f, fest, err := a.reisezeitenTag(ctx, p, n, r, d, zugang, abgang, direkt, minuten, nurFest, func(s ReiseSchritt) { sage(d.String(), s.Text, i, s) })
-		if bis[i] = (time.Time{}); !fest {
-			bis[i] = beginn.Add(a.e.ReiseZeitenNachlauf.D())
+		h := s.herkunft()
+		if fuerImmer[i] = fest && !h.fehlt; fuerImmer[i] {
+			bis[i], aus[i] = h.seit.Add(frische.Hoechstens), tagHerkunft{}
+		} else {
+			bis[i], aus[i] = h.seit.Add(min(a.e.ReiseZeitenNachlauf.D(), frische.Hoechstens)), h
 		}
 		return f, err
 	}
@@ -359,8 +380,8 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 		if err != nil {
 			return err
 		}
-		a.reise.lege(schluesselVon(d), f, bis[i], a.e.ReiseZeitenSpeicher)
-		if mitSpeicher && bis[i].IsZero() {
+		a.reise.lege(schluesselVon(d), f, bis[i], aus[i], a.e.ReiseZeitenSpeicher)
+		if mitSpeicher && fuerImmer[i] {
 			if err := rs.SchreibeReisezeiten(context.WithoutCancel(tagCtx), k, d, f); err != nil {
 				a.log.Warn("Reisezeiten eines Tages nicht gespeichert; sie bleiben bis zum Neustart im Arbeitsspeicher", "tag", d.String(), "fehler", err)
 			}
@@ -402,6 +423,7 @@ func (a *Auskunft) reisezeiten(ctx context.Context, von, nach string, vonStunde,
 	}
 	for i, f := range ergebnis {
 		ant.bis = frueher(ant.bis, bis[i])
+		ant.aus.offen = append(ant.aus.offen, aus[i].offen...)
 		for j := range f {
 			ant.Abfahrten[j].Fahrten = append(ant.Abfahrten[j].Fahrten, f[j])
 			ant.Stichprobe = ant.Stichprobe || f[j].Weitere != nil && *f[j].Weitere > 0
@@ -441,7 +463,7 @@ func (a *Auskunft) reisezeitenTag(ctx context.Context, p *Fahrplan, n *Netz, r *
 		if err != nil {
 			return nil, false, err
 		}
-		if fest = fest && z.endgueltig.Load(); nurFest && !fest {
+		if fest = fest && bleibt(p, z); nurFest && !fest {
 			return nil, false, errNichtFest
 		}
 		zeilen, _ := z.Umfang()

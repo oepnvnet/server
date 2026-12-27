@@ -82,18 +82,20 @@ type Dienst struct {
 	platz         chan struct{}
 	teilBilder    teilSpeicher // Vorschaubilder der Teilen-Links
 	mu            sync.Mutex
-	allgemein     map[string]gemerkt // Antworten von Frage, /erkunden und /muster
-	belegt        int                // Größe aller Antworten in allgemein als JSON
-	fertig        map[string]bool    // feste Tage (ankunft_lauf), siehe istFest
-	fertigBis     time.Time          // bis dahin gilt fertig, danach neu lesen
-	leih          leihStand          // Leihfahrzeuge der Karte (/karte/leihen)
+	allgemein     map[string]gemerkt  // Antworten von Frage, /erkunden und /muster
+	belegt        int                 // Größe aller Antworten in allgemein als JSON
+	tage          map[string]tagStand // Stand je Tag (ankunft_lauf), siehe reifeVon
+	tageBis       time.Time           // bis dahin gilt er, danach neu lesen
+	beiwerk       *uint64             // Stand des Beiwerks, zu dem alles im Speicher gehört (pruefeBeiwerk), nil: noch keiner
+	beiwerkSeit   time.Time           // seit wann, Nullzeit: seit Beginn
+	leih          leihStand           // Leihfahrzeuge der Karte (/karte/leihen)
 	u             *Ursachen
 	gleis         *gleisWege // Wege auf den Gleisen für die Karte (MitGleisen), nil: ohne Streckendatei
 	strasse       *gleisWege // Wege der Busse auf Straßen (MitStrassen), nil: ohne Datei
 }
 
 func NeuerDienst(v *Verzeichnis, l Leser, e einstellungen.Editor) *Dienst {
-	return &Dienst{v: v, l: l, e: e, statistik: einstellungen.Vorgaben().Statistik, jetzt: time.Now, platz: make(chan struct{}, e.Gleichzeitig), allgemein: map[string]gemerkt{}, u: ursachenKatalog}
+	return &Dienst{v: v, l: l, e: e, statistik: einstellungen.Vorgaben().Statistik, jetzt: time.Now, platz: make(chan struct{}, e.Gleichzeitig), allgemein: map[string]gemerkt{}, tage: map[string]tagStand{}, u: ursachenKatalog}
 }
 
 // Stationen übersetzt zwischen den Namen der Halte in den Fakten und im Fahrplan (rekonstruktion.Auskunft): Gleichnamige
@@ -103,6 +105,9 @@ type Stationen interface {
 	NamenZu(name string) []string
 	// StationenZu liefert die Namen im Fahrplan und die IDs der Stationen (leer: alle mit diesem Namen).
 	StationenZu(name string) (namen, ids []string)
+	// Beiwerk steigt, wenn sich Namen, Fahrplan oder Längen ändern; NamenStehen: Die Namen zum Fahrplan sind da.
+	Beiwerk() uint64
+	NamenStehen() bool
 }
 
 // MitStationen gibt dem Dienst die Namen der Halte. Aufruf vor der ersten Anfrage.
@@ -214,7 +219,7 @@ func (d *Dienst) Frage(ctx context.Context, f Frage) (*Antwort, error) {
 	}
 	a.Gekappt = len(a.Zellen) >= d.e.MaxZeilen
 	a.Kernsatz, a.Hinweise = kernsatz(a, g, d.e)
-	d.inSpeicher("frage|"+string(schluessel), a, a.Bis)
+	d.inSpeicher("frage|"+string(schluessel), a, a.Von, a.Bis)
 	return a, nil
 }
 

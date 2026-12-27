@@ -152,6 +152,15 @@ var (
 	abfrageZahlenVerlauf   = datenbank.Benenne("zahlen_verlauf")
 )
 
+// zahlenVon ist der erste Tag im Verlauf der Sicht „Zahlen“ zu tag.
+func (d *Dienst) zahlenVon(tag string) string {
+	t, err := time.Parse(time.DateOnly, tag)
+	if err != nil {
+		return ""
+	}
+	return t.AddDate(0, 0, 1-d.e.ZahlenTage).Format(time.DateOnly)
+}
+
 // Zahlen liefert die Kennzahlen eines Tages (leer: heute) und den Verlauf der letzten editor.zahlen_tage Tage.
 func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 	if tag == "" {
@@ -162,7 +171,9 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 	}
 	schluessel := "zahlen|" + tag
 	if z, ok := d.ausSpeicher(schluessel).(*Zahlen); ok {
-		return z, nil
+		neu := *z // die Zahlen des Tages bleiben, die Anlagen sind von jetzt
+		err := d.nebeneinander(ctx, []func(context.Context) error{func(ctx context.Context) (err error) { neu.Anlagen, err = d.anlagenJetzt(ctx); return }})
+		return &neu, err
 	}
 	a, err := d.ausschnitt("puenktlichkeit", 0, tag, tag, nil)
 	if err != nil {
@@ -190,15 +201,15 @@ func (d *Dienst) Zahlen(ctx context.Context, tag string) (*Zahlen, error) {
 		func(ctx context.Context) (err error) { z.Groesste, err = f.groesste(ctx); return },
 		func(ctx context.Context) (err error) { z.Tage, err = f.verlauf(ctx); return },
 		func(ctx context.Context) (err error) { return d.zahlenQuellen(ctx, z) },
-		func(ctx context.Context) (err error) { z.Anlagen, err = d.zahlenAnlagen(ctx); return },
+		func(ctx context.Context) (err error) { z.Anlagen, err = d.anlagenJetzt(ctx); return },
 		func(ctx context.Context) (err error) { z.Drittel, err = d.zahlenDrittel(ctx, f.par); return },
 	})
 	if err != nil {
 		return nil, err
 	}
 	fahrten.ergaenze(z)
-	if fahrten.vollstaendig { // ohne die Längen (Auskunft rechnet noch) nicht merken, sonst fehlten sie einen Tag lang
-		d.inSpeicher(schluessel, z, tag)
+	if fahrten.vollstaendig { // sonst fehlten die Längen einen Tag lang
+		d.inSpeicher(schluessel, z, d.zahlenVon(tag), tag)
 	}
 	return z, nil
 }
@@ -370,6 +381,19 @@ func (f zahlenFrage) verlauf(ctx context.Context) ([]ZahlenTag, error) {
 		return nil
 	})
 	return aus, err
+}
+
+// anlagenJetzt ist zahlenAnlagen aus dem Speicher: Die Ausfälle zählen bis jetzt, gleich nach welchem Tag jemand fragt.
+func (d *Dienst) anlagenJetzt(ctx context.Context) (*ZahlenAnlagen, error) {
+	if x, ok := d.ausSpeicher("zahlen-anlagen").(*ZahlenAnlagen); ok {
+		return x, nil
+	}
+	x, err := d.zahlenAnlagen(ctx)
+	if err == nil {
+		heute := d.ortsTag(d.jetzt())
+		d.inSpeicher("zahlen-anlagen", x, heute, heute)
+	}
+	return x, err
 }
 
 // zahlenAnlagen bildet Ausfälle der Aufzüge und Rolltreppen aus den Statuswechseln (anlage_status): ein Ausfall

@@ -49,7 +49,7 @@ type testLeser struct {
 }
 
 func (l *testLeser) Zeilen(_ context.Context, _ *datenbank.Abfrage, sql string, _ ...any) (driver.Rows, error) {
-	if strings.Contains(sql, "HAVING argMax(abgeschlossen") { // Stand der abgeschlossenen Tage (Zwischenspeicher): keine, zählt nicht mit
+	if strings.Contains(sql, "argMax(abgeschlossen") { // Stand der Tage (Zwischenspeicher): keiner, zählt nicht mit
 		return &testZeilen{}, nil
 	}
 	l.n.Add(1)
@@ -457,6 +457,8 @@ func (stationenTest) NamenZu(n string) []string {
 	return []string{n}
 }
 
+func (stationenTest) Beiwerk() uint64   { return 0 }
+func (stationenTest) NamenStehen() bool { return true }
 func (stationenTest) StationenZu(n string) ([]string, []string) {
 	if n == "Marienplatz (München)" {
 		return []string{"Marienplatz"}, []string{"de:09162:2"}

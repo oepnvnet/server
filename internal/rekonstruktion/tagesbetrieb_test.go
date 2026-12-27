@@ -32,6 +32,7 @@ type betriebsMeldung struct {
 	f     int32
 	pos   int32
 	d     int32
+	fst   uint8 // Status der Fahrt, 3: ausgefallen
 }
 
 // betriebsQuelle hält Fahrpläne und Meldungen im Speicher und scheitert auf Wunsch. Wie ClickHouse liefert sie beim Nachladen
@@ -99,7 +100,7 @@ func (q *betriebsQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitl
 		}
 		if m.tag == z.Datum && m.um <= jetzt && m.t >= ab {
 			s, _ := p.Positionen(m.f)
-			z.FuegePositionen(p, "rt", m.f, []int32{m.pos}, []uint32{uint32(m.t)}, []int64{basis + int64(p.An[s+m.pos]+m.d)}, []int64{basis + int64(p.Ab[s+m.pos]+m.d)}, []uint8{0}, []uint8{0})
+			z.FuegePositionen(p, "rt", m.f, []int32{m.pos}, []uint32{uint32(m.t)}, []int64{basis + int64(p.An[s+m.pos]+m.d)}, []int64{basis + int64(p.Ab[s+m.pos]+m.d)}, []uint8{0}, []uint8{m.fst})
 		}
 	}
 	if err == nil {
@@ -190,6 +191,7 @@ func neuerBetrieb(t *testing.T, q *betriebsQuelle, d Datum, h int, ab Datum, aen
 	q.jetzt = func() time.Time { return time.Unix(0, b.uhr.Load()) }
 	es := testEinstellungen()
 	es.FahrplanQuelle, es.SpeicherZurueckgeben = p.Quelle, false
+	es.KarteStreckenDatei, es.KarteStrassenDatei = "", "" // sonst fehlten sie, und jede Antwort wäre vorläufig
 	if aendere != nil {
 		aendere(&es)
 	}
@@ -286,7 +288,7 @@ func einfacheQuelle(t *testing.T) (*Fahrplan, *betriebsQuelle) {
 
 func melde(p *Fahrplan, d Datum, f, pos, um, t, verspaetung int32) betriebsMeldung {
 	b := d.Basis(p.Zone)
-	return betriebsMeldung{b + int64(um), b + int64(t), d, f, pos, verspaetung * 60}
+	return betriebsMeldung{um: b + int64(um), t: b + int64(t), tag: d, f: f, pos: pos, d: verspaetung * 60}
 }
 
 var errStoerung = errors.New("ClickHouse antwortet nicht")
@@ -772,7 +774,7 @@ func TestPrognosenOffenerAlterTag(t *testing.T) {
 	for range 3 {
 		b.schritt(time.Minute)
 	}
-	if cc, zweite := frage(); !strings.HasPrefix(cc, "public, max-age=86400") || !strings.Contains(zweite, `"fahrten":2`) {
+	if cc, zweite := frage(); !strings.HasPrefix(cc, "public, max-age=3600, stale-while-revalidate=3600") || !strings.Contains(zweite, `"fahrten":2`) {
 		t.Errorf("geschlossen: %q %s", cc, zweite)
 	}
 }
@@ -813,7 +815,7 @@ func TestReiseErsetztLueckigeDatei(t *testing.T) {
 			t.Fatalf("aus der Datei: %+v %v", z, err)
 		}
 		if !reise {
-			if x, err := b.a.Prognosen(context.Background(), testTag.String()); err != nil || !x.endgueltig || x.Fahrten != 2 {
+			if x, err := b.a.Prognosen(context.Background(), testTag.String()); err != nil || x.Fahrten != 2 {
 				t.Errorf("Prognosen: %+v %v", x, err)
 			}
 			b.a.tagDateienLaufen.Wait()

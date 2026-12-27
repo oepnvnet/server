@@ -108,6 +108,7 @@ func (a *Auskunft) gleisStreckenVon(p *Fahrplan) *gleisStrecken {
 		a.karte.gleis = neu
 	}
 	a.karte.mu.Unlock()
+	a.BeiwerkNeu()
 	return neu
 }
 

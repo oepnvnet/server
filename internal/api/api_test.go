@@ -29,6 +29,9 @@ func z[T any](v T) *T { return &v }
 
 // testFahrplan und testZahlen antworten mit festen Werten; belegt hält eine Auswertung an, bis der Test sie freigibt.
 type testFahrplan struct {
+	beiwerk    uint64
+	gefragt    int       // so oft kam die Frage nach Abfahrten an
+	ab         time.Time // ab wann zuletzt
 	imSpeicher bool
 	laeuft     bool          // die Reise rechnet noch
 	wartet     chan struct{} // hält eine Reise an, die auf ihre Rechnung wartet
@@ -48,8 +51,8 @@ func (f *testFahrplan) Jetzt() time.Time {
 func (f *testFahrplan) Datenstand(context.Context) (map[string]time.Time, error) {
 	return map[string]time.Time{"iris": f.Jetzt()}, nil
 }
+func (f *testFahrplan) Beiwerk() uint64                    { return f.beiwerk }
 func (f *testFahrplan) TageImSpeicher(_, _ time.Time) bool { return f.imSpeicher }
-func (f *testFahrplan) TagAbgeschlossen(tag string) bool   { return tag < "2026-12-15" }
 func (f *testFahrplan) SucheHalte(text string, n int) ([]vertrag.Treffer, error) {
 	var aus []vertrag.Treffer
 	for i := range min(n, 7) {
@@ -72,7 +75,9 @@ func (f *testFahrplan) LoeseHalt(name string) (*vertrag.Halt, []string, error) {
 	}
 	return &vertrag.Halt{Name: name, Ort: "Köln", Lat: z(50.9), Lon: z(6.9)}, []string{"Köln (Bayern)"}, f.fehler
 }
-func (f *testFahrplan) APIAbfahrten(_ context.Context, _ string, t time.Time, _ time.Duration, _ bool, _ string) ([]vertrag.Abfahrt, []string, error) {
+func (f *testFahrplan) APIAbfahrten(_ context.Context, _ string, t time.Time, dauer time.Duration, _ bool, _ string) ([]vertrag.Abfahrt, []string, bool, error) {
+	f.gefragt++
+	f.ab = t
 	var aus []vertrag.Abfahrt
 	for i := range 30 {
 		x := vertrag.Abfahrt{Geplant: t.Add(time.Duration(i) * time.Minute), Status: "unbekannt", Zug: "RE5", Linie: "RE5 · National Express", Verkehrsmittel: "zug", Ziel: "Koblenz Hbf", Ueber: []string{}, Fahrt: fmt.Sprint("20261216-", i)}
@@ -81,15 +86,15 @@ func (f *testFahrplan) APIAbfahrten(_ context.Context, _ string, t time.Time, _ 
 		}
 		aus = append(aus, x)
 	}
-	return aus, nil, nil
+	return aus, nil, t.Add(dauer).Format(time.DateOnly) < "2026-12-15", nil
 }
-func (f *testFahrplan) APIFahrt(_ context.Context, kennung, zug, tag string) (*vertrag.Fahrt, error) {
+func (f *testFahrplan) APIFahrt(_ context.Context, kennung, zug, tag string) (*vertrag.Fahrt, bool, error) {
 	if zug == "ICE 9" {
-		return nil, nil
+		return nil, false, nil
 	}
 	t := f.Jetzt()
 	return &vertrag.Fahrt{Fahrt: "20261216-x", Tag: tag, Zug: zug, Linie: "ICE 42 · DB", Verkehrsmittel: "zug", Von: "A", Nach: "B", Echtzeit: true, Weitere: []string{},
-		Halte: []vertrag.Fahrhalt{{Name: "A", Abfahrt: &vertrag.Zeiten{Geplant: t, Tatsaechlich: &t, VerspaetungMin: z(0)}}, {Name: "B", Ankunft: &vertrag.Zeiten{Geplant: t}, HaeltNicht: true}}}, nil
+		Halte: []vertrag.Fahrhalt{{Name: "A", Abfahrt: &vertrag.Zeiten{Geplant: t, Tatsaechlich: &t, VerspaetungMin: z(0)}}, {Name: "B", Ankunft: &vertrag.Zeiten{Geplant: t}, HaeltNicht: true}}}, tag < "2026-12-15", nil
 }
 func (f *testFahrplan) APIReise(ctx context.Context, von, nach string, _, _ int, _ string, g rekonstruktion.APIReisegrenzen) (*vertrag.Reise, time.Time, error) {
 	if nach == "Nirgendwo" {
@@ -145,7 +150,7 @@ func (t *testZahlen) Puenktlichkeit(_ context.Context, f abfrage.Pfrage) (abfrag
 	}
 	return g, teile, t.fehler
 }
-func (t *testZahlen) TagFest(tag string) bool { return tag < "2026-12-16" } // gestern steht schon fest
+func (t *testZahlen) TageFest(_, bis string) bool { return bis < "2026-12-16" } // gestern steht schon fest
 func (t *testZahlen) AufzuegeAm(context.Context, string) ([]abfrage.Aufzug, error) {
 	return []abfrage.Aufzug{{ID: "1", Typ: "Aufzug", Bahnhof: "Köln Hbf", Laeuft: z(false), AusSeit: z(time.Unix(1_797_000_000, 0))}, {ID: "2", Typ: "Rolltreppe", Bahnhof: "Köln Hbf"}}, nil
 }
@@ -439,6 +444,25 @@ func TestKoepfe(t *testing.T) {
 	}
 	if w := frage(h, "/api/v1/reise?von=A&nach=B"); w.Header().Get("Retry-After") != "2" {
 		t.Errorf("laufende Reise ohne Retry-After: %v", w.Header())
+	}
+}
+
+// Ändert sich das Beiwerk, etwa die Namen der Stationen, kommt nichts mehr aus dem Speicher.
+func TestBeiwerkEntwertetDenSpeicher(t *testing.T) {
+	f, _, h := testAPI(testGrenzen())
+	const pfad = "/api/v1/abfahrten?halt=x&zeit=2026-12-14T08:00"
+	frage(h, pfad)
+	n := f.gefragt
+	if frage(h, pfad); f.gefragt != n {
+		t.Fatal("die zweite Frage kommt nicht aus dem Speicher")
+	}
+	f.beiwerk++
+	if frage(h, pfad); f.gefragt == n {
+		t.Error("die Antwort mit dem alten Beiwerk gilt weiter")
+	}
+	// Sekunden zählen: Um 8:00:35 ist ein Zug um 8:00 weg
+	if frage(h, pfad+":35"); f.ab.Second() != 35 {
+		t.Errorf("Abfahrten ab %v", f.ab)
 	}
 }
 

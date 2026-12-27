@@ -216,20 +216,25 @@ type teilSpeicher struct {
 }
 
 type teilBild struct {
-	png []byte
-	bis time.Time
+	png  []byte
+	fest bool // aus Tagen, die sich nicht mehr ändern
+	bis  time.Time
 }
 
-func (s *teilSpeicher) hole(z string, jetzt time.Time) []byte {
+func (s *teilSpeicher) hole(z string, jetzt time.Time) (teilBild, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if b, ok := s.bild[z]; ok && jetzt.Before(b.bis) {
-		return b.png
-	}
-	return nil
+	b, ok := s.bild[z]
+	return b, ok && jetzt.Before(b.bis)
 }
 
-func (s *teilSpeicher) lege(z string, png []byte, bis time.Time, max int) {
+func (s *teilSpeicher) leere() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bild, s.reihe = nil, nil
+}
+
+func (s *teilSpeicher) lege(z string, b teilBild, max int) {
 	if max <= 0 {
 		return
 	}
@@ -241,7 +246,7 @@ func (s *teilSpeicher) lege(z string, png []byte, bis time.Time, max int) {
 	if _, da := s.bild[z]; !da {
 		s.reihe = append(s.reihe, z)
 	}
-	s.bild[z] = teilBild{png, bis}
+	s.bild[z] = b
 	for len(s.reihe) > max {
 		delete(s.bild, s.reihe[0])
 		s.reihe = s.reihe[1:]
@@ -314,7 +319,12 @@ func (d *Dienst) teilenRouten(mux *frische.Mux) {
 			http.NotFound(w, r)
 			return
 		}
-		d.vorschauHTTP(w, r, d.ortZustand(r.Context(), name, r.URL.Query().Get("tag")))
+		z, err := d.ortZustand(r.Context(), name, r.URL.Query().Get("tag"))
+		if err != nil {
+			bildFehlt(w)
+			return
+		}
+		d.vorschauHTTP(w, r, z)
 	})
 	mux.HandleFunc("GET /teilen/{z}/vorschau.png", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
 		d.vorschauHTTP(w, r, r.PathValue("z"))
@@ -364,8 +374,9 @@ func istTag(s string) bool {
 }
 
 // ortZustand ist der Zustand eines Teilen-Links für einen Ort an einem Tag (leer: der Tag, den die Startseite zeigt):
-// die Gemeinde mit diesem Namen, ohne Halte dort der Bahnhof.
-func (d *Dienst) ortZustand(ctx context.Context, name, tag string) string {
+// die Gemeinde mit diesem Namen, ohne Halte dort der Bahnhof. Ließ sich nicht feststellen, ob es dort Halte gibt, kommt ein Fehler, sonst
+// zeigte das Bild den falschen Ort.
+func (d *Dienst) ortZustand(ctx context.Context, name, tag string) (string, error) {
 	zustand := func(dim string) string {
 		z := map[string]any{"f": []Filter{{Dimension: dim, Operator: "ist", Werte: []string{name}}}}
 		if istTag(tag) {
@@ -375,16 +386,24 @@ func (d *Dienst) ortZustand(ctx context.Context, name, tag string) string {
 		return base64.RawURLEncoding.EncodeToString(b)
 	}
 	if t, err := d.liesTeilen(zustand("gemeinde")); err == nil {
-		if k, err := d.teilKarte(ctx, t); err == nil && k.Anteil != "" {
-			return zustand("gemeinde")
+		k, err := d.teilKarte(ctx, t)
+		if err != nil {
+			return "", err
+		}
+		if k.Anteil != "" {
+			return zustand("gemeinde"), nil
 		}
 	}
-	return zustand("bahnhof")
+	return zustand("bahnhof"), nil
 }
 
 // OrtSatz beschreibt einen Ort an einem Tag wie das Teilen-Bild („…, Köln: 93,4 % pünktlich …“); leer ohne Zahlen.
 func (d *Dienst) OrtSatz(ctx context.Context, name, tag string) string {
-	t, err := d.liesTeilen(d.ortZustand(ctx, name, tag))
+	z, err := d.ortZustand(ctx, name, tag)
+	if err != nil {
+		return ""
+	}
+	t, err := d.liesTeilen(z)
 	if err != nil {
 		return ""
 	}
@@ -422,6 +441,11 @@ func (d *Dienst) sitemapOrte(ctx context.Context) []string {
 	return namen
 }
 
+func bildFehlt(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "60")
+	http.Error(w, "Die Zahlen für das Vorschaubild ließen sich gerade nicht laden. In einer Minute erneut versuchen.", http.StatusServiceUnavailable)
+}
+
 func (d *Dienst) vorschauHTTP(w http.ResponseWriter, r *http.Request, z string) {
 	t, err := d.liesTeilen(z)
 	if err != nil {
@@ -430,28 +454,24 @@ func (d *Dienst) vorschauHTTP(w http.ResponseWriter, r *http.Request, z string) 
 	}
 	// ohne eigenen Zeitraum im Link hängt das Bild am Tag, den die Anwendung gerade zeigt
 	schluessel := z + "|" + t.Von + "|" + t.Bis
-	// Bilder abgeschlossener Zeiträume ändern sich nicht mehr; mit dem laufenden Tag gelten sie bis zum nächsten Bild
-	laufend := t.Bis >= d.jetzt().In(mustZone(d.e.Zeitzone)).Format(time.DateOnly)
-	frische.Tag(w, !laufend)
-	alter := 24 * time.Hour
-	if laufend {
-		alter = 5 * time.Minute
-	}
-	b := d.teilBilder.hole(schluessel, d.jetzt())
-	if b == nil {
+	d.pruefeBeiwerk()
+	b, ok := d.teilBilder.hole(schluessel, d.jetzt())
+	if !ok {
 		k, err := d.teilKarte(r.Context(), t)
 		if err != nil {
-			w.Header().Set("Retry-After", "60")
-			http.Error(w, "Die Zahlen für das Vorschaubild ließen sich gerade nicht laden. In einer Minute erneut versuchen.", http.StatusServiceUnavailable)
+			bildFehlt(w)
 			return
 		}
-		b, err = zeichneTeilbild(k, d.e.AnsichtName, strings.TrimPrefix(strings.TrimPrefix(d.e.SeoAdresse, "https://"), "http://"), d.e.SeoMotto, d.e.AnsichtGutAb, d.e.AnsichtMittelAb)
+		b.png, err = zeichneTeilbild(k, d.e.AnsichtName, strings.TrimPrefix(strings.TrimPrefix(d.e.SeoAdresse, "https://"), "http://"), d.e.SeoMotto, d.e.AnsichtGutAb, d.e.AnsichtMittelAb)
 		if err != nil {
 			http.Error(w, "Das Vorschaubild ließ sich nicht zeichnen. Später erneut versuchen.", http.StatusInternalServerError)
 			return
 		}
-		d.teilBilder.lege(schluessel, b, d.jetzt().Add(alter), d.e.TeilenBilder)
+		// kurz, denn seine Zahlen liegen vielleicht schon bis zu einer Stunde im Speicher
+		b.fest, b.bis = d.istFest(t.Von, t.Bis), d.jetzt().Add(5*time.Minute)
+		d.teilBilder.lege(schluessel, b, d.e.TeilenBilder)
 	}
+	frische.Tag(w, b.fest)
 	w.Header().Set("Content-Type", "image/png")
-	w.Write(b)
+	w.Write(b.png)
 }

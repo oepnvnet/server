@@ -249,10 +249,23 @@ func (z *Zeitleiste) ordneErsatzZu(p *Fahrplan, quelle string) {
 		}
 	}
 	for f := range z.faelltAus {
-		vorher := len(z.jeFahrt[f])
-		z.jeFahrt[f] = slices.DeleteFunc(z.jeFahrt[f], func(x aenderung) bool { return x.zurFahrt() && x.an != keinWert })
-		z.zeilen += len(z.jeFahrt[f]) - vorher
-		z.nimm(quelle, f, z.ersatzZeiten(ersatz[f]), true)
+		vermerk := func(x aenderung) bool { return x.zurFahrt() && x.an != keinWert }
+		var alt, uebrig []aenderung
+		for _, x := range z.jeFahrt[f] {
+			if vermerk(x) {
+				alt = append(alt, x)
+			} else {
+				uebrig = append(uebrig, x)
+			}
+		}
+		neu := z.ersatzZeiten(ersatz[f])
+		if slices.Equal(alt, neu) {
+			continue
+		}
+		z.jeFahrt[f] = uebrig
+		z.zeilen -= len(alt)
+		z.fassung.Add(1) // nimm zählt nur, was dazukommt; hier fällt vielleicht der letzte Vermerk weg
+		z.nimm(quelle, f, neu, true)
 	}
 }
 

@@ -312,21 +312,23 @@ func (a *Auskunft) halteRouten(mux *frische.Mux) {
 			a.kartenFehler(w, err)
 			return
 		}
-		t, abgeschlossen, err := a.fahrzeugZeit(r)
+		t, err := a.kartenZeit(r.URL.Query().Get("zeit"))
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
-		x, err := a.fahrzeugStand(r.Context(), t)
+		if a.kenntFertiges(w, r) {
+			return
+		}
+		ctx, s := a.mitHerkunft(r.Context())
+		x, err := a.fahrzeugStand(ctx, t)
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
-		if a.kopfFuerStand(w, r, x, abgeschlossen) {
-			return
-		}
+		a.standKopf(w, x, s)
 		// im Speicher der Fahrzeugkacheln, mit negativer Zoomstufe: Alle Besucher eines Stands teilen sich eine Rechnung
-		sch := kachelSchluessel{x.p.kennung(), x.stand, -z, kx, ky}
+		sch := kachelSchluessel{x.nr, -z, kx, ky}
 		b, ok := a.fahrzeuge.kacheln.Hole(sch)
 		if !ok {
 			if b, err = json.Marshal(map[string]any{"stand": x.stand, "bis": time.Unix(x.stand+ausfallVoraus, 0).In(a.zone).Format(time.RFC3339),

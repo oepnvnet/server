@@ -89,14 +89,17 @@ type Auskunft struct {
 	live        liveSpeicher             // Livezahlen der Sicht „Zahlen“ (/start/live)
 	fahrzeuge   fahrzeugSpeicher         // Stände der Fahrzeugkarte (/karte/fahrzeuge)
 	// Antworten von Reise über abgeschlossene Tage (auskunft.reise_einzeln_speicher_mb)
-	reisen           *zwischenspeicher.Speicher[reiseSchluessel, *Antwort]
+	reisen           *zwischenspeicher.Speicher[reiseSchluessel, gemerkt[*Antwort]]
 	betreiber        *betreiberRegeln // Namen der Unternehmen (MitBetreibern), nil: wie im Fahrplan
 	planAbdruck      uint64           // Abdruck des Echtzeitplans für die Tagesdateien
 	tagDateienMu     sync.Mutex       // je ein Schreiben einer Tagesdatei zugleich
 	tagDateienLaufen sync.WaitGroup   // laufende Schreiben (Tests warten darauf)
 
 	// gemeinden nennt die Gemeinde einer Stelle für die Namenssuche (MitGemeinden), nil bis die Grenzen geladen sind
-	gemeinden atomic.Pointer[func(lat, lon float64) string]
+	gemeinden   atomic.Pointer[func(lat, lon float64) string]
+	namenFolgen atomic.Bool   // NamenFolgen
+	beiwerk     atomic.Uint64 // BeiwerkNeu
+	anlauf      int64         // Unix-Nanosekunden, für datenVersion
 	// stationen: Namen der Halte in den Fakten (benenneStationen), nil bis zur ersten Runde des Faktenschreibers
 	stationen atomic.Pointer[stationsnamen]
 	// strecken: Länge jeder Fahrt des Fahrplans (FahrtStrecke), bei der ersten Frage im Hintergrund gerechnet;
@@ -125,17 +128,43 @@ func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger
 	if geo != nil && geo.Laender == nil {
 		geo.Laender = e.PhotonLaender
 	}
-	return &Auskunft{geladen: make(chan struct{}), e: e, q: q, geo: geo, log: log, zone: zone, jetzt: time.Now, gattungen: g, echtzeit: plan, tage: map[Datum]*Zeitleiste{}, genutzt: map[Datum]time.Time{},
+	return &Auskunft{anlauf: time.Now().UnixNano(), geladen: make(chan struct{}), e: e, q: q, geo: geo, log: log, zone: zone, jetzt: time.Now, gattungen: g, echtzeit: plan, tage: map[Datum]*Zeitleiste{}, genutzt: map[Datum]time.Time{},
 		ladungen: map[Datum]*tagLadung{}, versuche: map[tagSache]versuch{}, planAbdruck: planAbdruck(plan), plaetze: neueRechenplaetze(e),
-		reisen: zwischenspeicher.NeuerSpeicher[reiseSchluessel, *Antwort](speicherReiseEinzeln, int64(e.ReiseEinzelnSpeicherMB)<<20),
-		karte:  kartenSpeicher{lagen: zwischenspeicher.NeuerSpeicher[kartenSchluessel, *Kartenlage](speicherKarte, int64(e.KarteZwischenspeicherMB)<<20)},
+		reisen: zwischenspeicher.NeuerSpeicher[reiseSchluessel, gemerkt[*Antwort]](speicherReiseEinzeln, int64(e.ReiseEinzelnSpeicherMB)<<20),
+		karte:  kartenSpeicher{lagen: zwischenspeicher.NeuerSpeicher[kartenSchluessel, gemerkt[*Kartenlage]](speicherKarte, int64(e.KarteZwischenspeicherMB)<<20)},
 		nina:   NeueNina(e.NinaURL, e.NinaQuellen, e.NinaAbstand.D(), e.NinaMax, nutzeragent, e.GeoZeitlimit.D())}, nil
 }
 
 // MitGemeinden gibt der Namenssuche die Gemeinden (BKG VG250): Ein Halt passt dann auch, wenn die Stadt nur in
 // seiner Gemeinde steht („Stuttgart Hbf“ für den Halt „Hauptbahnhof“ des VVS). Ohne sie sucht die Auskunft nur im
 // Namen.
-func (a *Auskunft) MitGemeinden(g func(lat, lon float64) string) { a.gemeinden.Store(&g) }
+func (a *Auskunft) MitGemeinden(g func(lat, lon float64) string) {
+	a.gemeinden.Store(&g)
+	a.BeiwerkNeu()
+}
+
+// NamenFolgen sagt, ob zu jedem Fahrplan Namen der Stationen gehören, also Gemeinden eingestellt sind. Bis sie stehen, ist jede
+// Antwort vorläufig.
+func (a *Auskunft) NamenFolgen(ja bool) { a.namenFolgen.Store(ja) }
+
+// NamenStehen meldet, ob die Namen der Stationen zum geltenden Fahrplan da sind oder keine kommen.
+func (a *Auskunft) NamenStehen() bool {
+	if !a.namenFolgen.Load() {
+		return true
+	}
+	x := a.stationen.Load()
+	return x != nil && a.istGeltend(x.p)
+}
+
+// BenenneStationen legt die Namen der Stationen zum geltenden Fahrplan an. Aufruf, sobald die Gemeinden da sind.
+func (a *Auskunft) BenenneStationen() {
+	a.mu.RLock()
+	p := a.p
+	a.mu.RUnlock()
+	if p != nil {
+		a.benenneStationen(p)
+	}
+}
 
 func (a *Auskunft) gemeindeAn(lat, lon float64) (string, bool) {
 	g := a.gemeinden.Load()
@@ -343,6 +372,10 @@ func (a *Auskunft) tauscheFahrplan(ctx context.Context, alt *Fahrplan, v string,
 		a.stationen.Store(namen)
 	}
 	a.vergissFahrplan(p)
+	a.BeiwerkNeu()
+	if namen == nil {
+		a.benenneStationen(p) // die Gemeinden kamen vielleicht, während er lud
+	}
 	a.log.Info("Fahrplan geladen", "version", v, "fahrten", len(p.Fahrten), "halte", len(p.Halte), "aus_datei", ausDatei, "sekunden", int(time.Since(start).Seconds()))
 	if !ausDatei {
 		a.speichereFahrplan(p)
@@ -505,7 +538,7 @@ func (a *Auskunft) ladeFahrplan(ctx context.Context, v string) (*Fahrplan, error
 func (a *Auskunft) schliesseAb(p *Fahrplan, z *Zeitleiste, vollstaendig bool) {
 	start := time.Now()
 	z.Abschliessen()
-	z.endgueltig.Store(vollstaendig && p.deckt(z.Datum) == nil)
+	z.endgueltig.Store(vollstaendig)
 	aenderungen, _ := z.Umfang()
 	if a.e.SpeicherZurueckgeben {
 		debug.FreeOSMemory()
@@ -528,10 +561,23 @@ type tagLadung struct {
 // Endet die Anfrage vorher, kehrt nur sie zurück; der Tag lädt bis auskunft.tag_laden_zeitlimit weiter
 // und kommt in den Speicher. Weitere Anfragen nach demselben Tag warten auf dieses eine Laden.
 func (a *Auskunft) tag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, error) {
+	z, err := a.holeTag(ctx, p, d)
+	if err == nil {
+		notiere(ctx, z)
+	}
+	return z, err
+}
+
+// holeTag ist tag, ohne die Zeitleiste in der Herkunft zu nennen: für Aufrufer, die sie vielleicht nicht nehmen.
+func (a *Auskunft) holeTag(ctx context.Context, p *Fahrplan, d Datum) (*Zeitleiste, error) {
 	a.mu.Lock()
 	if z := a.tage[d]; z != nil && a.p == p {
 		if nachrangAus(ctx) == nil { // Fragen der API halten keinen Tag im Speicher
 			a.genutzt[d] = time.Now()
+		}
+		if z.ohnePlan && !z.endgueltig.Load() && a.vorbei(p, d) { // er kam außerhalb des Fahrplans in den Speicher und ging inzwischen vorbei
+			z.fassung.Add(1)
+			z.endgueltig.Store(true)
 		}
 		a.mu.Unlock()
 		speicherTage.Zugriff(true)
@@ -611,6 +657,8 @@ func (a *Auskunft) ladeTagGesperrt(basis context.Context, p *Fahrplan, d Datum) 
 	if p.Gueltig(d) != nil { // der Fahrplan kennt an dem Tag keine Fahrt, etwa am Vortag seines ersten Tages: nichts zu laden (#19)
 		z = NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
 		z.Abschliessen()
+		z.ohnePlan = true
+		z.endgueltig.Store(a.vorbei(p, d)) // für diesen Fahrplan; ein anderer kennt den Tag vielleicht (bleibt)
 		return z, nil
 	}
 	grenze := a.e.TagLadenZeitlimit.D()
@@ -743,7 +791,8 @@ func (a *Auskunft) Fehlt() []string {
 	return fehlt
 }
 
-// ParseZeit liest RFC 3339 oder „JJJJ-MM-TT HH:MM“ in Ortszeit.
+// ParseZeit liest RFC 3339 oder „JJJJ-MM-TT HH:MM“ in Ortszeit. Sekunden zählen: Um 8:05:30 ist der Zug um 8:05
+// weg.
 func (a *Auskunft) ParseZeit(s string) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t, nil
@@ -756,11 +805,11 @@ func (a *Auskunft) ParseZeit(s string) (time.Time, error) {
 	return time.Time{}, EingabeFehler{fmt.Errorf("Zeit %q ist nicht lesbar. Form: 2026-10-06 08:00 (Ortszeit) oder 2026-10-06T08:00:00+02:00.", s)}
 }
 
-// reiseSchluessel bezeichnet eine Reise im Zwischenspeicher: Fahrplan, Orte wie gefragt und Minute der Abfahrt.
+// reiseSchluessel bezeichnet eine Reise im Zwischenspeicher: Fahrplan, Orte wie gefragt und Abfahrt.
 type reiseSchluessel struct {
 	plan      string // Fahrplan.kennung
 	von, nach string
-	minute    int64
+	ab        int64 // auf die Nanosekunde: Mit genau der Zeit ist gerechnet
 }
 
 // ReiseAbgeschlossen meldet, ob eine Reise ab ab nur abgeschlossene Tage berührt (vom Vortag bis zum Ende von
@@ -781,16 +830,15 @@ func (a *Auskunft) Reise(ctx context.Context, von, nach string, ab time.Time) (*
 	if !a.ReiseAbgeschlossen(ab) {
 		return a.berechneReise(ctx, von, nach, ab)
 	}
-	k := reiseSchluessel{p.kennung(), von, nach, ab.Unix() / 60}
-	if ant, ok := a.reisen.Hole(k); ok {
-		return ant, nil
-	}
-	ant, err := a.berechneReise(ctx, von, nach, ab.Truncate(time.Minute))
-	if err == nil {
-		b, _ := json.Marshal(ant)
-		a.legeFuer(p, func() { a.reisen.Lege(k, ant, int64(len(b))) })
-	}
-	return ant, err
+	k := reiseSchluessel{p.kennung(), von, nach, ab.UnixNano()}
+	return merke(ctx, a, p, false, func() (gemerkt[*Antwort], bool) { return a.reisen.Hole(k) },
+		func(x gemerkt[*Antwort]) {
+			b, _ := json.Marshal(x.wert)
+			a.reisen.Lege(k, x, int64(len(b)))
+		},
+		func(ctx context.Context) (*Antwort, error) {
+			return a.berechneReise(ctx, von, nach, ab)
+		})
 }
 
 func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.Time) (*Antwort, error) {

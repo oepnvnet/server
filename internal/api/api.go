@@ -30,18 +30,19 @@ import (
 	"github.com/oepnvnet/server/internal/zwischenspeicher"
 )
 
-// Fahrplan ist, was die API aus Fahrplan und Echtzeit im Speicher braucht (rekonstruktion.Auskunft).
+// Fahrplan ist, was die API aus Fahrplan und Echtzeit im Speicher braucht (rekonstruktion.Auskunft). fest: Alle Tage hinter der Antwort
+// waren schon endgültig, als die Rechnung sie ansah.
 type Fahrplan interface {
 	Jetzt() time.Time
 	Datenstand(context.Context) (map[string]time.Time, error)
 	TageImSpeicher(von, bis time.Time) bool
-	TagAbgeschlossen(tag string) bool
 	SucheHalte(text string, anzahl int) ([]vertrag.Treffer, error)
 	SucheLinien(text string, anzahl int) ([]vertrag.Treffer, error)
 	SucheZuege(text string, anzahl int) ([]rekonstruktion.Zugname, error)
 	LoeseHalt(name string) (*vertrag.Halt, []string, error)
-	APIAbfahrten(ctx context.Context, halt string, t time.Time, dauer time.Duration, ankunft bool, verkehrsmittel string) ([]vertrag.Abfahrt, []string, error)
-	APIFahrt(ctx context.Context, kennung, zug, tag string) (*vertrag.Fahrt, error)
+	APIAbfahrten(ctx context.Context, halt string, t time.Time, dauer time.Duration, ankunft bool, verkehrsmittel string) (aus []vertrag.Abfahrt, hinweise []string, fest bool, err error)
+	Beiwerk() uint64 // steigt, wenn sich Fahrplan, Namen, Wege oder zurückgesetzte Fakten ändern
+	APIFahrt(ctx context.Context, kennung, zug, tag string) (f *vertrag.Fahrt, fest bool, err error)
 	APIReise(ctx context.Context, von, nach string, abStunde, bisStunde int, tage string, g rekonstruktion.APIReisegrenzen) (r *vertrag.Reise, bis time.Time, err error)
 }
 
@@ -50,7 +51,7 @@ type Zahlen interface {
 	Datenstand(context.Context) (von, bis string, err error)
 	Gemeinden(context.Context) ([]abfrage.Gemeinde, error)
 	Puenktlichkeit(context.Context, abfrage.Pfrage) (abfrage.Pkennzahlen, []abfrage.Pkennzahlen, error)
-	TagFest(tag string) bool
+	TageFest(von, bis string) bool
 	AufzuegeAm(ctx context.Context, bahnhof string) ([]abfrage.Aufzug, error)
 	AufzuegeStill(context.Context) ([]abfrage.Aufzug, map[string]int, error)
 }
@@ -225,7 +226,7 @@ func (a *API) beantworte(ctx context.Context, b besucher, e *vertrag.Endpunkt, q
 		return fehlerErgebnis(f)
 	}
 	beginn := a.f.Jetzt()
-	schluessel := angaben.Schluessel() + "|" + beginn.Format(time.DateOnly) // heute und gestern wechseln um Mitternacht
+	schluessel := fmt.Sprintf("%s|%s|%d", angaben.Schluessel(), beginn.Format(time.DateOnly), a.f.Beiwerk()) // heute und gestern wechseln um Mitternacht
 	if m, ok := a.speicher.Hole(schluessel); ok {
 		if rest := time.Until(m.bis); rest > 0 {
 			return Ergebnis{Status: http.StatusOK, Roh: m.roh, gilt: gilt{rest, m.g.fest, m.g.ende}}

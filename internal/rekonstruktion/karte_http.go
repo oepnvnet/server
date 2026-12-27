@@ -46,6 +46,7 @@ func rahmenAus(s string) ([4]float64, error) {
 	return r, nil
 }
 
+// kartenZeit liest den Zeitpunkt einer Frage; leer: jetzt.
 func (a *Auskunft) kartenZeit(s string) (time.Time, error) {
 	if s == "" {
 		return a.jetzt(), nil
@@ -94,23 +95,22 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 			a.kartenFehler(w, err)
 			return
 		}
+		t = volleMinute(t) // die Lage zählt je Minute (KartenlageIm)
 		rahmen, err := rahmenAus(q.Get("rahmen"))
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
-		if a.LageAbgeschlossen(t) { // nach verspaetung_puffer ist jede Fahrt um t vorbei
-			frische.Tag(w, true)
-			if v, ok := a.datenVersion(); ok && frische.Vorab(w, r, v) {
-				return
-			}
+		if a.kenntFertiges(w, r) {
+			return
 		}
+		ctx, s := a.mitHerkunft(r.Context())
 		start := time.Now()
 		var nurRahmen *[4]float64
 		if q.Get("rahmen") != "" {
 			nurRahmen = &rahmen
 		}
-		k, err := a.KartenlageIm(r.Context(), t, q.Get("wissen") != "stand", verkehrAus(q.Get("verkehr")), nurRahmen)
+		k, err := a.KartenlageIm(ctx, t, q.Get("wissen") != "stand", verkehrAus(q.Get("verkehr")), nurRahmen)
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
@@ -122,7 +122,7 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 			"abschnitte_gesamt": summe.Abschnitte, "grenze": a.e.KarteMaxObjekte}
 		// bis: so weit zählt die Lage; zukunft: der Zeitpunkt kommt erst noch, es gibt nichts zu zählen
 		bis := t.Add(a.e.KarteFenster.D() / 2)
-		if jetzt := a.jetzt(); bis.After(jetzt) {
+		if jetzt := volleMinute(a.jetzt()); bis.After(jetzt) {
 			bis = jetzt
 		}
 		antwort["bis"], antwort["zukunft"] = bis.In(a.zone).Format(time.RFC3339), t.After(a.jetzt())
@@ -131,6 +131,7 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 			halte, kanten, nh, nk := k.GeoJSON(rahmen, a.e.KarteMaxObjekte, a.gleisStufe(zoom))
 			antwort["halte"], antwort["abschnitte"], antwort["halte_gesamt"], antwort["abschnitte_gesamt"] = halte, kanten, nh, nk
 		}
+		a.kopf(w, s)
 		antwort["millisekunden"] = time.Since(start).Milliseconds()
 		schreibeKompakt(w, r, http.StatusOK, antwort)
 	})
@@ -141,12 +142,13 @@ func (a *Auskunft) kartenRouten(mux *frische.Mux) {
 			a.kartenFehler(w, err)
 			return
 		}
-		frische.Tag(w, a.LageAbgeschlossen(t))
-		name, liste, err := a.HaltFahrten(r.Context(), q.Get("id"), t, q.Get("wissen") != "stand", verkehrAus(q.Get("verkehr")))
+		ctx, s := a.mitHerkunft(r.Context())
+		name, liste, err := a.HaltFahrten(ctx, q.Get("id"), t, q.Get("wissen") != "stand", verkehrAus(q.Get("verkehr")))
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
+		a.kopf(w, s)
 		if len(liste) > a.e.KarteHaltMaxFahrten {
 			liste = liste[:a.e.KarteHaltMaxFahrten]
 		}

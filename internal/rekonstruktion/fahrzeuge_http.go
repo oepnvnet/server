@@ -140,7 +140,7 @@ func (a *Auskunft) kachel(x *fahrzeugStand, z, kx, ky int) ([]byte, error) {
 	if kx < 0 || ky < 0 || kx >= 1<<z || ky >= 1<<z {
 		return nil, EingabeFehler{fmt.Errorf("Kachel %d/%d/%d gibt es nicht: x und y liegen in Zoomstufe %d zwischen 0 und %d.", z, kx, ky, z, 1<<z-1)}
 	}
-	sch := kachelSchluessel{x.p.kennung(), x.stand, z, kx, ky}
+	sch := kachelSchluessel{x.nr, z, kx, ky}
 	if b, ok := a.fahrzeuge.kacheln.Hole(sch); ok {
 		return b, nil
 	}
@@ -176,25 +176,14 @@ func (a *Auskunft) kachel(x *fahrzeugStand, z, kx, ky int) ([]byte, error) {
 	return b, nil
 }
 
-// fahrzeugZeit liest zeit= (leer: jetzt) und meldet, ob der Stand nur abgeschlossene Tage betrifft.
-func (a *Auskunft) fahrzeugZeit(r *http.Request) (time.Time, bool, error) {
-	t, err := a.kartenZeit(r.URL.Query().Get("zeit"))
-	if err != nil {
-		return t, false, err
-	}
-	return t, r.URL.Query().Get("zeit") != "" && a.LageAbgeschlossen(t), nil
-}
-
-// kopfFuerStand setzt die Köpfe für eine Antwort zu einem Stand: abgeschlossene Tage wie immer, sonst gilt sie bis
-// zum nächsten Stand. Liefert true, wenn der Browser oder Proxy den Stand schon hat (304 geschrieben).
-func (a *Auskunft) kopfFuerStand(w http.ResponseWriter, r *http.Request, x *fahrzeugStand, abgeschlossen bool) bool {
-	switch {
-	case abgeschlossen:
-		frische.Tag(w, true)
-	case x.stand+x.takt > a.jetzt().Unix(): // laufender oder nächster Stand: gilt genau bis zum folgenden
+// standKopf setzt die Köpfe für eine Antwort aus dem Stand x: Sind alle Tage endgültig, wie kopf, sonst gilt der laufende Stand bis
+// zum nächsten. Ein späterer Zeitpunkt zeigt, was jetzt erwartet wird; das gilt so kurz wie jede laufende Antwort.
+func (a *Auskunft) standKopf(w http.ResponseWriter, x *fahrzeugStand, s *sammler) {
+	if a.fest(s) {
+		a.kopf(w, s)
+	} else if jetzt := a.jetzt().Unix(); x.stand+x.takt > jetzt && x.stand <= jetzt+x.takt { // laufender oder nächster Stand: gilt genau bis zum folgenden
 		frische.Bis(w, time.Unix(x.stand+x.takt, 0), a.jetzt())
 	}
-	return frische.Vorab(w, r, x.p.Quelle+" "+x.p.Version+" "+strconv.FormatInt(x.stand, 10))
 }
 
 func (a *Auskunft) fahrzeugRouten(mux *frische.Mux) {
@@ -206,17 +195,18 @@ func (a *Auskunft) fahrzeugRouten(mux *frische.Mux) {
 			a.kartenFehler(w, EingabeFehler{fmt.Errorf("Kachel %q/%q/%q: z, x und y als ganze Zahlen angeben, etwa /karte/fahrzeuge/10/541/331.", r.PathValue("z"), r.PathValue("x"), r.PathValue("y"))})
 			return
 		}
-		t, abgeschlossen, err := a.fahrzeugZeit(r)
+		t, err := a.kartenZeit(r.URL.Query().Get("zeit"))
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
-		x, err := a.fahrzeugStand(r.Context(), t)
-		if err != nil {
-			a.kartenFehler(w, err)
+		if a.kenntFertiges(w, r) {
 			return
 		}
-		if a.kopfFuerStand(w, r, x, abgeschlossen) {
+		ctx, s := a.mitHerkunft(r.Context())
+		x, err := a.fahrzeugStand(ctx, t)
+		if err != nil {
+			a.kartenFehler(w, err)
 			return
 		}
 		b, err := a.kachel(x, z, kx, ky)
@@ -224,6 +214,7 @@ func (a *Auskunft) fahrzeugRouten(mux *frische.Mux) {
 			a.kartenFehler(w, err)
 			return
 		}
+		a.standKopf(w, x, s)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Write(b)
 	})
@@ -236,21 +227,22 @@ func (a *Auskunft) fahrzeugRouten(mux *frische.Mux) {
 		schreibeKompakt(w, r, http.StatusOK, t)
 	})
 	mux.HandleFunc("GET /karte/fahrzeug", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
-		t, abgeschlossen, err := a.fahrzeugZeit(r)
+		t, err := a.kartenZeit(r.URL.Query().Get("zeit"))
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
+		if a.kenntFertiges(w, r) {
+			return
+		}
+		ctx, s := a.mitHerkunft(r.Context())
 		zoom, _ := strconv.ParseFloat(r.URL.Query().Get("zoom"), 64)
-		x, err := a.fahrzeugStand(r.Context(), t)
+		x, err := a.fahrzeugStand(ctx, t)
 		if err != nil {
 			a.kartenFehler(w, err)
 			return
 		}
-		if a.kopfFuerStand(w, r, x, abgeschlossen) {
-			return
-		}
-		d, err := a.FahrzeugDetail(r.Context(), x, r.URL.Query().Get("id"), zoom)
+		d, err := a.FahrzeugDetail(ctx, x, r.URL.Query().Get("id"), zoom)
 		if err != nil {
 			if err == errFahrzeugUnbekannt {
 				schreibeJSON(w, http.StatusNotFound, fehlerAntwort{"Diese Fahrt gibt es im Fahrplan nicht oder nicht an diesem Tag. Die Karte neu laden; die Kennung kommt aus /karte/fahrzeuge.", "nicht_gefunden"})
@@ -259,6 +251,7 @@ func (a *Auskunft) fahrzeugRouten(mux *frische.Mux) {
 			a.kartenFehler(w, err)
 			return
 		}
+		a.standKopf(w, x, s)
 		schreibeKompakt(w, r, http.StatusOK, d)
 	})
 }

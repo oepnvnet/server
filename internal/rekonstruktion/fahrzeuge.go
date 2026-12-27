@@ -86,6 +86,9 @@ type fahrzeugStand struct {
 	stufen    []fzStufe
 	ausfaelle ausfallZaehler // ausgefallene Abfahrten der nächsten Stunde je Station
 	dauer     time.Duration  // Rechenzeit
+	aus       tagHerkunft
+	beiwerk   uint64 // wie in gemerkt
+	nr        uint64 // je Rechnung eine andere, in den Schlüsseln der Kacheln
 }
 
 // fahrzeugSpeicher hält die jüngsten Stände, vergangene Zeitpunkte und fertige Kacheln.
@@ -102,9 +105,10 @@ type fahrzeugSpeicher struct {
 	stufenErr error
 }
 
+// kachelSchluessel nennt mit der Rechnung des Stands auch Fahrplan, Zeit, Beiwerk und Alter: Gilt der Stand nicht mehr, fragt niemand
+// mehr nach seinen Kacheln.
 type kachelSchluessel struct {
-	plan    string // Fahrplan.kennung
-	stand   int64
+	nr      uint64 // fahrzeugStand.nr
 	z, x, y int
 }
 
@@ -156,14 +160,16 @@ func (a *Auskunft) fahrzeugStand(ctx context.Context, t time.Time) (*fahrzeugSta
 		s.gefragt.Store(a.jetzt().Unix())
 	}
 	hole := func() (*fahrzeugStand, bool) {
+		var x *fahrzeugStand
+		ok := false
 		if laufend {
 			s.mu.Lock()
-			defer s.mu.Unlock()
-			x, ok := s.live[stand]
-			return x, ok && x.p == p
+			x, ok = s.live[stand]
+			s.mu.Unlock()
+		} else {
+			x, ok = s.alt.Hole(stand)
 		}
-		x, ok := s.alt.Hole(stand)
-		return x, ok && x.p == p
+		return x, ok && x.p == p && gemerkt[*fahrzeugStand]{x, x.aus, laufend, x.beiwerk}.nimm(ctx, a)
 	}
 	if x, ok := hole(); ok {
 		return x, nil
@@ -173,10 +179,12 @@ func (a *Auskunft) fahrzeugStand(ctx context.Context, t time.Time) (*fahrzeugSta
 	if x, ok := hole(); ok {
 		return x, nil
 	}
-	x, err := a.rechneFahrzeugStand(ctx, p, stand)
+	g, err := rechneGemerkt(ctx, a, laufend, func(ctx context.Context) (*fahrzeugStand, error) { return a.rechneFahrzeugStand(ctx, p, stand) })
 	if err != nil {
 		return nil, err
 	}
+	x := g.wert
+	x.aus, x.beiwerk, x.nr = g.aus, g.beiwerk, zaehlerStaende.Add(1)
 	a.legeFuer(p, func() { a.legeFahrzeugStand(x, laufend, jetzt) })
 	return x, nil
 }
@@ -256,6 +264,7 @@ func (a *Auskunft) rechneFahrzeugStand(ctx context.Context, p *Fahrplan, stand i
 	}
 	takt := a.fahrzeugTakt()
 	wege := a.fahrzeugWegeVon(p)
+	brauchtWege(ctx, wege.fehlen(a.e))
 	puffer := int64(a.e.VerspaetungPuffer.D().Seconds())
 	von, bis := stand, stand+takt
 	type kandidat struct {

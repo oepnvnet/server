@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/png"
 	"io"
@@ -16,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/oepnvnet/server/internal/datenbank"
 	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/frische"
 )
@@ -36,8 +39,8 @@ func teilDienst(t *testing.T, e einstellungen.Editor) (*Dienst, *sqlLeser) {
 		teil   string
 		zeilen [][]any
 	}{
-		{"HAVING argMax(abgeschlossen", nil}, // Stand der abgeschlossenen Tage (Zwischenspeicher): keine
-		{"FROM zusammenhang_aussage", nil},   // Zusammenhänge: noch keine
+		{"argMax(abgeschlossen", [][]any{{"2026-10-05", uint8(1), uint8(1)}}}, // Stand der Tage
+		{"FROM zusammenhang_aussage", nil},                                    // Zusammenhänge: noch keine
 		{"argMax(name", [][]any{{"Hamburg", "Hamburg Hbf", float32(53.55), float32(10.0)}, {"Köln", "Köln Hbf", float32(50.94), float32(6.96)}, {"München", "München Hbf", float32(48.14), float32(11.56)}}},
 		{"GROUP BY g ORDER BY anz_halte DESC", [][]any{
 			{"Hamburg", f64(96.5), f64(0.9), f64(0.5), uint64(90000), uint64(85000)},
@@ -45,6 +48,7 @@ func teilDienst(t *testing.T, e einstellungen.Editor) (*Dienst, *sqlLeser) {
 			{"München", f64(88.0), f64(1.4), f64(1.0), uint64(60000), uint64(59000)}}},
 		{"", [][]any{{f64(93.4), uint64(5000), uint64(4800)}}}, // Pünktlichkeit der Ansicht
 	}}
+	e.AbTag = "2026-10-05"
 	d := NeuerDienst(v, l, e)
 	d.jetzt = func() time.Time { return time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC) }
 	return d, l
@@ -213,6 +217,14 @@ func TestTeilenSeiteUndBild(t *testing.T) {
 	if hole("/teilen/" + z + "/vorschau.png"); len(l.sqls) != abfragen {
 		t.Fatalf("zweites Bild nicht aus dem Speicher: %d Abfragen statt %d", len(l.sqls), abfragen)
 	}
+	// zum Neuschreiben zurückgesetzt: Das Bild zeigt die alten Zahlen und entsteht neu, mit kurzer Lebensdauer
+	alt := l.regeln[0].zeilen
+	l.regeln[0].zeilen = nil
+	d.VergissTag("2026-10-05")
+	if r, _ = hole("/teilen/" + z + "/vorschau.png"); len(l.sqls) <= abfragen+1 || strings.Contains(r.Header.Get("Cache-Control"), "max-age=3600") {
+		t.Fatalf("Bild nach dem Zurücksetzen: %d Abfragen statt mehr als %d, %q", len(l.sqls), abfragen+1, r.Header.Get("Cache-Control"))
+	}
+	l.regeln[0].zeilen = alt
 	if r, _ = hole("/teilen/kaputt!"); r.StatusCode != http.StatusFound || r.Header.Get("Location") != "/" {
 		t.Fatalf("kaputter Link: %d %s", r.StatusCode, r.Header.Get("Location"))
 	}
@@ -290,4 +302,40 @@ func TestVorschauUndSatzEinesOrts(t *testing.T) {
 	if !k.Dimension("gattung") || k.Dimension("kaputt") || !k.Kennzahl("puenktlichkeit") {
 		t.Fatal("Kenntnis der Dimensionen und Kennzahlen")
 	}
+}
+
+// Lässt sich nicht feststellen, ob es in einer Gemeinde dieses Namens Halte gibt, kommt kein Bild vom gleichnamigen Bahnhof.
+func TestVorschauOrtNachFehler(t *testing.T) {
+	d, l := teilDienst(t, einstellungen.Vorgaben().Editor)
+	mux := frische.NeuerMux(frische.Lebensdauern{Abgeschlossen: time.Hour})
+	d.teilenRouten(mux)
+	hole := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/vorschau/ort/Bonn.png?tag=2026-10-05", nil))
+		return w
+	}
+	d.l = gestoerterLeser{l, "gemeinde"}
+	if w := hole(); w.Code != 503 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Retry-After") == "" {
+		t.Errorf("gestört: %d %v", w.Code, w.Header())
+	}
+	if s := d.OrtSatz(context.Background(), "Bonn", "2026-10-05"); s != "" {
+		t.Errorf("Satz trotz Fehler: %q", s)
+	}
+	d.l = l
+	if w := hole(); w.Code != 200 {
+		t.Errorf("danach: %d", w.Code)
+	}
+}
+
+// gestoerterLeser scheitert an Abfragen mit einer Bedingung auf dieser Dimension.
+type gestoerterLeser struct {
+	*sqlLeser
+	dimension string
+}
+
+func (l gestoerterLeser) Zeilen(ctx context.Context, a *datenbank.Abfrage, sql string, par ...any) (driver.Rows, error) {
+	if strings.Contains(sql, "toString("+l.dimension+") IN") {
+		return nil, errors.New("ClickHouse antwortet nicht")
+	}
+	return l.sqlLeser.Zeilen(ctx, a, sql, par...)
 }

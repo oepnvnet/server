@@ -49,6 +49,8 @@ type ZugVerlauf struct {
 	ToleranzMin int       `json:"toleranz_min"`
 	Tage        []ZugTag  `json:"tage"`
 	Halte       []ZugHalt `json:"halte"`
+
+	abGefragt string // erster Tag der Frage; Von liegt später, wenn die Aufzeichnung erst dann beginnt
 }
 
 // Zugfrage nennt einen Zug („S19 32005“, Wert der Dimension zugnummer) oder eine Linie („RE4 · DB Regio NRW“, Wert der
@@ -118,10 +120,11 @@ func (d *Dienst) zugVerlauf(ctx context.Context, art string, f Zugfrage, name, w
 	tol := int64(d.e.ToleranzVorgabe.D().Seconds())
 	par = append(par, clickhouse.Named("von", von), clickhouse.Named("bis", bis), clickhouse.Named("tol", tol), clickhouse.Named("zone", d.e.Zeitzone))
 	ctx = d.grenzen(ctx)
+	gefragt := von // ob die Antwort fest ist, hängt auch an Tagen, zu denen es noch keine Zahlen gibt
 	if von, err = d.abErstemTag(ctx, von, bis); err != nil {
 		return nil, err
 	}
-	v := &ZugVerlauf{Name: name, Von: von, Bis: bis, ToleranzMin: int(tol / 60), Tage: []ZugTag{}, Halte: []ZugHalt{}}
+	v := &ZugVerlauf{abGefragt: gefragt, Name: name, Von: von, Bis: bis, ToleranzMin: int(tol / 60), Tage: []ZugTag{}, Halte: []ZugHalt{}}
 	if art == "zug" {
 		if v.Zug = d.v.zugAnzeige(name); v.Zug == "" {
 			v.Zug = name
@@ -215,7 +218,7 @@ func (d *Dienst) zugVerlauf(ctx context.Context, art string, f Zugfrage, name, w
 	if err := rows.Err(); err != nil {
 		return nil, uebersetze(err)
 	}
-	d.inSpeicher(schluessel, v, bis)
+	d.inSpeicher(schluessel, v, gefragt, bis)
 	return v, nil
 }
 

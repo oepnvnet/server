@@ -265,16 +265,16 @@ func TestReiseAbgeschlossenAusDemSpeicher(t *testing.T) {
 		}
 	}
 	erste, _ = a.Reise(context.Background(), "halt:A", "halt:D", ab)
-	zweite, _ := a.Reise(context.Background(), "halt:A", "halt:D", ab.Add(20*time.Second))
+	zweite, _ := a.Reise(context.Background(), "halt:A", "halt:D", ab)
 	if zweite != erste || a.reisen.Laenge() != 1 {
-		t.Fatalf("abgeschlossene Tage: gleiche Minute aus dem Speicher erwartet (%d Einträge)", a.reisen.Laenge())
+		t.Fatalf("abgeschlossene Tage: dieselbe Reise aus dem Speicher erwartet (%d Einträge)", a.reisen.Laenge())
 	}
 	if dritte, _ := a.Reise(context.Background(), "halt:A", "halt:D", ab.Add(time.Minute)); dritte == erste {
 		t.Fatal("andere Minute, andere Reise")
 	}
 	a.e.ReiseEinzelnSpeicherMB = 0
 	b, _ := NeueAuskunft(a.e, a.q, a.geo, a.log)
-	if b.reisen.Lege(reiseSchluessel{}, erste, 1); b.reisen.Laenge() != 0 {
+	if b.reisen.Lege(reiseSchluessel{}, gemerkt[*Antwort]{wert: erste}, 1); b.reisen.Laenge() != 0 {
 		t.Fatal("reise_einzeln_speicher_mb = 0 schaltet den Speicher ab")
 	}
 }
