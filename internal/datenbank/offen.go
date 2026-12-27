@@ -272,13 +272,15 @@ func (c *ClickHouse) klaereStaende(ctx context.Context) error {
 }
 
 // abdruck nennt zwei Abfragen: eine Zahl zu den Halten in roh (Aufbau wie ankunft) und dieselbe zu den Zeilen in verdichtet. Sie sind
-// gleich, wenn jeder Schlüssel in beiden dieselben Halte, Ausfälle und Verspätungen hat; die Zahl der Halte allein sähe nicht, wenn es
-// andere Fahrten sind. Jede Zeile zählt mal dem Hash ihres Schlüssels, und Summen laufen bei 2^64 über. So braucht es kein Gruppieren.
+// gleich, wenn jeder Schlüssel in beiden dieselben Zählwerte hat, auch dieselbe Verteilung; die Zahl der Halte allein sähe nicht, wenn es
+// andere Fahrten sind. Jeder Zählwert zählt mal dem Hash des Schlüssels und einer eigenen großen Zahl (sonst glichen sich zwei Werte
+// aus), und Summen laufen bei 2^64 über. So braucht es kein Gruppieren.
 func (v Verdichtung) abdruck(roh, verdichtet string) (string, string) {
-	summe := func(halte, gefahren, ausfaelle, verspaetung, fahrten string) string {
-		s := "SELECT sum(cityHash64(" + v.Gruppen + ") * (" + halte + " + 3 * " + gefahren + " + 5 * " + ausfaelle + " + 7 * toUInt64(" + verspaetung + ")))"
+	summe := func(halte, mit, gefahren, ausfaelle, verspaetung, verteilung, fahrten, ausgefallen string) string {
+		s := "WITH cityHash64(" + v.Gruppen + ") AS h SELECT sum(h * (" + halte + " + 11400714819323198485 * " + mit + " + 14029467366897019727 * " + gefahren +
+			" + 1609587929392839161 * " + ausfaelle + " + 9650029242287828579 * toUInt64(" + verspaetung + ")) + " + verteilung + ")"
 		if v.Vorwerte != "" {
-			s += " + " + fahrten
+			s += " + 11400714819323198485 * " + fahrten + " + 14029467366897019727 * " + ausgefallen
 		}
 		return s + " FROM "
 	}
@@ -286,8 +288,11 @@ func (v Verdichtung) abdruck(roh, verdichtet string) (string, string) {
 		roh = fmt.Sprintf(v.Quelle, roh)
 	}
 	const gefahren = "(echtzeit = 1 AND status = 'gefahren')"
-	return summe("1", gefahren, "(echtzeit = 1 AND status IN ('ausgefallen', 'ausgelassen'))", "if("+gefahren+", ifNull(verspaetung_s, 0), 0)", "uniqExact(fahrt)") + roh,
-		summe("halte", "gefahren", "ausfaelle", "verspaetung_summe", "sum(fahrten)") + verdichtet
+	const aus = "status IN ('ausgefallen', 'ausgelassen')"
+	return summe("1", "(echtzeit = 1)", gefahren, "(echtzeit = 1 AND "+aus+")", "if("+gefahren+", verspaetung_s, 0)",
+			"if("+gefahren+", cityHash64(h, toUInt64(1 + "+verteilungStelle+")), 0)", "uniqExact(fahrt)", "uniqExactIf(fahrt, "+aus+")") + roh,
+		summe("halte", "mit", "gefahren", "ausfaelle", "verspaetung_summe",
+			"arraySum((n, i) -> n * cityHash64(h, toUInt64(i)), verteilung, arrayEnumerate(verteilung))", "sum(fahrten)", "sum(fahrten_ausgefallen)") + verdichtet
 }
 
 // gleicheOffeneTage baut an offenen Tagen verdichtete aktuelle Tabellen neu, die nicht dieselben Halte zählen wie ankunft_aktuell (abdruck): Bricht

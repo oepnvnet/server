@@ -21,7 +21,7 @@ type faktenKontext struct {
 	quelle   string
 	bisSoll  int64 // vorläufige Zeilen: nur Halte mit Soll bis zu diesem Zeitpunkt (Unix); 0: alle Halte
 
-	gescheitert int64 // so oft war das Nachladen von z gescheitert, bevor die Runde schrieb (schreibeTag)
+	gescheitert int64 // so oft war das Nachladen von z gescheitert, bevor die Runde las (schreibeTag)
 }
 
 // zeilen liefert je Halt der Fahrt eine Zeile für ankunft (Reihenfolge wie datenbank.Spalten["ankunft"]).
