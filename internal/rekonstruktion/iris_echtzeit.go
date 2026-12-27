@@ -224,14 +224,15 @@ type ergebniszeilen interface {
 	Err() error
 }
 
-// leseIRIS gibt die Meldungen in Stapeln von irisStapel an ordneZu und liefert die letzte Abrufzeit. Was vor einem Fehler ankam, gibt es
-// auch ab: Schließt der Tag gleich danach (Auskunft.schliesse), fragt niemand mehr danach.
+// leseIRIS gibt die Meldungen in Stapeln von irisStapel an ordneZu und liefert die letzte Abrufzeit. Nach einem Fehler verfällt der
+// angefangene Stapel: Die Zeilen sind nicht geordnet, zu einem Ausfall darin fehlt vielleicht die Rücknahme. Schlösse der Tag gleich
+// danach (Auskunft.schliesse), bliebe er stehen.
 func leseIRIS(rows ergebniszeilen, ordneZu func([]irisZeile)) (hoechste uint32, err error) {
 	zeilen := make([]irisZeile, 0, 1024)
 	for rows.Next() {
 		var x irisZeile
-		if err = rows.Scan(&x.zug, &x.soll, &x.ist, &x.t, &x.abfahrt, &x.ausfall); err != nil {
-			break
+		if err := rows.Scan(&x.zug, &x.soll, &x.ist, &x.t, &x.abfahrt, &x.ausfall); err != nil {
+			return 0, err
 		}
 		x.zug = ZugNummer(x.zug) // iris_plan nennt manche Nummer mit führenden Nullen
 		if zeilen, hoechste = append(zeilen, x), max(hoechste, x.t); len(zeilen) >= irisStapel {
@@ -239,8 +240,11 @@ func leseIRIS(rows ergebniszeilen, ordneZu func([]irisZeile)) (hoechste uint32, 
 			zeilen = zeilen[:0]
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 	ordneZu(zeilen)
-	return hoechste, cmp.Or(err, rows.Err())
+	return hoechste, nil
 }
 
 // irisGeplantZeile ist ein Halt eines Zugs mit Ausfällen, wie ihn iris_plan nennt.

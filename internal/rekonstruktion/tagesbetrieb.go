@@ -295,6 +295,9 @@ func (z *Zeitleiste) haltAn() {
 func (z *Zeitleiste) zwischenAbrufen(ctx context.Context, hoechstens time.Duration, f func()) bool {
 	ctx, stop := context.WithTimeout(ctx, hoechstens)
 	defer stop()
+	if ctx.Err() != nil {
+		return false
+	}
 	for !z.abruf.TryLock() {
 		select {
 		case <-ctx.Done():

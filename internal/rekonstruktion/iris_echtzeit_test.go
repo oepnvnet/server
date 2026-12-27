@@ -175,24 +175,30 @@ func (a *abgebrochen) Scan(ziele ...any) error {
 	return nil
 }
 
-// Bricht eine Abfrage mittendrin ab, zählt, was schon ankam (Befund 91): Schließt der Tag gleich danach, liest es niemand mehr. Vom
-// Status zählt die letzte Fahrt nicht, ihre übrigen Wechsel fehlen vielleicht.
-func TestLesenAbgebrochen(t *testing.T) {
-	var iris []irisZeile
-	hoechste, err := leseIRIS(&abgebrochen{[][]any{{"00101", int64(60), int64(120), uint32(7), true, false}, {"102", int64(60), int64(0), uint32(9), true, true}}, context.Canceled},
-		func(z []irisZeile) { iris = append(iris, z...) })
-	if !errors.Is(err, context.Canceled) || hoechste != 9 || len(iris) != 2 || iris[0].zug != "101" || !iris[1].ausfall {
-		t.Fatalf("IRIS: %v, %d, %+v", err, hoechste, iris)
-	}
+// Bricht die Abfrage zwischen einem Ausfall und seiner Rücknahme ab, zählt der Ausfall nicht: Der Tag schließt vielleicht gleich danach.
+func TestIRISAbgebrochen(t *testing.T) {
+	p := irisPlan(t)
+	basis := testTag.Basis(p.Zone)
+	soll := basis + int64(p.Ab[p.Start[0]]) // ICE 100 ab A
+	ausfall := []any{"100", soll, int64(0), uint32(soll - 1800), true, true}
+	zurueck := []any{"100", soll, int64(0), uint32(soll - 900), true, false}
 	for _, x := range []struct {
-		err  error
-		soll string
-	}{{nil, "a:2 b:1 "}, {context.Canceled, "a:2 "}} {
-		var ist string
-		err := leseFahrtStatus(&abgebrochen{[][]any{{"a", uint64(1), uint32(5), uint8(3)}, {"a", uint64(1), uint32(6), uint8(0)}, {"b", uint64(2), uint32(5), uint8(3)}}, x.err},
-			func(trip string, _ uint64, ws []statusWechsel) { ist += fmt.Sprintf("%s:%d ", trip, len(ws)) })
-		if !errors.Is(err, x.err) || ist != x.soll {
-			t.Fatalf("Status: %v, %q statt %q", err, ist, x.soll)
+		was    string
+		zeilen [][]any
+		err    error
+		aus    bool
+	}{
+		{"nur der Ausfall", [][]any{ausfall}, nil, true},
+		{"abgebrochen", [][]any{ausfall}, context.Canceled, false},
+		{"mit Rücknahme", [][]any{ausfall, zurueck}, nil, false},
+	} {
+		z := NeueZeitleiste(testTag)
+		_, err := leseIRIS(&abgebrochen{x.zeilen, x.err}, func(zeilen []irisZeile) {
+			z.fuegeIRIS(p, "iris", irisIndex(p, testTag, []string{"zug"}), zeilen)
+		})
+		var l Lage
+		if z.Lage(p, 0, basis, Ist, &l); !errors.Is(err, x.err) || l.AbAus[0] != x.aus {
+			t.Errorf("%s: %v, ausgefallen %v", x.was, err, l.AbAus[0])
 		}
 	}
 }

@@ -175,22 +175,21 @@ func (fs *Faktenschreiber) tagVon(ctx context.Context, tag Datum) func(ags strin
 	if fs.kalender == nil || !fs.gebiete.MitGemeinden() {
 		return func(string) [3]string { return [3]string{} }
 	}
-	merk := map[string][3]string{}
-	gemeldet := false
+	// Alle Länder gleich hier: Der erste Zugriff lädt das Jahr aus dem Netz, und wer die Angaben braucht, hält das Nachladen an (schreibeTag)
+	merk := map[string][3]string{"": {kalender.OhneLand}}
+	for _, land := range kalender.LandVonAGS {
+		art, feiertag, ferien, err := fs.kalender.Tag(ctx, land, tag.Zeit())
+		if err != nil {
+			fs.a.log.Warn("Feiertage und Ferien nicht geladen; Tagesart bleibt für diesen Tag leer, neu schreiben füllt sie nach", "tag", tag.String(), "fehler", err)
+			break
+		}
+		merk[land] = [3]string{art, feiertag, ferien}
+	}
 	return func(ags string) [3]string {
 		land := ""
 		if len(ags) >= 2 {
 			land = kalender.LandVonAGS[ags[:2]]
 		}
-		if t, ok := merk[land]; ok {
-			return t
-		}
-		art, feiertag, ferien, err := fs.kalender.Tag(ctx, land, tag.Zeit())
-		if err != nil && !gemeldet {
-			gemeldet = true
-			fs.a.log.Warn("Feiertage und Ferien nicht geladen; Tagesart bleibt für diesen Tag leer, neu schreiben füllt sie nach", "tag", tag.String(), "fehler", err)
-		}
-		merk[land] = [3]string{art, feiertag, ferien}
 		return merk[land]
 	}
 }
@@ -617,18 +616,26 @@ func (fs *Faktenschreiber) fahrten(k *faktenKontext, passt func(erste, letzte in
 // ihren Ausfall noch nicht. Scheitert inzwischen ein Nachladen, endet es mit einem Fehler: Von ihm kam nur ein Teil an.
 func (fs *Faktenschreiber) schreibeTag(ctx context.Context, k *faktenKontext, von, bis int64, ab func([][]any) error) (uint64, error) {
 	fahrten := fs.fahrten(k, func(_, letzte int64) bool { return letzte > von && letzte <= bis })
-	return fs.schreibe(ctx, k, fahrten, k.tag.Basis(k.p.Zone), fs.e.SchreibStapel, func(lies func()) error {
+	lesen := func(lies func()) error {
 		ganz := false
 		k.z.zwischenAbrufen(ctx, fs.a.e.Nachladen.D(), func() {
 			if ganz = k.z.gescheitert.Load() == k.gescheitert; ganz {
 				lies()
 			}
 		})
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !ganz {
 			return errors.New("Während die endgültigen Fahrten entstanden, lud die Echtzeit nicht vollständig nach. Die nächste Runde schreibt sie noch einmal.")
 		}
 		return nil
-	}, ab)
+	}
+	n, err := fs.schreibe(ctx, k, fahrten, k.tag.Basis(k.p.Zone), fs.e.SchreibStapel, lesen, ab)
+	if err != nil || n == 0 {
+		return n, err
+	}
+	return n, lesen(func() {}) // auch ein Nachladen, das erst beim Schreiben des letzten Stapels begann
 }
 
 // offenerStapel: höchstens so viele vorläufige Zeilen hält eine Runde zugleich. Zwischen den Runden der vollsten Stunde
