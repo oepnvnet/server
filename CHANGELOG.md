@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.35 (27.12.2026)
+
 - Reisen schlagen keine Umwege mehr vor: Von Köln Hbf nach Bonn ging es mit der S-Bahn hinaus nach Mülheim und dort in den RE5, der
   danach in Köln Hbf hält. Kommen zwei Wege in derselben Minute an, zählt jetzt der mit weniger Umstiegen. In der API steht nicht mehr
   vorn, was an weniger als der Hälfte der Tage fuhr. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 17, #215).
