@@ -2,6 +2,7 @@ package rekonstruktion
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -242,11 +243,11 @@ func sortiert[V any](m map[int32]V) []int32 {
 }
 
 // linieFrage liest name= und bei= und liefert den Stand und das gemeinte Netz.
-func (a *Auskunft) linieFrage(r *http.Request) (x *fahrzeugStand, n *linienNetz, mehrfach, abgeschlossen bool, err error) {
+func (a *Auskunft) linieFrage(ctx context.Context, r *http.Request) (x *fahrzeugStand, n *linienNetz, mehrfach bool, err error) {
 	q := r.URL.Query()
 	name := q.Get("name")
 	if name == "" || len(name) > 300 {
-		return nil, nil, false, false, EingabeFehler{errors.New("Welche Linie? name angeben, etwa /karte/linie?name=RE5%20%C2%B7%20National%20Express.")}
+		return nil, nil, false, EingabeFehler{errors.New("Welche Linie? name angeben, etwa /karte/linie?name=RE5%20%C2%B7%20National%20Express.")}
 	}
 	var bei *[2]float64
 	if s := q.Get("bei"); s != "" {
@@ -254,22 +255,22 @@ func (a *Auskunft) linieFrage(r *http.Request) (x *fahrzeugStand, n *linienNetz,
 		b, e1 := strconv.ParseFloat(strings.TrimSpace(lat), 64)
 		l, e2 := strconv.ParseFloat(strings.TrimSpace(lon), 64)
 		if !ok || e1 != nil || e2 != nil {
-			return nil, nil, false, false, EingabeFehler{fmt.Errorf("bei = %q ist keine Stelle. Breite und Länge angeben, etwa bei=50.94,6.96.", s)}
+			return nil, nil, false, EingabeFehler{fmt.Errorf("bei = %q ist keine Stelle. Breite und Länge angeben, etwa bei=50.94,6.96.", s)}
 		}
 		bei = &[2]float64{b, l}
 	}
-	t, abgeschlossen, err := a.fahrzeugZeit(r)
+	t, err := a.kartenZeit(r.URL.Query().Get("zeit"))
 	if err != nil {
-		return nil, nil, false, false, err
+		return nil, nil, false, err
 	}
-	if x, err = a.fahrzeugStand(r.Context(), t); err != nil {
-		return nil, nil, false, false, err
+	if x, err = a.fahrzeugStand(ctx, t); err != nil {
+		return nil, nil, false, err
 	}
 	netze := a.linienNetze(x.p, DatumAus(t.In(a.zone)), name)
 	if len(netze) == 0 {
-		return nil, nil, false, false, errLinieUnbekannt
+		return nil, nil, false, errLinieUnbekannt
 	}
-	return x, linieBei(x.p, netze, bei), len(netze) > 1, abgeschlossen, nil
+	return x, linieBei(x.p, netze, bei), len(netze) > 1, nil
 }
 
 func (a *Auskunft) linieFehler(w http.ResponseWriter, err error) {
@@ -282,7 +283,7 @@ func (a *Auskunft) linieFehler(w http.ResponseWriter, err error) {
 
 func (a *Auskunft) linieRouten(mux *frische.Mux) {
 	mux.HandleFunc("GET /karte/linie", frische.Stunde, func(w http.ResponseWriter, r *http.Request) {
-		x, n, mehrfach, _, err := a.linieFrage(r)
+		x, n, mehrfach, err := a.linieFrage(r.Context(), r)
 		if err != nil {
 			a.linieFehler(w, err)
 			return
@@ -292,12 +293,13 @@ func (a *Auskunft) linieRouten(mux *frische.Mux) {
 	})
 	// dieselbe Form wie eine Kachel von /karte/fahrzeuge, ohne kachel und zellen
 	mux.HandleFunc("GET /karte/linie/fahrzeuge", frische.NachTag, func(w http.ResponseWriter, r *http.Request) {
-		x, n, _, abgeschlossen, err := a.linieFrage(r)
-		if err != nil {
-			a.linieFehler(w, err)
+		if a.kenntFertiges(w, r) {
 			return
 		}
-		if a.kopfFuerStand(w, r, x, abgeschlossen) {
+		ctx, s := mitHerkunft(r.Context())
+		x, n, _, err := a.linieFrage(ctx, r)
+		if err != nil {
+			a.linieFehler(w, err)
 			return
 		}
 		zoom, _ := strconv.ParseFloat(r.URL.Query().Get("zoom"), 64)
@@ -312,6 +314,7 @@ func (a *Auskunft) linieRouten(mux *frische.Mux) {
 				aus.Fahrzeuge = append(aus.Fahrzeuge, a.fahrzeugAus(x, f, stufe, aus.Halte, aus.Wege))
 			}
 		}
+		a.standKopf(w, x, s)
 		schreibeKompakt(w, r, http.StatusOK, aus)
 	})
 }

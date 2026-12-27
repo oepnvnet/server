@@ -158,11 +158,11 @@ func TestVorabSpartDenHandler(t *testing.T) {
 	m := NeuerMux(testDauern)
 	gebaut := 0
 	m.HandleFunc("GET /tafel", NachTag, func(w http.ResponseWriter, r *http.Request) {
-		Tag(w, true)
 		if Vorab(w, r, "fahrplan 1, tag 7") {
 			return
 		}
 		gebaut++
+		Tag(w, r.URL.Query().Get("a") != "offen")
 		w.Write([]byte(json(2000)))
 	})
 	r := frage(t, m, "GET", "/tafel?b=1&a=2", map[string]string{"Accept-Encoding": "gzip"})
@@ -176,6 +176,10 @@ func TestVorabSpartDenHandler(t *testing.T) {
 	}
 	if r = frage(t, m, "GET", "/tafel?a=3", map[string]string{"If-None-Match": etag}); r.StatusCode != 200 || gebaut != 2 {
 		t.Fatalf("andere Frage: %d, gebaut %d", r.StatusCode, gebaut)
+	}
+	r = frage(t, m, "GET", "/tafel?a=offen", nil)
+	if e, c := r.Header.Get("ETag"), r.Header.Get("Cache-Control"); strings.HasPrefix(e, `"v`) || e == "" || c != "public, max-age=10, stale-while-revalidate=30" {
+		t.Fatalf("offener Tag: ETag %q, %q", e, c)
 	}
 }
 

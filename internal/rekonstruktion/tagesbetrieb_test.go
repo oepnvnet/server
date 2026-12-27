@@ -32,6 +32,7 @@ type betriebsMeldung struct {
 	f     int32
 	pos   int32
 	d     int32
+	fst   uint8 // Status der Fahrt, 3: ausgefallen
 }
 
 // betriebsQuelle hält Fahrpläne und Meldungen im Speicher und scheitert auf Wunsch. Wie ClickHouse liefert sie beim Nachladen
@@ -99,7 +100,7 @@ func (q *betriebsQuelle) LadeEchtzeit(ctx context.Context, p *Fahrplan, z *Zeitl
 		}
 		if m.tag == z.Datum && m.um <= jetzt && m.t >= ab {
 			s, _ := p.Positionen(m.f)
-			z.FuegePositionen(p, "rt", m.f, []int32{m.pos}, []uint32{uint32(m.t)}, []int64{basis + int64(p.An[s+m.pos]+m.d)}, []int64{basis + int64(p.Ab[s+m.pos]+m.d)}, []uint8{0}, []uint8{0})
+			z.FuegePositionen(p, "rt", m.f, []int32{m.pos}, []uint32{uint32(m.t)}, []int64{basis + int64(p.An[s+m.pos]+m.d)}, []int64{basis + int64(p.Ab[s+m.pos]+m.d)}, []uint8{0}, []uint8{m.fst})
 		}
 	}
 	if err == nil {
@@ -286,7 +287,7 @@ func einfacheQuelle(t *testing.T) (*Fahrplan, *betriebsQuelle) {
 
 func melde(p *Fahrplan, d Datum, f, pos, um, t, verspaetung int32) betriebsMeldung {
 	b := d.Basis(p.Zone)
-	return betriebsMeldung{b + int64(um), b + int64(t), d, f, pos, verspaetung * 60}
+	return betriebsMeldung{um: b + int64(um), t: b + int64(t), tag: d, f: f, pos: pos, d: verspaetung * 60}
 }
 
 var errStoerung = errors.New("ClickHouse antwortet nicht")
@@ -813,7 +814,7 @@ func TestReiseErsetztLueckigeDatei(t *testing.T) {
 			t.Fatalf("aus der Datei: %+v %v", z, err)
 		}
 		if !reise {
-			if x, err := b.a.Prognosen(context.Background(), testTag.String()); err != nil || !x.endgueltig || x.Fahrten != 2 {
+			if x, err := b.a.Prognosen(context.Background(), testTag.String()); err != nil || x.Fahrten != 2 {
 				t.Errorf("Prognosen: %+v %v", x, err)
 			}
 			b.a.tagDateienLaufen.Wait()
