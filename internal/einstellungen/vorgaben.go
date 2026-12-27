@@ -462,8 +462,7 @@ func Vorgaben() Einstellungen {
 			OeffentlichAb:    "start",
 			FahrplanQuelle:   "delfi_original_gtfs", // mit Zugnummern (trip_short_name), seit 07.10.2026
 			// DELFI-Original nennt Linien der DB Fernverkehr nur mit Nummer („62“); IRIS kennt die Gattung je Zugnummer
-			IRISGattungen:     []string{"ICE", "IC", "EC", "ECE", "ICD", "RJ", "RJX", "NJ", "EN", "FLX", "TGV", "EST", "THA", "IR", "WB"},
-			IRISGattungenTage: 7,
+			IRISGattungen: []string{"ICE", "IC", "EC", "ECE", "ICD", "RJ", "RJX", "NJ", "EN", "FLX", "TGV", "EST", "THA", "IR", "WB"},
 			// DELFI liefert für rund 3 % der Fahrten an allen Halten dieselbe Zeit (07.10.2026: üstra 99 %, BSAG 40–72 %)
 			SollzeitenMindesthalte: 3,
 			// VBN/Connect hat für Niedersachsen und Bremen korrekte Zeiten (07.10.2026: keine Fahrt mit überall derselben Zeit),

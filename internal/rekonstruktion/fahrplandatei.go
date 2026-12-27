@@ -412,7 +412,7 @@ func (a *Auskunft) fahrplanAbdruck() uint64 {
 		"sollzeiten_mindesthalte": a.e.SollzeitenMindesthalte, "sollzeiten_ersatz": a.e.SollzeitenErsatz,
 		"sollzeiten_toleranz": a.e.SollzeitenToleranz, "sollzeiten_anteil": a.e.SollzeitenAnteil, "regeln": a.echtzeit.Regeln,
 		"linien_ohne_gleis": a.e.LinienOhneGleis,
-		"iris_gattungen":    a.e.IRISGattungen, "iris_gattungen_tage": a.e.IRISGattungenTage,
+		"iris_gattungen":    a.e.IRISGattungen, "iris_gattungen_aus": "der ganzen Aufzeichnung",
 	})
 	return xxhash.Sum64(b)
 }

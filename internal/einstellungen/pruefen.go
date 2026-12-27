@@ -431,7 +431,6 @@ func (e Einstellungen) Pruefe() error {
 
 	a := e.Auskunft
 	p.adresse("auskunft.adresse", a.Adresse)
-	p.zahl("auskunft.iris_gattungen_tage", int64(a.IRISGattungenTage), 1, 60)
 	if a.IRISEchtzeit != "" {
 		for _, k := range a.IRISEchtzeitKlassen {
 			p.eins("auskunft.iris_echtzeit_klassen", k, "zug", "sbahn", "stadtbahn", "bus", "faehre", "sonst")

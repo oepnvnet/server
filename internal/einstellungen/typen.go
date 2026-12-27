@@ -545,7 +545,6 @@ type Auskunft struct {
 	FahrplanQuelle           string   `toml:"fahrplan_quelle"`              // GTFS-Quelle für das Soll
 	FahrplanStand            string   `toml:"fahrplan_stand"`               // JJJJ-MM-TT: rechnet mit dem Fahrplan, der an diesem Tag galt (Neuaufbau alter Fakten); leer: mit dem neuesten
 	IRISGattungen            []string `toml:"iris_gattungen"`               // IRIS-Gattungen, die Liniennamen aus Ziffern vorangestellt werden (etwa ICE vor „62“)
-	IRISGattungenTage        int      `toml:"iris_gattungen_tage"`          // IRIS-Fahrpläne so vieler Tage zurück lesen
 	SollzeitenErsatz         []string `toml:"sollzeiten_ersatz"`            // GTFS-Quellen, aus denen fehlende Sollzeiten übernommen werden
 	SollzeitenToleranz       Dauer    `toml:"sollzeiten_toleranz"`          // Startzeit der Ersatzfahrt darf so weit abweichen
 	DoppelteFahrtenMeter     int      `toml:"doppelte_fahrten_meter"`       // dieselbe Fahrt unter zwei Unternehmen zählt einmal, wenn ihre Halte höchstens so weit auseinander liegen (0: alle zählen)

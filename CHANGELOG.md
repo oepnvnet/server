@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Fernzüge behalten ihre Gattung, auch wenn sie in den letzten Tagen nicht fuhren: Der ICE 1525 vom 18. Dezember hieß nach Weihnachten
+  nur noch „91“, und die Suche fand ihn nicht. Die Einstellung `auskunft.iris_gattungen_tage` entfällt; wer sie gesetzt hat, muss sie
+  löschen (#214).
+
 ## 0.18.32 (27.12.2026)
 
 - API, MCP-Server und `oepnv` sagen überall, unter welcher Lizenz die Daten stehen: CC BY-SA 4.0 mit Nennung der Quellen. Die

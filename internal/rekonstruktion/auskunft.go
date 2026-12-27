@@ -474,7 +474,7 @@ func (a *Auskunft) ladeFahrplan(ctx context.Context, v string) (*Fahrplan, error
 		}
 	}
 	if iq, ok := a.q.(irisQuelle); ok && len(a.e.IRISGattungen) > 0 {
-		g, err := iq.IRISGattungen(ctx, a.e.IRISGattungen, a.e.IRISGattungenTage)
+		g, err := iq.IRISGattungen(ctx, a.e.IRISGattungen)
 		if err != nil {
 			a.log.Warn("Gattungen aus IRIS nicht geladen; Fernverkehrslinien behalten ihre Nummer ohne Gattung", "fehler", err)
 		} else {
