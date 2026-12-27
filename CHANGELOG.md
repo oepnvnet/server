@@ -28,6 +28,9 @@ in Konfiguration, Datenformat oder API.
   Dasselbe gilt für die Güte der Prognosen im Arbeitsspeicher.
 - Lädt die Auskunft einen Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, holt sie vor dem Abschließen nach, was
   währenddessen ankam. Bisher fehlte es für immer, auch in den Fakten.
+  Alle Tagesdateien entstehen einmal neu (`auskunft.tag_dateien_stand` 10).
+- Bleibt ein alter Tag nach dem Laden noch offen, gelten Prognosen, Tafel, Karte, Anschlüsse und Reisen aus ihm in Zwischenspeichern nur
+  Sekunden statt eines Tages.
 - Fakten entstehen nicht mehr aus einer Tagesdatei, der wegen geänderter Sollzeiten die Echtzeit einzelner Fahrten fehlt.
 - Ein Absturz beim Rechnen der Karte, der Fahrzeuge oder einer von mehreren Abfragen einer Seite ist nur noch ein Fehler dieser Anfrage
   und beendet nicht mehr den Dienst (#205).

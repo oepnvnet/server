@@ -114,7 +114,7 @@ func TestReiseAbsturz(t *testing.T) {
 		if err := a.Aktualisiere(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		x, _, err := a.reiseAuftragFuer("halt:A", "halt:D", 7, 8, "alle", false, "")
+		x, _, err := a.reiseAuftragFuer("halt:A", "halt:D", 7, 8, "alle", "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -218,43 +218,89 @@ func TestReiseOffenerTagBleibtNicht(t *testing.T) {
 }
 
 // Das Ergebnis eines offenen Tages gilt auskunft.reise_zeiten_nachlauf ab seiner Rechnung, auch wenn eine spätere Rechnung es
-// übernimmt: So lange gilt deren Antwort, und danach bekommt sie niemand mehr, der neu fragt. Wer auf sie wartete, holt sie noch ab.
+// übernimmt: So lange gilt deren Antwort. Danach bekommt sie eine Minute lang nur noch, wer auf genau diese Rechnung wartete.
 func TestReiseGiltAbIhrerRechnung(t *testing.T) {
-	a := testAuskunft(t)
-	jetzt := time.Unix(zeit(a.p, 12, 0)+86400, 0)
-	a.jetzt = func() time.Time { return jetzt }
-	a.e.ReiseZeitenMaxTage = 1
-	frage := func(art string, neu bool) (*reiseAuftrag, time.Time) {
-		x, geh, err := a.reiseAuftragFuer("halt:A", "halt:D", 7, 9, art, neu, "")
-		if err != nil {
-			t.Fatal(err)
+	api := &apiReise{hoechstens: 1, darf: func() error { return nil }, frist: time.Minute, fertig: func(time.Duration) {}}
+	for name, f := range map[string]struct {
+		api     *apiReise
+		auftrag string        // „seiner“: die Nummer der Rechnung
+		nach    time.Duration // so lange nach dem Ablauf fragt er wieder; die Rechnung endete 30 s davor
+		neu     bool
+	}{
+		"gilt noch":                  {nil, "", -time.Second, false},
+		"neue Frage":                 {nil, "", 0, true},
+		"fremder Auftrag":            {nil, "fremd", 0, true},
+		"holt ab":                    {nil, "seiner", 0, false},
+		"zu spät":                    {nil, "seiner", 30 * time.Second, true},
+		"Programm fragt weiter":      {api, "", 0, false},
+		"Programm kommt später dazu": {api, "", 30 * time.Second, true},
+		"seiner, gilt noch":          {nil, "seiner", -time.Second, false},
+		"fremder Auftrag, gilt noch": {nil, "fremd", -time.Second, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := testAuskunft(t)
+			jetzt := time.Unix(zeit(a.p, 12, 0)+86400, 0)
+			a.jetzt = func() time.Time { return jetzt }
+			a.e.ReiseZeitenMaxTage = 1
+			frage := func(art, auftrag string) (*reiseAuftrag, time.Time) {
+				x, geh, err := a.reiseAuftragMit("halt:A", "halt:D", 7, 9, art, auftrag, "", f.api)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer geh()
+				ant, err := x.warte(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return x, ant.bis
+			}
+			soll := jetzt.Add(a.e.ReiseZeitenNachlauf.D())
+			if _, bis := frage("alle", ""); !bis.Equal(soll) {
+				t.Fatalf("gerechnet: gilt bis %v statt %v", bis, soll)
+			}
+			jetzt = soll.Add(-30 * time.Second)
+			x, bis := frage("werktag", "") // derselbe Tag, aus dem Arbeitsspeicher
+			if !bis.Equal(soll) {
+				t.Fatalf("übernommen: gilt bis %v statt %v", bis, soll)
+			}
+			jetzt = soll.Add(f.nach)
+			if f.auftrag == "seiner" {
+				f.auftrag = x.id
+			}
+			y, bis := frage("werktag", f.auftrag)
+			if y != x != f.neu {
+				t.Errorf("neue Rechnung: %v", y != x)
+			}
+			if f.neu && !bis.Equal(jetzt.Add(a.e.ReiseZeitenNachlauf.D())) {
+				t.Errorf("die neue gilt bis %v", bis)
+			}
+		})
+	}
+}
+
+// Hat der Fahrplan an einem Tag mitten in seinem Zeitraum keine Fahrt, bleibt weder das Ergebnis dieses Tages noch das des nächsten, der
+// ihn als Vortag braucht. Beantwortet wird die Frage trotzdem.
+func TestReiseNebenLueckeImFahrplan(t *testing.T) {
+	p := testPlan(t)
+	p.Kalender[0].Minus = []Datum{testTag}
+	q := &speicherQuelle{testQuelle: &testQuelle{p: p}, zeiten: map[string][]ReiseFahrt{}}
+	e := testEinstellungen()
+	e.ReiseZeitenMaxTage = 4 // testTag-1 bis testTag+2
+	a, _ := NeueAuskunft(e, q, NeueGeo("http://127.0.0.1:1", "", "test", time.Second), slog.New(slog.DiscardHandler))
+	a.jetzt = func() time.Time { return time.Unix(zeit(p, 12, 0), 0).AddDate(0, 0, 3) }
+	if err := a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// der jüngste Tag, testTag+2, ist noch offen; testTag+1 wäre es nicht mehr
+	x, err := a.Reisezeiten(context.Background(), "halt:A", "halt:D", 7, 9, "alle", nil)
+	if err != nil || len(x.Tage) != 4 {
+		t.Fatalf("%+v %v", x, err)
+	}
+	k := Reiseschluessel{Stand: e.ReiseZeitenStand, Von: x.Von.Name, Nach: x.Nach.Name}
+	for d, soll := range map[Datum]bool{testTag - 1: true, testTag: false, testTag + 1: false, testTag + 2: false} {
+		if _, da := q.zeiten[q.schluessel(k, d)]; da != soll {
+			t.Errorf("%s gespeichert: %v", d, da)
 		}
-		defer geh()
-		ant, err := x.warte(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return x, ant.bis
-	}
-	soll := jetzt.Add(a.e.ReiseZeitenNachlauf.D())
-	if _, bis := frage("alle", true); !bis.Equal(soll) {
-		t.Fatalf("gerechnet: gilt bis %v statt %v", bis, soll)
-	}
-	jetzt = jetzt.Add(10 * time.Minute)
-	x, bis := frage("werktag", true) // derselbe Tag, aus dem Arbeitsspeicher
-	if !bis.Equal(soll) {
-		t.Errorf("übernommen: gilt bis %v statt %v", bis, soll)
-	}
-	jetzt = soll.Add(-time.Second)
-	if y, _ := frage("werktag", true); y != x {
-		t.Error("solange sie gilt, bekommt jeder dieselbe Antwort")
-	}
-	jetzt = soll
-	if y, _ := frage("werktag", false); y != x {
-		t.Error("wer auf sie wartete, holt sie ab")
-	}
-	if y, bis := frage("werktag", true); y == x || !bis.Equal(soll.Add(a.e.ReiseZeitenNachlauf.D())) {
-		t.Errorf("danach eine neue: %v, gilt bis %v", y != x, bis)
 	}
 }
 

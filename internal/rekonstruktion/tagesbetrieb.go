@@ -76,8 +76,12 @@ func (a *Auskunft) gelingt(d Datum, was int) {
 
 // vorbei meldet, ob der Tag d schließen darf, und ab wann seine Fahrten samt auskunft.verspaetung_puffer vorbei sind.
 func (a *Auskunft) vorbei(p *Fahrplan, d Datum) (bool, time.Time) {
+	return a.vorbeiUm(p, d, a.jetzt())
+}
+
+// vorbeiUm ist vorbei zum Zeitpunkt jetzt.
+func (a *Auskunft) vorbeiUm(p *Fahrplan, d Datum, jetzt time.Time) (bool, time.Time) {
 	ab := time.Unix(d.Basis(p.Zone)+int64(p.TagesEnde(d)), 0).Add(a.e.VerspaetungPuffer.D())
-	jetzt := a.jetzt()
 	return DatumAus(jetzt.In(a.zone)) > d+1 && !jetzt.Before(ab), ab
 }
 
@@ -153,13 +157,16 @@ func (a *Auskunft) ladeNach(ctx context.Context) error {
 				z.setzeZurueck(ab)
 				z.gescheitert.Add(1)
 				z.bestaetigt.Store(false) // Fehlt etwas, wird nichts endgültig, und der Tag schließt nicht
-			} else {
+			} else if z.nochNach == 0 {
 				z.setzeZurueck(nil)
+			} else { // das nächste Nachladen liest noch einmal ab dort: Was dieses verpasste, kann älter sein, als es schon kennt
+				z.setzeZurueck(ab)
 			}
 			if errors.Is(context.Cause(lauf), errAbgeloest) {
 				err = nil // der neue Tag holt alles nach, was dieser gelesen hätte
 			} else if err == nil {
-				z.bestaetigt.Store(true)
+				z.bestaetigt.Store(z.nochNach == 0)
+				z.nochNach = max(0, z.nochNach-1)
 				z.frisch.Store(beginn.Unix())
 				a.gelingt(z.Datum, tagNachladen)
 			} else if err = fmt.Errorf("Der %s lädt nicht nach: %w", z.Datum, err); ctx.Err() == nil {
@@ -363,7 +370,7 @@ func (a *Auskunft) holeNach(ctx context.Context, p *Fahrplan, neu *Zeitleiste, a
 // holeRest macht einen Tag, dessen Fahrten schon beim ersten Laden vorbei waren, so vollständig wie einen, der vor dem Schließen am
 // Stück neu lud: Es holt nach, was ankam, während er las, und danach noch einmal, was dabei kam (bestaetigt). Beides liest ab dem
 // Ende seiner Fahrten: Wann das Laden welche Zeile sah, weiß niemand, und was jetzt noch kommt, ist jünger. Scheitert es, bleibt der
-// Tag offen und lädt weiter nach.
+// Tag offen und lädt weiter nach. Er schließt auch dann erst nach zwei gelungenen (nochNach) oder nach auskunft.echtzeit_abschluss_frist.
 //
 // Eine Zeile mit älterer Abrufzeit fehlt, wenn sie jetzt erst kommt, also mehr als auskunft.verspaetung_puffer nach der letzten Fahrt.
 // Das gilt für ladeGanz ebenso und für jede Zeile, die nach dem Schließen kommt: Wann eine Zeile ankam, steht nicht in der Datenbank.
@@ -372,8 +379,9 @@ func (a *Auskunft) holeRest(ctx context.Context, p *Fahrplan, z *Zeitleiste) err
 	for quelle, t := range ab {
 		ab[quelle] = min(t, ende)
 	}
-	for range 2 {
+	for i := range 2 {
 		if err := a.holeNach(ctx, p, z, ab); err != nil {
+			z.nochNach = 1 - i
 			return fmt.Errorf("Der %s ist geladen, aber nicht, was dabei dazukam: %w", z.Datum, err)
 		}
 	}

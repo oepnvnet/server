@@ -459,6 +459,142 @@ func TestErstesLadenNachDemEnde(t *testing.T) {
 	}
 }
 
+// Endet ein Tag, während sein erstes Laden auf einen anderen wartet, holt er nach wie jeder, der erst nach seinem Ende lädt. Eine
+// Berichtigung, die beim Lesen kommt und älter ist als die jüngste schon gelesene, fehlt sonst für immer.
+func TestTagEndetVorDemErstenLaden(t *testing.T) {
+	p, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag, 48, testTag, nil) // der Tag schließt nach 49 Uhr
+	b.vor(time.Hour - time.Second)
+	q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(48, 50), uhr(48, 50), 1)}
+	if err := b.a.Aktualisiere(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	gelesen := false
+	q.waehrend = func() {
+		if !gelesen {
+			gelesen = true
+			q.meldungen = append(q.meldungen, melde(p, testTag, 8, 2, uhr(49, 0), uhr(48, 40), 9))
+		}
+	}
+	b.a.ladeMu.Lock() // ein anderer Tag lädt
+	fertig := make(chan error)
+	go func() {
+		_, err := b.a.tag(context.Background(), p, testTag)
+		fertig <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	b.vor(2 * time.Second)
+	b.a.ladeMu.Unlock()
+	if err := <-fertig; err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		b.schritt(time.Minute)
+	}
+	s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]
+	if b.lage(p, testTag, 8) != "+9" || b.ziel.stand[testTag][1] != 1 || !strings.Contains(s, " 540 ") {
+		t.Errorf("%s, Stand %v, Fakten %q", b.lage(p, testTag, 8), b.ziel.stand[testTag], s)
+	}
+}
+
+// Scheitert schon das erste Nachholen, schließt der Tag erst nach zwei gelungenen: Was beim ersten davon kommt, bringt das zweite, auch
+// wenn es älter ist als das schon Gelesene. Gelingt keins, schließt er nach der Frist, aber nicht als endgültig.
+func TestNachholenZweimalAuchNachFehler(t *testing.T) {
+	for _, scheitert := range []int{1, 1000} {
+		p, q := einfacheQuelle(t)
+		b := neuerBetrieb(t, q, testTag, 60, testTag, nil)
+		q.meldungen = []betriebsMeldung{melde(p, testTag, 6, 1, uhr(59, 59), uhr(59, 59), 1)}
+		if err := b.a.Aktualisiere(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		q.stoere = func(was string, d Datum) error {
+			if was == "nachladen" && d == testTag {
+				if n++; n <= scheitert {
+					return errStoerung
+				}
+			}
+			return nil
+		}
+		da := false
+		q.nachgeholt = func(d Datum) {
+			if d == testTag && n == 2 && !da { // während das erste liest, das gelingt
+				da = true
+				q.meldungen = append(q.meldungen, melde(p, testTag, 8, 2, uhr(60, 0), uhr(59, 58), 9))
+			}
+		}
+		z, err := b.a.tag(context.Background(), p, testTag)
+		if err != nil || z.Abgeschlossen() {
+			t.Fatalf("nach dem Fehler: %v", err)
+		}
+		if scheitert > 1 {
+			for range 7 {
+				b.schritt(time.Hour)
+			}
+			if !z.Abgeschlossen() || z.endgueltig.Load() {
+				t.Errorf("nach der Frist: abgeschlossen %v, endgültig %v", z.Abgeschlossen(), z.endgueltig.Load())
+			}
+			continue
+		}
+		b.schritt(time.Minute)
+		if z.Abgeschlossen() || b.ziel.stand[testTag][1] == 1 {
+			t.Error("schließt nach nur einem gelungenen Nachladen")
+		}
+		for range 2 {
+			b.schritt(time.Minute)
+		}
+		s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]
+		if !z.endgueltig.Load() || b.lage(p, testTag, 8) != "+9" || b.ziel.stand[testTag][1] != 1 || !strings.Contains(s, " 540 ") {
+			t.Errorf("endgültig %v, %s, Stand %v, Fakten %q", z.endgueltig.Load(), b.lage(p, testTag, 8), b.ziel.stand[testTag], s)
+		}
+	}
+}
+
+// Bleibt ein alter Tag nach seinem ersten Laden offen, weil das Nachholen scheiterte, gilt eine Antwort aus ihm nur kurz, auch wenn die
+// Frage davor nach einem abgeschlossenen Tag aussah. Ist er geschlossen, gilt sie lange.
+func TestOffenerAlterTagGiltKurz(t *testing.T) {
+	tag := testTag.Zeit().Format(time.DateOnly)
+	for _, pfad := range []string{"prognosen?tag=" + tag, "tafel?bahnhof=Anfang&zeit=" + tag + "%2008:00", "anschluesse?bahnhof=Anfang&von=" + tag,
+		"lage?zeit=" + tag + "%2008:15", "halt?id=A&zeit=" + tag + "%2008:15", "/reise/einzeln?von=halt:A&nach=halt:D&ab=" + tag + "%2008:00"} {
+		_, q := einfacheQuelle(t)
+		b := neuerBetrieb(t, q, testTag+8, 12, testTag+8, nil)
+		if err := b.a.Aktualisiere(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		gestoert := false
+		q.stoere = func(was string, d Datum) error {
+			if was == "nachladen" && d == testTag && !gestoert {
+				gestoert = true
+				return errStoerung
+			}
+			return nil
+		}
+		if !strings.HasPrefix(pfad, "/") {
+			pfad = "/karte/" + pfad
+		}
+		frage := func() (string, string) {
+			w := httptest.NewRecorder()
+			b.a.OeffentlicherHandler().ServeHTTP(w, httptest.NewRequest("GET", pfad, nil))
+			if w.Code != 200 {
+				t.Fatalf("%s: %d %s", pfad, w.Code, w.Body)
+			}
+			return w.Header().Get("Cache-Control"), w.Header().Get("ETag")
+		}
+		if cc, etag := frage(); !gestoert || !strings.HasPrefix(cc, "public, max-age=5,") || strings.HasPrefix(etag, `"v`) {
+			t.Errorf("%s, offen: %q %s", pfad, cc, etag)
+		}
+		if n := b.a.reisen.Laenge(); n != 0 {
+			t.Errorf("%s: die Reise aus dem offenen Tag bleibt im Speicher", pfad)
+		}
+		for range 3 {
+			b.schritt(time.Minute)
+		}
+		if cc, _ := frage(); !strings.HasPrefix(cc, "public, max-age=86400") {
+			t.Errorf("%s, geschlossen: %q", pfad, cc)
+		}
+	}
+}
+
 // Fehlt einem Tag aus seiner Datei die Echtzeit einer Fahrt, weil sich ihr Soll änderte, kommt er für die Fakten aus der Datenbank. Seine
 // Datei ist danach wieder vollständig.
 func TestFaktenNichtAusLueckigerDatei(t *testing.T) {
