@@ -2,15 +2,18 @@ package rekonstruktion
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/oepnvnet/server/internal/einstellungen"
+	"github.com/oepnvnet/server/internal/gleise"
 )
 
 // tagFragen sind alle Adressen, deren Antwort aus der Echtzeit von Betriebstagen entsteht, zum Testtag. Eine neue gehört hierher.
@@ -51,9 +54,7 @@ func (b *betrieb) frage(pfad, etag string) (int, tagAntwort) {
 	return w.Code, tagAntwort{w.Header().Get("Cache-Control"), w.Header().Get("ETag"), ohneDauer.ReplaceAllString(w.Body.String(), "")}
 }
 
-func lange(x tagAntwort) bool {
-	return strings.HasPrefix(x.dauer, "public, max-age=86400,") || strings.HasPrefix(x.dauer, "public, max-age=3600,")
-}
+func lange(x tagAntwort) bool { return x.dauer == "public, max-age=3600, stale-while-revalidate=3600" }
 
 // herkunftBetrieb ist eine Auskunft acht Tage nach dem Testtag. F1 und F5 kommen eine Minute später an, und der Testtag
 // bleibt nach dem ersten Laden offen, wenn scheitert das sagt: Es ist nicht festzustellen, ob dabei noch etwas ankam.
@@ -258,31 +259,54 @@ func TestFertigeTageRechnenEinmal(t *testing.T) {
 	}
 }
 
-// Eine Frage gilt auf die Minute: Mit Sekunden gestellt, bekommt sie dieselbe Antwort, und sie hinterlässt im Speicher keine, die
-// um diese Sekunden verschoben ist.
-func TestFrageGiltAufDieMinute(t *testing.T) {
+// Sekunden in der Frage zählen: Um 8:05:30 ist der Zug um 8:05 weg, und keine Antwort im Speicher steht unter einer anderen Zeit. Nur die
+// Lage zählt je Minute, und rechnet dann auch mit der vollen.
+func TestSekundenZaehlen(t *testing.T) {
 	p, _ := einfacheQuelle(t)
-	for name, pfad := range tagFragen(p) {
-		mit := strings.NewReplacer("%2008:00", "%2008:00:40", "%2008:20", "%2008:20:40").Replace(pfad)
-		if mit == pfad {
-			continue
-		}
+	tag := testTag.String()
+	for name, x := range map[string]struct {
+		voll  string // zur vollen Minute
+		mit   string
+		davor bool // gleich wie zur vollen Minute
+	}{
+		"Reise":     {"/reise/einzeln?von=halt:A&nach=halt:C&ab=" + tag + "%2008:05", "/reise/einzeln?von=halt:A&nach=halt:C&ab=" + tag + "%2008:05:30", false},
+		"Tafel":     {"/karte/tafel?bahnhof=Anfang&bis=" + tag + "%2009:00&zeit=" + tag + "%2008:05", "/karte/tafel?bahnhof=Anfang&bis=" + tag + "%2009:00&zeit=" + tag + "%2008:05:10", false},
+		"Fahrzeuge": {tagFragen(p)["Fahrzeuge"], tagFragen(p)["Fahrzeuge"] + ":30", false},
+		"Lage":      {tagFragen(p)["Lage"], tagFragen(p)["Lage"] + ":40", true},
+	} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			_, b := herkunftBetrieb(t, false)
-			_, erste := b.frage(mit, "")
-			_, zweite := b.frage(pfad, "")
-			if _, soll := b.frisch().frage(pfad, ""); erste.inhalt != soll.inhalt || zweite.inhalt != soll.inhalt {
-				t.Errorf("mit Sekunden:\n%s\ndanach ohne:\n%s\nstatt\n%s", erste.inhalt, zweite.inhalt, soll.inhalt)
+			_, mit := b.frage(x.mit, "")
+			_, voll := b.frage(x.voll, "")
+			_, sollMit := b.frisch().frage(x.mit, "")
+			_, sollVoll := b.frisch().frage(x.voll, "")
+			if mit.inhalt != sollMit.inhalt || voll.inhalt != sollVoll.inhalt || (mit.inhalt == voll.inhalt) != x.davor {
+				t.Errorf("mit Sekunden:\n%s\nzur vollen Minute:\n%s", mit.inhalt, voll.inhalt)
 			}
 		})
 	}
 	_, b := herkunftBetrieb(t, false)
-	b.vor(40 * time.Second)
-	for _, pfad := range []string{"/karte/lage?", "/karte/tafel?bahnhof=Christusplatz"} { // ohne Zeit: jetzt, auch auf die Minute
-		if _, x := b.frage(pfad, ""); !strings.Contains(x.inhalt, `"zeit":"`+b.jetzt.Truncate(time.Minute).In(b.a.zone).Format(time.RFC3339)+`"`) {
-			t.Errorf("%s: %.300s", pfad, x.inhalt)
-		}
+	if x, err := b.a.Reise(context.Background(), "halt:A", "halt:C", time.Unix(zeit(p, 8, 5)+30, 0)); err != nil || x.Soll.Abschnitte[0].Ab.Unix() < zeit(p, 8, 5)+30 {
+		t.Errorf("Reise ab 8:05:30: %+v %v", x, err)
+	}
+	// Fragt der Erste mit Sekunden, bekommt der Nächste trotzdem die Lage der vollen Minute
+	mit, err := b.a.Kartenlage(context.Background(), time.Unix(zeit(p, 8, 20)+50, 0), true, verkehrAus(""))
+	voll, err2 := b.frisch().a.Kartenlage(context.Background(), time.Unix(zeit(p, 8, 20), 0), true, verkehrAus(""))
+	if err != nil || err2 != nil {
+		t.Fatal(err, err2)
+	}
+	summe := func(k *Kartenlage) string {
+		x, _ := json.Marshal(k.Summe([4]float64{12, 51, 14, 53}))
+		return string(x)
+	}
+	if summe(mit) != summe(voll) {
+		t.Errorf("Lage um 8:20:50 %s, um 8:20 %s", summe(mit), summe(voll))
+	}
+	if x, err := b.a.ParseZeit("2026-10-06T08:05:30+02:00"); err != nil || x.Second() != 30 {
+		t.Errorf("RFC 3339: %v %v", x, err)
+	}
+	if _, x := b.frage("/karte/tafel?bahnhof=Anfang&zeit="+tag+"%2008:00:10&bis="+tag+"%2008:00:50", ""); x.inhalt == "" {
+		t.Error("ein Fenster innerhalb einer Minute")
 	}
 }
 
@@ -350,7 +374,7 @@ func TestFehlendeAngabeBleibtVorlaeufig(t *testing.T) {
 					t.Errorf("%s, gestört: fest", was)
 				}
 			}
-			if b.a.reisen.Laenge() != 0 {
+			if name != "Gemeinden" && b.a.reisen.Laenge() != 0 { // kommen die Namen, verwirft das Beiwerk alles
 				t.Error("die Reise ohne die Angabe liegt im Speicher")
 			}
 			stoere(b.a, q, false)
@@ -410,5 +434,127 @@ func TestGeschlossenerTagWeicht(t *testing.T) {
 	_, zweite := b.frage(pfad, "")
 	if _, soll := b.frisch().frage(pfad, ""); zweite.inhalt != soll.inhalt || zweite.inhalt == erste.inhalt {
 		t.Errorf("nach der Berichtigung:\n%s\nstatt\n%s", zweite.inhalt, soll.inhalt)
+	}
+}
+
+// Alles, was eine Antwort außer den Tagen formt, zählt am selben Zähler. Steigt er, gilt für keine fertige Adresse mehr der alte ETag
+// und nichts mehr aus dem Speicher.
+func TestBeiwerkEntwertetAlles(t *testing.T) {
+	p, b := herkunftBetrieb(t, false)
+	fragen := tagFragen(p)
+	delete(fragen, "Reisen je Woche") // ohne ETag aus dem Stand der Daten
+	alt := map[string]tagAntwort{}
+	for name, pfad := range fragen {
+		b.frage(pfad, "") // lädt den Tag
+		if _, alt[name] = b.frage(pfad, ""); !lange(alt[name]) {
+			t.Fatalf("%s: %s", name, alt[name].dauer)
+		}
+	}
+	z := b.a.tage[testTag]
+	for name, pfad := range fragen {
+		b.a.BeiwerkNeu() // je Frage: Einige teilen sich eine Rechnung
+		z.mu.Lock()      // wer jetzt rechnet, wartet
+		fertig := make(chan struct{})
+		var code int
+		var neu tagAntwort
+		go func() { code, neu = b.frage(pfad, alt[name].etag); close(fertig) }()
+		select {
+		case <-fertig:
+			t.Errorf("%s: %d ohne neue Rechnung", name, code)
+		case <-time.After(30 * time.Millisecond):
+		}
+		z.mu.Unlock()
+		<-fertig
+		if !strings.HasPrefix(alt[name].etag, `"v`) { // der ETag kommt aus dem Inhalt, und der ist derselbe
+			if code != 304 || !lange(neu) {
+				t.Errorf("%s: %d %s", name, code, neu.dauer)
+			}
+			continue
+		}
+		if code != 200 || neu.etag == alt[name].etag || !lange(neu) || neu.inhalt != alt[name].inhalt {
+			t.Errorf("%s: %d %s, ETag %s nach %s", name, code, neu.dauer, neu.etag, alt[name].etag)
+		}
+		if code, _ := b.frage(pfad, neu.etag); code != 304 {
+			t.Errorf("%s: %d statt 304 zum neuen Stand", name, code)
+		}
+	}
+}
+
+// Ändert sich das Beiwerk, während eine Antwort rechnet, ist sie vorläufig, auch wenn alle Tage geschlossen sind.
+func TestBeiwerkWaehrendDerRechnung(t *testing.T) {
+	p, b := herkunftBetrieb(t, false)
+	for _, name := range []string{"Tafel", "Reise", "Lage", "Fahrzeuge"} {
+		_, b = herkunftBetrieb(t, false)
+		b.q.waehrend = b.a.BeiwerkNeu
+		if _, x := b.frage(tagFragen(p)[name], ""); lange(x) || strings.HasPrefix(x.etag, `"v`) {
+			t.Errorf("%s: %s %s", name, x.dauer, x.etag)
+		}
+		b.q.waehrend = nil
+		if _, x := b.frage(tagFragen(p)[name], ""); !lange(x) {
+			t.Errorf("%s danach: %s", name, x.dauer)
+		}
+	}
+}
+
+// Jede Stelle, die Beiwerk lädt oder ersetzt, hebt den Zähler, und solange welches fehlt, gilt keine Antwort lange.
+func TestBeiwerkMeldetSich(t *testing.T) {
+	ctx := context.Background()
+	p, b := herkunftBetrieb(t, false)
+	tafel, kachel := tagFragen(p)["Tafel"], tagFragen(p)["Fahrzeuge"]
+	b.frage(tafel, "")
+	steigt := func(was string, tu func()) {
+		t.Helper()
+		vorher := b.a.Beiwerk()
+		if tu(); b.a.Beiwerk() == vorher {
+			t.Errorf("%s: der Zähler steht", was)
+		}
+	}
+	kurz := func(was, pfad string, soll bool) {
+		t.Helper()
+		b.frage(pfad, "")
+		if _, x := b.frage(pfad, ""); lange(x) == soll {
+			t.Errorf("%s: %s", was, x.dauer)
+		}
+	}
+	// die Namen, einmal vor und einmal nach dem Fahrplan
+	b.a.NamenFolgen(true)
+	kurz("ohne Namen", tafel, true)
+	steigt("Gemeinden", func() { b.a.MitGemeinden(func(float64, float64) string { return "Stadt" }) })
+	kurz("Gemeinden ohne Namen der Stationen", tafel, true)
+	steigt("Namen der Stationen", b.a.BenenneStationen)
+	kurz("mit Namen", tafel, false)
+	b.q.plaene["neu"] = betriebsPlan(t, "neu")
+	b.q.versionen = append(b.q.versionen, "neu")
+	steigt("Fahrplan", func() {
+		if err := b.a.Aktualisiere(ctx); err != nil || b.a.p.Version != "neu" {
+			t.Fatal(err)
+		}
+	})
+	kurz("Namen vor dem Fahrplan geladen", tafel, false)
+	steigt("Längen", func() { b.a.rechneFahrtStrecken(b.a.p) })
+	// die Wege: Die Datei kommt erst später
+	pfad := filepath.Join(t.TempDir(), "strecken.json.gz")
+	b.a.e.KarteStreckenDatei, b.a.e.KarteGleisePruefen = pfad, 0
+	b.a.fahrzeuge.wege.p = nil
+	b.a.BeiwerkNeu()
+	kurz("Wege fehlen", kachel, true)
+	kurz("Wege fehlen", tafel, true)
+	_, ohne := b.frage(kachel, "")
+	verlauf := gleise.Kodiere([]gleise.Punkt{{52.1, 13.0}, {52.15, 13.3}, {52.2, 13.0}})
+	if err := gleise.Schreibe(pfad, &gleise.Datei{Strecken: []gleise.Strecke{{Von: "B", Nach: "C", Meter: 40000, Stufen: []string{verlauf, verlauf, verlauf}}}}); err != nil {
+		t.Fatal(err)
+	}
+	steigt("Gleise der Karte", func() { b.a.gleisStreckenVon(b.a.p) })
+	steigt("Wege der Fahrzeuge", func() {
+		for vorher := b.a.fahrzeugWegeVon(b.a.p); b.a.fahrzeugWegeVon(b.a.p) == vorher; {
+			time.Sleep(time.Millisecond)
+		}
+		for b.a.wegeFehlen.Load() {
+			time.Sleep(time.Millisecond)
+		}
+	})
+	kurz("Wege da", kachel, false)
+	if _, mit := b.frage(kachel, ohne.etag); mit.inhalt == ohne.inhalt {
+		t.Error("der Verlauf ändert die Kachel nicht: Der Test prüft nichts")
 	}
 }

@@ -87,6 +87,7 @@ type fahrzeugStand struct {
 	ausfaelle ausfallZaehler // ausgefallene Abfahrten der nächsten Stunde je Station
 	dauer     time.Duration  // Rechenzeit
 	aus       tagHerkunft
+	beiwerk   uint64 // wie in gemerkt
 	nr        uint64 // in den Schlüsseln der Kacheln: 0, wenn sich der Stand nicht mehr ändert, sonst je Rechnung eine andere
 }
 
@@ -106,6 +107,7 @@ type fahrzeugSpeicher struct {
 
 type kachelSchluessel struct {
 	plan    string // Fahrplan.kennung
+	beiwerk uint64
 	stand   int64
 	nr      uint64 // fahrzeugStand.nr
 	z, x, y int
@@ -168,7 +170,7 @@ func (a *Auskunft) fahrzeugStand(ctx context.Context, t time.Time) (*fahrzeugSta
 		} else {
 			x, ok = s.alt.Hole(stand)
 		}
-		return x, ok && x.p == p && gemerkt[*fahrzeugStand]{x, x.aus, laufend}.nimm(ctx, a)
+		return x, ok && x.p == p && gemerkt[*fahrzeugStand]{x, x.aus, laufend, x.beiwerk}.nimm(ctx, a)
 	}
 	if x, ok := hole(); ok {
 		return x, nil
@@ -178,11 +180,12 @@ func (a *Auskunft) fahrzeugStand(ctx context.Context, t time.Time) (*fahrzeugSta
 	if x, ok := hole(); ok {
 		return x, nil
 	}
-	g, err := rechneGemerkt(ctx, laufend, func(ctx context.Context) (*fahrzeugStand, error) { return a.rechneFahrzeugStand(ctx, p, stand) })
+	g, err := rechneGemerkt(ctx, a, laufend, func(ctx context.Context) (*fahrzeugStand, error) { return a.rechneFahrzeugStand(ctx, p, stand) })
 	if err != nil {
 		return nil, err
 	}
 	x := g.wert
+	x.beiwerk = g.beiwerk
 	if x.aus = g.aus; !x.aus.fest() {
 		x.nr = zaehlerStaende.Add(1)
 	}

@@ -112,11 +112,12 @@ type zeitraumQuelle struct {
 	*testQuelle
 	erster time.Time
 	abrufe int
+	fehler error
 }
 
 func (q *zeitraumQuelle) Aufzeichnungsbeginn(context.Context, []string) (time.Time, error) {
 	q.abrufe++
-	return q.erster, nil
+	return q.erster, q.fehler
 }
 
 func TestAufzeichnungsbeginn(t *testing.T) {
@@ -135,6 +136,15 @@ func TestAufzeichnungsbeginn(t *testing.T) {
 	a.aufzeichnungsbeginn(context.Background())
 	if zq.abrufe != 1 {
 		t.Fatalf("Zwischenspeicher für auskunft.nachladen erwartet: %d Abrufe", zq.abrufe)
+	}
+	// Am nächsten Tag lässt er sich nicht lesen: Der vorige gilt weiter. Ohne einen ist er unbekannt.
+	zq.fehler, a.jetzt = errStoerung, func() time.Time { return heute.AddDate(0, 0, 1) }
+	if d, bekannt := a.aufzeichnungAb(context.Background()); !bekannt || d.Format(time.RFC3339) != "2026-10-06T02:09:03+02:00" {
+		t.Fatalf("nach einem Fehler: %v %v", d, bekannt)
+	}
+	a.zeitraum.erster = time.Time{}
+	if _, bekannt := a.aufzeichnungAb(context.Background()); bekannt {
+		t.Fatal("ohne einen vorigen gilt der Ersatz als bekannt")
 	}
 }
 

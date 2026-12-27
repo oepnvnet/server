@@ -41,6 +41,7 @@ type Fahrplan interface {
 	SucheZuege(text string, anzahl int) ([]rekonstruktion.Zugname, error)
 	LoeseHalt(name string) (*vertrag.Halt, []string, error)
 	APIAbfahrten(ctx context.Context, halt string, t time.Time, dauer time.Duration, ankunft bool, verkehrsmittel string) (aus []vertrag.Abfahrt, hinweise []string, fest bool, err error)
+	Beiwerk() uint64 // steigt, wenn sich Fahrplan, Namen, Wege oder zurückgesetzte Fakten ändern
 	APIFahrt(ctx context.Context, kennung, zug, tag string) (f *vertrag.Fahrt, fest bool, err error)
 	APIReise(ctx context.Context, von, nach string, abStunde, bisStunde int, tage string, g rekonstruktion.APIReisegrenzen) (r *vertrag.Reise, bis time.Time, err error)
 }
@@ -225,7 +226,7 @@ func (a *API) beantworte(ctx context.Context, b besucher, e *vertrag.Endpunkt, q
 		return fehlerErgebnis(f)
 	}
 	beginn := a.f.Jetzt()
-	schluessel := angaben.Schluessel() + "|" + beginn.Format(time.DateOnly) // heute und gestern wechseln um Mitternacht
+	schluessel := fmt.Sprintf("%s|%s|%d", angaben.Schluessel(), beginn.Format(time.DateOnly), a.f.Beiwerk()) // heute und gestern wechseln um Mitternacht
 	if m, ok := a.speicher.Hole(schluessel); ok {
 		if rest := time.Until(m.bis); rest > 0 {
 			return Ergebnis{Status: http.StatusOK, Roh: m.roh, gilt: gilt{rest, m.g.fest, m.g.ende}}

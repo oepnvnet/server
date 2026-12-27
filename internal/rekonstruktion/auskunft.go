@@ -97,7 +97,11 @@ type Auskunft struct {
 
 	// gemeinden nennt die Gemeinde einer Stelle für die Namenssuche (MitGemeinden), nil bis die Grenzen geladen sind
 	gemeinden   atomic.Pointer[func(lat, lon float64) string]
-	namenFolgen atomic.Bool // NamenFolgen
+	namenFolgen atomic.Bool   // NamenFolgen
+	beiwerk     atomic.Uint64 // BeiwerkNeu
+	anlauf      int64         // Unix-Nanosekunden, für datenVersion
+	// Eine Datei mit Wegen ist eingestellt, ließ sich aber noch nie lesen: gleisStreckenVon, fahrzeugWegeVon
+	gleiseFehlen, wegeFehlen atomic.Bool
 	// stationen: Namen der Halte in den Fakten (benenneStationen), nil bis zur ersten Runde des Faktenschreibers
 	stationen atomic.Pointer[stationsnamen]
 	// strecken: Länge jeder Fahrt des Fahrplans (FahrtStrecke), bei der ersten Frage im Hintergrund gerechnet;
@@ -126,7 +130,7 @@ func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger
 	if geo != nil && geo.Laender == nil {
 		geo.Laender = e.PhotonLaender
 	}
-	return &Auskunft{geladen: make(chan struct{}), e: e, q: q, geo: geo, log: log, zone: zone, jetzt: time.Now, gattungen: g, echtzeit: plan, tage: map[Datum]*Zeitleiste{}, genutzt: map[Datum]time.Time{},
+	return &Auskunft{anlauf: time.Now().UnixNano(), geladen: make(chan struct{}), e: e, q: q, geo: geo, log: log, zone: zone, jetzt: time.Now, gattungen: g, echtzeit: plan, tage: map[Datum]*Zeitleiste{}, genutzt: map[Datum]time.Time{},
 		ladungen: map[Datum]*tagLadung{}, versuche: map[tagSache]versuch{}, planAbdruck: planAbdruck(plan), plaetze: neueRechenplaetze(e),
 		reisen: zwischenspeicher.NeuerSpeicher[reiseSchluessel, gemerkt[*Antwort]](speicherReiseEinzeln, int64(e.ReiseEinzelnSpeicherMB)<<20),
 		karte:  kartenSpeicher{lagen: zwischenspeicher.NeuerSpeicher[kartenSchluessel, gemerkt[*Kartenlage]](speicherKarte, int64(e.KarteZwischenspeicherMB)<<20)},
@@ -136,16 +140,31 @@ func NeueAuskunft(e einstellungen.Auskunft, q Quelle, geo *Geo, log *slog.Logger
 // MitGemeinden gibt der Namenssuche die Gemeinden (BKG VG250): Ein Halt passt dann auch, wenn die Stadt nur in
 // seiner Gemeinde steht („Stuttgart Hbf“ für den Halt „Hauptbahnhof“ des VVS). Ohne sie sucht die Auskunft nur im
 // Namen.
-func (a *Auskunft) MitGemeinden(g func(lat, lon float64) string) { a.gemeinden.Store(&g) }
+func (a *Auskunft) MitGemeinden(g func(lat, lon float64) string) {
+	a.gemeinden.Store(&g)
+	a.BeiwerkNeu()
+}
 
-// NamenFolgen sagt, dass die Gemeinden noch laden (ja) oder nicht mehr kommen (nein). Bis die Namen stehen, sind Antworten mit
-// Stationsnamen vorläufig (vermisstNamen).
+// NamenFolgen sagt, ob zu jedem Fahrplan Namen der Stationen gehören, also Gemeinden eingestellt sind. Bis sie stehen, ist jede
+// Antwort vorläufig.
 func (a *Auskunft) NamenFolgen(ja bool) { a.namenFolgen.Store(ja) }
 
-// vermisstNamen gehört an jede Rechnung über Betriebstage, deren Antwort Namen von Orten nennt.
-func (a *Auskunft) vermisstNamen(ctx context.Context) {
-	if a.namenFolgen.Load() {
-		vermisst(ctx)
+// NamenStehen meldet, ob die Namen der Stationen zum geltenden Fahrplan da sind oder keine kommen.
+func (a *Auskunft) NamenStehen() bool {
+	if !a.namenFolgen.Load() {
+		return true
+	}
+	x := a.stationen.Load()
+	return x != nil && a.istGeltend(x.p)
+}
+
+// BenenneStationen legt die Namen der Stationen zum geltenden Fahrplan an. Aufruf, sobald die Gemeinden da sind.
+func (a *Auskunft) BenenneStationen() {
+	a.mu.RLock()
+	p := a.p
+	a.mu.RUnlock()
+	if p != nil {
+		a.benenneStationen(p)
 	}
 }
 
@@ -355,6 +374,10 @@ func (a *Auskunft) tauscheFahrplan(ctx context.Context, alt *Fahrplan, v string,
 		a.stationen.Store(namen)
 	}
 	a.vergissFahrplan(p)
+	a.BeiwerkNeu()
+	if namen == nil {
+		a.benenneStationen(p) // die Gemeinden kamen vielleicht, während er lud
+	}
 	a.log.Info("Fahrplan geladen", "version", v, "fahrten", len(p.Fahrten), "halte", len(p.Halte), "aus_datei", ausDatei, "sekunden", int(time.Since(start).Seconds()))
 	if !ausDatei {
 		a.speichereFahrplan(p)
@@ -770,19 +793,15 @@ func (a *Auskunft) Fehlt() []string {
 	return fehlt
 }
 
-// aufMinute ist die Regel für jede Zeit, nach der jemand fragt: Sie gilt auf die Minute, gleich beim Lesen gekürzt. Danach rechnen
-// alle mit der gekürzten, und Schlüssel im Speicher nennen genau sie. Nur die Fahrzeugkarte nimmt ohne Angabe die Sekunde
-// (fahrzeugZeit): Ihre Stände liegen enger als eine Minute.
-func aufMinute(t time.Time) time.Time { return t.Truncate(time.Minute) }
-
-// ParseZeit liest RFC 3339 oder „JJJJ-MM-TT HH:MM“ in Ortszeit, auf die Minute (aufMinute).
+// ParseZeit liest RFC 3339 oder „JJJJ-MM-TT HH:MM“ in Ortszeit. Sekunden zählen: Um 8:05:30 ist der Zug um 8:05
+// weg.
 func (a *Auskunft) ParseZeit(s string) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return aufMinute(t), nil
+		return t, nil
 	}
 	for _, f := range []string{"2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02 15:04:05"} {
 		if t, err := time.ParseInLocation(f, s, a.zone); err == nil {
-			return aufMinute(t), nil
+			return t, nil
 		}
 	}
 	return time.Time{}, EingabeFehler{fmt.Errorf("Zeit %q ist nicht lesbar. Form: 2026-10-06 08:00 (Ortszeit) oder 2026-10-06T08:00:00+02:00.", s)}
@@ -792,7 +811,7 @@ func (a *Auskunft) ParseZeit(s string) (time.Time, error) {
 type reiseSchluessel struct {
 	plan      string // Fahrplan.kennung
 	von, nach string
-	ab        int64
+	ab        int64 // auf die Nanosekunde: Mit genau der Zeit ist gerechnet
 }
 
 // ReiseAbgeschlossen meldet, ob eine Reise ab ab nur abgeschlossene Tage berührt (vom Vortag bis zum Ende von
@@ -813,7 +832,7 @@ func (a *Auskunft) Reise(ctx context.Context, von, nach string, ab time.Time) (*
 	if !a.ReiseAbgeschlossen(ab) {
 		return a.berechneReise(ctx, von, nach, ab)
 	}
-	k := reiseSchluessel{p.kennung(), von, nach, ab.Unix()}
+	k := reiseSchluessel{p.kennung(), von, nach, ab.UnixNano()}
 	return merke(ctx, a, p, false, func() (gemerkt[*Antwort], bool) { return a.reisen.Hole(k) },
 		func(x gemerkt[*Antwort]) {
 			b, _ := json.Marshal(x.wert)
@@ -831,7 +850,6 @@ func (a *Auskunft) berechneReise(ctx context.Context, von, nach string, ab time.
 	if p == nil {
 		return nil, ErrNichtBereit
 	}
-	a.vermisstNamen(ctx)
 	start, ziel, err := a.findeWeg(ctx, von, nach, p, n)
 	if err != nil {
 		return nil, err
