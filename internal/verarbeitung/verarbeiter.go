@@ -468,10 +468,28 @@ func (v *Verarbeiter) ladeStand(ctx context.Context, z *zustand) error {
 	}
 	z.tag, z.nr, z.gesichert, z.geladen = tag.UTC(), nr, nr, true
 	v.aendere(z.quelle, func(s *QuellenStand) { s.Tag, s.Datensatz = z.tag.Format(time.DateOnly), nr })
-	if ok {
+	if ok && !v.beendet(z.quelle, z.tag) {
 		v.stelleGedaechtnisHer(z)
 	}
 	return nil
+}
+
+// beendetNach: so lange schreibt der Sammler nichts mehr, bis eine Quelle als beendet gilt.
+const beendetNach = 48 * time.Hour
+
+// beendet meldet, ob von der Quelle seit beendetNach nichts mehr kommt, etwa weil sie abgeschaltet ist. Ihre gesicherte
+// Erkennung bleibt dann in der Datei: Im Speicher belegte die von gtfsde_rt rund 2 GB, solange der Verarbeiter lief.
+func (v *Verarbeiter) beendet(quelle string, stand time.Time) bool {
+	if _, weiter := v.naechsterTag(quelle, stand); weiter {
+		return false
+	}
+	pfade, _ := filepath.Glob(filepath.Join(v.wurzel(quelle), quelle, "*", stand.Format(time.DateOnly)+".seg"))
+	for _, p := range pfade {
+		if i, err := os.Stat(p); err != nil || time.Since(i.ModTime()) < beendetNach {
+			return false
+		}
+	}
+	return len(pfade) > 0
 }
 
 // stelleGedaechtnisHer liest die gesicherte Erkennung der Quelle. Liegt sie vor dem Stand, beginnt das Lesen bei ihr,

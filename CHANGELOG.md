@@ -5,6 +5,10 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Der Verarbeiter lädt beim Start keine Änderungserkennung mehr von Quellen, von denen seit 48 Stunden nichts kommt. Die der
+  abgeschalteten Quelle `gtfsde_rt` lag nach dem Neuaufbau mit rund 2 GB im Speicher, und in der Nacht zum 27.12. beendete der Kernel
+  den Verarbeiter an seiner Speichergrenze.
+
 ## 0.18.30 (26.12.2026)
 
 ## 0.18.29 (26.12.2026)
