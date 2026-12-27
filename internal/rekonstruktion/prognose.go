@@ -38,6 +38,8 @@ type Prognosen struct {
 	Gesamt  []PrognoseStufe  `json:"gesamt"`
 	Quellen []PrognoseGruppe `json:"quellen"`
 	Verkehr []PrognoseGruppe `json:"verkehr"`
+
+	endgueltig bool // der Tag ändert sich nicht mehr
 }
 
 type prognoseSumme struct {
@@ -101,7 +103,7 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 	if err != nil {
 		return nil, err
 	}
-	bleibt := z.endgueltig.Load() // vor der Rechnung
+	endgueltig := z.endgueltig.Load() // vor der Rechnung
 	basis := d.Basis(p.Zone)
 	var mit []int32
 	for _, f := range p.Aktiv(d) {
@@ -147,7 +149,7 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 			}
 		}
 	}
-	aus := &Prognosen{Tag: tag, Fahrten: fahrten, Quellen: []PrognoseGruppe{}, Verkehr: []PrognoseGruppe{}}
+	aus := &Prognosen{Tag: tag, Fahrten: fahrten, Quellen: []PrognoseGruppe{}, Verkehr: []PrognoseGruppe{}, endgueltig: endgueltig}
 	for j, vor := range stufen {
 		aus.Gesamt = append(aus.Gesamt, gesamt[j].stufe(vor))
 	}
@@ -168,7 +170,7 @@ func (a *Auskunft) Prognosen(ctx context.Context, tag string) (*Prognosen, error
 		return g
 	}
 	aus.Quellen, aus.Verkehr = gruppen(jeQuelle), gruppen(jeVerkehr)
-	if bleibt {
+	if endgueltig {
 		a.prognose.mu.Lock()
 		if a.prognose.m == nil {
 			a.prognose.m = map[string]*Prognosen{}

@@ -479,7 +479,7 @@ func (a *Auskunft) APIReise(ctx context.Context, von, nach string, abStunde, bis
 	if err != nil {
 		return nil, bis, err
 	}
-	x, geh, err := a.reiseAuftragMit(start, ziel, abStunde, bisStunde, tage, true, "", &apiReise{g.Hoechstens, g.Darf, g.Frist, g.Fertig})
+	x, geh, err := a.reiseAuftragMit(start, ziel, abStunde, bisStunde, tage, "", "", &apiReise{g.Hoechstens, g.Darf, g.Frist, g.Fertig})
 	if err != nil {
 		return nil, bis, err
 	}

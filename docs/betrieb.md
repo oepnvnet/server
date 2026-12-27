@@ -932,7 +932,9 @@ mit Anmeldung über authentik, grafana/prometheus/status als Platzhalter, Bluesk
   Log als `fahrten_ohne_echtzeit_wegen_geaenderter_sollzeiten`; bei gleicher Fahrplanversion ist der Wert 0 (seit
   12.10.2026, siehe „Fahrten ohne Sollzeiten“). Sind es mehr als `tag_dateien_max_abweichend` (1000), kommt der
   Tag aus ClickHouse. Dateien, die `tag_dateien_tage` (35) zurückliegen, löscht die Auskunft.
-  **Nach einer Änderung am Laden der Echtzeit `auskunft.tag_dateien_stand` erhöhen.**
+  **Nach einer Änderung am Laden der Echtzeit `auskunft.tag_dateien_stand` erhöhen.** Der erste Start danach liest die Tage zum Vorladen
+  aus ClickHouse statt aus den Dateien (auf dem Server 21 bis 40 s je vollem Tag, einer nach dem anderen), ältere bei der ersten Frage
+  oder nachts um `auskunft.reise_zeiten_nacht_stunde`.
 - Fahrplandatei (seit Version 0.3.15): Neben den Tagesdateien liegt der fertig vorbereitete Fahrplan
   (`fahrplan-<auskunft.fahrplan_quelle>.fsplan`, Sollzeiten ersetzt, Gattungen aus IRIS, Linien ohne Gleis als Bus).
   Beim Start fragt die Auskunft ClickHouse nur nach der neuesten Version; passt die Datei dazu, liest sie den
@@ -1245,10 +1247,11 @@ solche mit demselben ersten Wort, dann ähnlich geschriebene (`editor.aehnlich_a
   (Vorgabe im Code und in `fahrtenschreiber.toml`): gespeicherte Ergebnisse älterer Stände gelten dann nicht
   mehr und werden nachts abgeräumt.
 - In die Datenbank kommen nur Ergebnisse, die sich nicht mehr ändern: Der Tag und die Nachbartage, deren Echtzeit die Reise braucht,
-  sind abgeschlossen, vollständig geladen und stehen im Fahrplan. Das ist meist nach drei Tagen so. Bis dahin gilt ein Ergebnis
+  sind abgeschlossen und vollständig geladen, und der Fahrplan hat an jedem davon Fahrten. Das ist meist nach drei Tagen so. Bis dahin gilt ein Ergebnis
   `auskunft.reise_zeiten_nachlauf` (15 min) im Arbeitsspeicher, danach rechnet die nächste Frage den Tag neu (auf dem Server 4 bis 8 s je
   Strecke und Tag). Die 15 Minuten zählen ab der Rechnung des Tages, auch wenn eine spätere Rechnung ihn übernimmt, und länger gilt
-  auch die Antwort der API oder ein Zwischenspeicher davor nicht. Bis Stand 15 stand gestern für immer so da, wie er am nächsten Morgen aussah.
+  auch die Antwort der API oder ein Zwischenspeicher davor nicht. Nur wer auf genau diese Rechnung wartete (`auftrag=`), holt ihr Ergebnis
+  bis eine Minute nach ihrem Ende noch ab, bei der API jeder, weil dort niemand eine Nummer nennt. Bis Stand 15 stand gestern für immer so da, wie er am nächsten Morgen aussah.
 - Nachts zur Stunde `auskunft.reise_zeiten_nacht_stunde` (Vorgabe 5 Uhr Ortszeit) räumt die Auskunft ab
   (anderer Stand, älter als `auskunft.reise_zeiten_aufbewahrung`, Vorgabe 90 Tage) und ergänzt jede in dieser
   Zeit gefragte Strecke um die Tage, die sich seither nicht mehr ändern; Log „Reisezeiten nachts ergänzt“. Nach einem höheren Stand
@@ -1539,7 +1542,7 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
   kommt in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit dem, was
   er hat, ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch hängt, bricht dafür ab.
 - Lädt ein Tag erst nach seinem Ende zum ersten Mal, etwa nach einem Neustart, holt er zweimal nach, was seit seiner letzten Fahrt
-  ankam, und schließt dann. Scheitert das, bleibt er offen und schließt nach dem nächsten Nachladen; die Frist oben zählt dann ab
+  ankam, und schließt dann. Scheitert das, bleibt er offen und schließt erst, wenn zusammen zwei gelangen; die Frist oben zählt dann ab
   diesem Laden.
 - Nicht nachgeholt wird eine Zeile, deren Abrufzeit vor der letzten Ankunft des Tages liegt und die erst mehr als
   `auskunft.verspaetung_puffer` (3 Stunden) nach ihr in die Datenbank kommt, etwa weil der Verarbeiter so weit zurücklag. Sie fehlt

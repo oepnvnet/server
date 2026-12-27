@@ -253,8 +253,9 @@ type Zeitleiste struct {
 	// bestaetigt: Seit dem Laden am Stück lud der Tag mindestens einmal nach, zuletzt mit Erfolg. Erst dann ist auch da, was kam, während er gelesen und
 	// getauscht wurde; so lange wird keine Fahrt endgültig, und der Tag schließt nicht.
 	bestaetigt  atomic.Bool
+	nochNach    int          // so viele Nachladen müssen nach dem nächsten noch gelingen, bis der Tag bestätigt ist (holeRest); unter laden
 	gescheitert atomic.Int64 // so oft brach das Nachladen ab; ein Teil kam dabei vielleicht an
-	// endgueltig: abgeschlossen, und nichts fehlt. Nur was aus solchen Tagen entsteht, bleibt für immer (reisezeiten, Prognosen).
+	// endgueltig: abgeschlossen, nichts fehlt, und der Fahrplan hat an dem Tag Fahrten. Nur was aus solchen Tagen entsteht, bleibt für immer (reisezeiten, Prognosen).
 	endgueltig atomic.Bool
 	ausDatei   bool // aus einer Tagesdatei; ohne endgueltig fehlt einigen Fahrten die Echtzeit, weil sich ihr Soll änderte
 
