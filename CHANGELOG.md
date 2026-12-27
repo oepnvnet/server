@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.48 (27.12.2026)
+
 ## 0.18.47 (27.12.2026)
 
 - Tabellen von Hand: 118 Konzerte von Oktober bis Dezember 2026 in den größten Hallen von Berlin, Hamburg, Köln, Düsseldorf und München
