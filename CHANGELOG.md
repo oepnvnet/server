@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.46 (27.12.2026)
+
 - Ortsprofil: Zahl der Bahnübergänge und Ampelanlagen je Gemeinde aus OpenStreetMap (`umwelt_profil`, Quelle `osm`, Lizenz ODbL). Die
   Tabelle ist eingebaut und wird einmal im Jahr neu gezählt, siehe `docs/betrieb.md` (#71).
 
