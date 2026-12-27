@@ -5,6 +5,8 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+## 0.18.37 (27.12.2026)
+
 - Karte, Tafel, Anschlüsse, Fahrzeuge, Reisen und Prognosen gelten nur dann länger, wenn alle Tage dahinter schon abgeschlossen
   waren, als die Rechnung begann. Bisher entschied das Datum: Ein alter Tag, der noch nachlud, oder einer, der während der Rechnung
   schloss, blieb mit falschen Zeiten einen Tag lang in Browser und Proxy und im Dienst selbst noch länger. Antworten aus offenen Tagen
