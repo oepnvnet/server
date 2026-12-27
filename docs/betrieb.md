@@ -1562,8 +1562,9 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
   geschlossen ist; vorher gelten auch seine Fakten nicht als abgeschlossen.
 - Der Faktenschreiber schreibt jeden Tag für sich. Scheitert einer, während andere gelingen, kommt er nach ihnen wieder dran,
   höchstens eine Stunde später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt. Auch
-  dafür muss der Tag in Ruhe laden; sonst folgt der nächste Versuch nach 5, 10, 20 … Minuten, höchstens eine Stunde später, und
-  `auskunft.echtzeit_abschluss_frist` nach dem ersten schließt er mit dem, was er hat.
+  dafür muss der Tag in Ruhe laden; sonst versucht er es 5, 10, 20, 40 und 80 Minuten nach dem ersten Mal wieder, danach jede Stunde.
+  `auskunft.echtzeit_abschluss_frist` nach dem ersten Mal schließt er mit dem, was er hat, auch wenn das letzte Nachholen scheitert.
+  Lässt sich der Fahrplan oder der Tag selbst nicht laden, bleibt er offen.
 
 `TestEigenschaftenStoerungen` lässt Laden und Schreiben im Betrieb über mehrere Tage zufällig scheitern und vergleicht mit einem
 frischen Dienst; mehr Fälle mit `go test ./internal/rekonstruktion -run Stoerungen -stoerungen 1000`.

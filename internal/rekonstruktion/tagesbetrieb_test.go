@@ -1294,8 +1294,14 @@ func TestFaktenAlterTagOhneFahrplan(t *testing.T) {
 }
 
 // Lässt sich bei einem Tag, den sein früherer Fahrplan schließt, nie feststellen, ob noch etwas ankommt, versucht er es in wachsenden
-// Abständen und schließt nach auskunft.echtzeit_abschluss_frist, auch wenn kein anderer Tag gelingt.
+// Abständen und schließt nach auskunft.echtzeit_abschluss_frist, auch wenn kein anderer Tag gelingt und auch das Nachholen scheitert.
 func TestFruehererFahrplanHatEineFrist(t *testing.T) {
+	for _, nachholen := range []bool{true, false} {
+		pruefeFristFrueherer(t, nachholen)
+	}
+}
+
+func pruefeFristFrueherer(t *testing.T, nachholen bool) {
 	alt, neu := betriebsPlan(t, "alt"), betriebsPlan(t, "neu")
 	neu.Kalender[0].Von = testTag + 4
 	q := &betriebsQuelle{plaene: map[string]*Fahrplan{"alt": alt, "neu": neu}, versionen: []string{"alt", "neu"}}
@@ -1308,7 +1314,7 @@ func TestFruehererFahrplanHatEineFrist(t *testing.T) {
 		if was == "laden" && d == testTag {
 			geladen++
 		}
-		if was == "zaehlen" {
+		if was == "zaehlen" || was == "nachladen" && !nachholen {
 			return errStoerung
 		}
 		return nil
@@ -1322,10 +1328,10 @@ func TestFruehererFahrplanHatEineFrist(t *testing.T) {
 		b.vor(5 * time.Minute)
 	}
 	if nach := b.jetzt.Sub(erster); nach < 6*time.Hour || nach > 7*time.Hour+10*time.Minute || geladen > 12 {
-		t.Errorf("schließt nach %s, %d-mal geladen", nach, geladen)
+		t.Errorf("Nachholen gelingt %v: schließt nach %s, %d-mal geladen", nachholen, nach, geladen)
 	}
 	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]; !strings.Contains(s, " 540 ") {
-		t.Errorf("Fakten: %q", s)
+		t.Errorf("Nachholen gelingt %v: Fakten %q", nachholen, s)
 	}
 }
 

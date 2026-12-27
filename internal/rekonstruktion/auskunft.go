@@ -444,8 +444,11 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum, f
 			return nil, nil, nil, errUnruhig
 		}
 		a.log.Warn("Tag schließt mit dem, was er hat: Bis auskunft.echtzeit_abschluss_frist lud er nicht in Ruhe am Stück", "tag", d.String(), "fahrplan", version)
-		if err = a.holeRest(ctx, p, z); err != nil {
-			return nil, nil, nil, err
+		if fehler := a.holeRest(ctx, p, z); fehler != nil {
+			if err = ctx.Err(); err != nil { // der Dienst endet
+				return nil, nil, nil, err
+			}
+			a.log.Warn("Auch das letzte Nachholen eines Tages scheiterte; er schließt mit dem, was er am Stück geladen hat", "tag", d.String(), "fehler", fehler)
 		}
 	}
 	z.setzeDoppelte(p, p.doppelteAm(d))
