@@ -157,7 +157,7 @@ type Reise struct {
 // Verbindung ist eine Abfahrt über alle Tage.
 type Verbindung struct {
 	Ab                    string   `json:"ab" doc:"Abfahrt laut Fahrplan, HH:MM"`
-	Zuege                 []string `json:"zuege" doc:"Womit man fährt, in der Reihenfolge der Reise"`
+	Zuege                 []string `json:"zuege" doc:"Womit man fährt, in der Reihenfolge der Reise. Fährt an manchen Tagen ein Zug derselben Linie mit anderer Nummer, steht hier die häufigste"`
 	UmstiegIn             []string `json:"umstieg_in" doc:"Halte, an denen man umsteigt"`
 	DauerGeplantMin       int      `json:"dauer_geplant_min" doc:"Fahrzeit laut Fahrplan"`
 	DauerMeistMin         *int     `json:"dauer_meist_min" doc:"Fahrzeit an einem gewöhnlichen Tag (Median). null, wenn man nie ankam"`

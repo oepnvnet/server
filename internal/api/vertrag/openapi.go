@@ -10,7 +10,7 @@ import (
 
 type objekt = map[string]any
 
-// beispiele sind echte Antworten auf die Beispiele der Endpunkte, aufgenommen am 24.12.2026 (neu aufnehmen:
+// beispiele sind echte Antworten auf die Beispiele der Endpunkte, aufgenommen am 27.12.2026 (neu aufnehmen:
 // docs/betrieb.md „Öffentliche API“); lange Listen sind gekürzt. TestBeispieleGelten prüft sie gegen die Typen.
 //
 //go:embed beispiele/*.json
