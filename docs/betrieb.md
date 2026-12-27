@@ -3114,12 +3114,12 @@ mit einem Gebiet, das kein AGS-Präfix ist, ganz ab (Log „Umweltlauf unterbroc
 verschwindet beim nächsten Umweltlauf auch aus `umwelt_ereignis`. Zeiten: `JJJJ-MM-TT` (ganzer Tag)
 oder `JJJJ-MM-TT HH:MM` (Ortszeit).
 
-| Tabelle | Spalten | Stand 25.12.2026 |
+| Tabelle | Spalten | Stand 27.12.2026 |
 |---|---|---|
-| `streiks` | `beginn`, `ende`, `gebiet` (AGS-Präfixe mit Komma, `00` bundesweit), `betreiber`, `verkehr` (`bahn`, `nahverkehr`, `beides`), `name`, `quelle`, `vollstaendig` | GDL bei der Saarbahn (43 Abschnitte, 8.10. bis 16.12.), Verdi bei SWEG Bus (23.10., 2. bis 6.11.), regiobus Hannover (2., 4., 6., 8. und 9.11.), ÜSTRA (9.11., ein Betriebshof) und AVG Karlsruhe (13.11.); bei der DB kein Streik (Friedenspflicht). Unvollständig: örtliche Streiks können fehlen |
+| `streiks` | `beginn`, `ende`, `gebiet` (AGS-Präfixe mit Komma, `00` bundesweit), `betreiber`, `verkehr` (`bahn`, `nahverkehr`, `beides`), `name`, `quelle`, `vollstaendig` | GDL bei der Saarbahn (44 Abschnitte, 8.10. bis 24.12.), Verdi bei SWEG Bus (23.10., 2. bis 6.11.), regiobus Hannover (2., 4., 6., 8. und 9.11.), ÜSTRA (9.11., ein Betriebshof) und AVG Karlsruhe (13.11.); bei der DB kein Streik (Friedenspflicht). Unvollständig: örtliche Streiks können fehlen |
 | `messen` | `beginn`, `ende`, `name`, `ort`, `lat`, `lon`, `besucher`, `besucher_jahr`, `besucher_quelle`, `quelle` | 25 große Messen von EXPO REAL bis VALVE WORLD EXPO, Termine geprüft; Besucher laut Veranstalter, bei drei Messen von der letzten Ausgabe |
-| `konzerte` | wie `messen` | keine Stadionkonzerte in diesem Zeitraum; NFL-Spiel in München (15.11.) und elf Konzerte der Festhalle Frankfurt. Unvollständig: Hallen in Berlin, Hamburg, Köln, Düsseldorf, München |
-| `semester` | `hochschule`, `ort`, `lat`, `lon`, `studierende`, `art` (`vorlesungszeit`, `vorlesungsfrei`), `beginn`, `ende`, `quelle` | 23 der 24 Universitäten mit mehr als 25.000 Studierenden vor Ort (Hochschulkompass der HRK), es fehlt Erlangen-Nürnberg; bei sechs ist keine Weihnachtspause belegt |
+| `konzerte` | wie `messen` | NFL-Spiel in München (15.11.), elf Konzerte der Festhalle Frankfurt und 118 aus der größten Halle in Berlin (28), Hamburg (24), Köln (29), Düsseldorf (14) und München (23), belegt durch die Hallen selbst. In Berlin und Köln kann eine späte Absage fehlen; kleinere Hallen, Comedy und Shows fehlen mit Absicht |
+| `semester` | `hochschule`, `ort`, `lat`, `lon`, `studierende`, `art` (`vorlesungszeit`, `vorlesungsfrei`), `beginn`, `ende`, `quelle` | 23 der 24 Universitäten mit mehr als 25.000 Studierenden vor Ort (Hochschulkompass der HRK), es fehlt Erlangen-Nürnberg (Seiten hinter einer Sperre gegen Programme); bei sechs ist keine Weihnachtspause belegt |
 | `stadien` | `verein`, `wikidata_verein`, `stadion`, `wikidata_stadion`, `lat`, `lon`, `quelle` | 72 Gastgeber der Saison 2026/27, 63 mit Stadion; ohne Ort neun Amateurvereine, die in der ersten Pokalrunde vor der Aufzeichnung ausschieden |
 
 ### INKAR

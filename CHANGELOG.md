@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Tabellen von Hand: 118 Konzerte von Oktober bis Dezember 2026 in den größten Hallen von Berlin, Hamburg, Köln, Düsseldorf und München
+  und der Streik bei der Saarbahn vom 22. bis 24.12. (#72).
+
 ## 0.18.46 (27.12.2026)
 
 - Ortsprofil: Zahl der Bahnübergänge und Ampelanlagen je Gemeinde aus OpenStreetMap (`umwelt_profil`, Quelle `osm`, Lizenz ODbL). Die
