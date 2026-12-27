@@ -214,6 +214,19 @@ func TestLadeIRISEcht(t *testing.T) {
 	if a, b := lage(nurICE, 0), lage(nurICE, 1); a != "false true +0" || b != "true true +25" {
 		t.Fatalf("nur ICE: %s, %s", a, b)
 	}
+	// Es zählt die Gattung, die zuletzt im Plan stand, gleich ob ClickHouse die alte Zeile schon weggeräumt hat
+	b2 := plan("b", "IC", "102", um(8, 15))
+	b2[3] = um(5, 0)
+	if err := ch.Schreibe(ctx, "iris_plan", [][]any{b2}); err != nil {
+		t.Fatal(err)
+	}
+	nurICE = NeueZeitleiste(testTag)
+	if err := q.ladeIRIS(ctx, p, nurICE, quelle); err != nil {
+		t.Fatal(err)
+	}
+	if s := lage(nurICE, 1); s != "false true +0" {
+		t.Fatalf("aus dem ICE wurde ein IC, nur ICE: %s", s)
+	}
 	quelle.Kategorien = e.Auskunft.IRISEchtzeitKategorien // Vorgabe: leer
 	if err := q.ladeIRIS(ctx, p, alle, quelle); err != nil {
 		t.Fatal(err)

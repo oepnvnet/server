@@ -27,10 +27,12 @@ in Konfiguration, Datenformat oder API.
   wie er am nächsten Morgen aussah, ohne spätere Berichtigungen. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 16).
   Dasselbe gilt für die Güte der Prognosen im Arbeitsspeicher.
 - Ein Tag schließt erst, wenn während seines letzten Ladens nichts mehr für ihn ankam; sonst lädt er noch einmal. Bisher konnte eine
-  Berichtigung, die dabei kam, für immer fehlen oder bei der falschen Fahrt landen, auch in den Fakten.
+  Berichtigung oder ein Fahrplan einer anderen Quelle, der dabei kam, für immer fehlen, auch in den Fakten, oder eine Meldung landete bei
+  der falschen Fahrt.
   Solange er offen ist, liest er nach jedem Laden am Stück 30 Minuten Überlappung, bevor Fakten beendeter Fahrten entstehen: Eine
   Zeile, die beim Lesen ankam und etwas älter war als die jüngste, fehlte dort für immer.
   Alle Tagesdateien entstehen einmal neu (`auskunft.tag_dateien_stand` 10).
+- Filtert `auskunft.iris_echtzeit_kategorien` die Meldungen aus IRIS, zählt die Gattung, die zuletzt im Plan stand.
 - Holte der Verarbeiter auf, während die Auskunft Echtzeit las, konnten Zeilen fremder Quellen (gtfs.de, VBB, VBN) und Meldungen aus
   IRIS bis zum nächsten Laden am Stück fehlen.
 - Endet die letzte Fahrt eines Tages am Folgetag vor 21 Uhr, zählte schon ein Laden vor Mitternacht als das letzte, und die Fakten schlossen

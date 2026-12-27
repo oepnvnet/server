@@ -1533,15 +1533,16 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
 
 - Nachladen, Laden am Stück und Fahrplan laufen getrennt, das Nachladen je Tag nebeneinander. Ein neuer Fahrplan, der
   sich nicht laden lässt, hält die Echtzeit nicht auf.
-- Ein Tag, dessen Laden am Stück scheitert, behält seinen Stand, lädt weiter jede Minute nach und versucht es erst gleich, dann nach
-  1, 2, 4 … Minuten wieder, höchstens alle `auskunft.echtzeit_ganz_takt`. Tage ohne Fehler gehen vor.
+- Ein Tag, dessen Laden am Stück scheitert, behält seinen Stand, lädt weiter jede Minute nach und versucht es im nächsten
+  Durchlauf wieder, danach in Abständen von 1, 2, 4 … Minuten bis `auskunft.echtzeit_ganz_takt`. Tage ohne Fehler gehen vor.
 - Offen bleibt ein Tag, bis seine letzte Fahrt und `auskunft.verspaetung_puffer` vorbei sind, mindestens bis zum Ende des Folgetags. An
   Tagen mit Fernbussen (bis 68:55) sind so drei Tage zugleich offen. Dann lädt er am Stück und schließt, wenn dabei nichts für ihn
   ankam. Dafür zählt er vor und nach dem Laden die Zeilen je Quelle und Tabelle und vergleicht die letzte Abrufzeit (gemessen am
-  27.12.2026: 0,3 s). Sind es dieselben, sähe auch ein frischer Dienst nichts anderes. Kam etwas, lädt er noch einmal, erst gleich, dann
-  nach 1, 2, 4 … Minuten. Er kommt schnell zur Ruhe: VBB und VBN schicken ab etwa 6:30 Uhr am Folgetag nichts mehr, DELFI noch 4 bis
-  7 Zeilen in den letzten Stunden vor dem Schließen. Aus IRIS zählen am Folgetag nur Züge, die zum Tag gehören können; dessen eigene
-  melden noch bis mittags.
+  27.12.2026: 0,3 s), dazu die Fassungen der Fahrpläne, mit denen er zuordnet. Sind es dieselben, sähe auch ein frischer Dienst nichts
+  anderes. Kam etwas, ist er im nächsten Durchlauf wieder dran, gewöhnlich eine Minute später, danach in denselben Abständen wie oben.
+  Er kommt schnell zur Ruhe: VBB und VBN schicken ab etwa 6:30 Uhr am Folgetag nichts mehr, DELFI noch 4 bis 7 Zeilen in den letzten
+  Stunden vor dem Schließen. IRIS führt jeden Zug unter dem Kalendertag, an dem er losfährt. Vom Folgetag zählen nur Züge, die vor der
+  letzten Ankunft des Tages losfahren; die übrigen melden noch bis mittags.
 - Geschlossen kommt er in seine Tagesdatei. Gelingt das `auskunft.echtzeit_abschluss_frist` (6 Stunden) lang nicht, schließt er mit
   dem, was er hat. Lud er nach seinem Ende nie ganz, dann ohne Tagesdatei: Nach einem Neustart lädt er neu. Ein Nachladen, das dann noch
   hängt, bricht dafür ab. Kam der Tag erst nach seinem Ende in den Speicher, etwa nach einem Neustart, zählt die Frist ab da.
@@ -1560,7 +1561,9 @@ anderen auf (`internal/rekonstruktion/tagesbetrieb.go`):
   Runde sie noch einmal (Log „lud die Echtzeit nicht vollständig nach“). Die letzten Fahrten eines Tages warten, bis er
   geschlossen ist; vorher gelten auch seine Fakten nicht als abgeschlossen.
 - Der Faktenschreiber schreibt jeden Tag für sich. Scheitert einer, während andere gelingen, kommt er nach ihnen wieder dran,
-  höchstens eine Stunde später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt.
+  höchstens eine Stunde später. Einen früheren Fahrplan hält er nur, solange er den einen Tag damit schließt. Auch
+  dafür muss der Tag in Ruhe laden; sonst folgt der nächste Versuch nach 5, 10, 20 … Minuten, höchstens eine Stunde später, und
+  `auskunft.echtzeit_abschluss_frist` nach dem ersten schließt er mit dem, was er hat.
 
 `TestEigenschaftenStoerungen` lässt Laden und Schreiben im Betrieb über mehrere Tage zufällig scheitern und vergleicht mit einem
 frischen Dienst; mehr Fälle mit `go test ./internal/rekonstruktion -run Stoerungen -stoerungen 1000`.

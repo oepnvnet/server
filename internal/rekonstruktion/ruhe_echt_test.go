@@ -78,6 +78,15 @@ func TestSchliesstInRuheEcht(t *testing.T) {
 			func() { z.zeile("fremd", "mitSoll", 2, "nirgends", uhr(8, 0)+30, uhr(9, 49), 9) }},
 		{"die erste Meldung unter der alten Kennung", func() { z.zeile("direkt", "Z1", 2, "C", uhr(8, 0), uhr(9, 32), 2) },
 			func() { z.zeile("direkt", "Z2alt", 2, "C", uhr(8, 0)+30, uhr(9, 49), 9) }},
+		{"der Fahrplan der fremden Quelle", func() {
+			if err := z.ch.Loesche(ctx, "gtfs_version", "quelle = 'fq'"); err != nil {
+				t.Fatal(err)
+			}
+			z.zeile("fremd", "mitSoll", 1, "fa", uhr(8, 0), uhr(9, 19), 9)
+			z.zeile("fremd", "mitSoll", 2, "fc", uhr(8, 0), uhr(9, 49), 9)
+		}, func() {
+			z.schreibe("gtfs_version", "fq", "url", "f", time.Unix(testTag.Basis(p.Zone)-86400, 0).UTC(), "", uint64(1))
+		}},
 	} {
 		if err := z.ch.Loesche(ctx, "echtzeit_aenderung", "quelle != ''"); err != nil {
 			t.Fatal(err)
@@ -140,7 +149,7 @@ func TestSchliesstInRuheEcht(t *testing.T) {
 func TestEchtzeitUmfangEcht(t *testing.T) {
 	z := ruheTag(t, "fahrtenschreiber_test_umfang")
 	ctx, basis := context.Background(), testTag.Basis(z.p.Zone)
-	plan := Echtzeitplan{Quellen: []Echtzeitquelle{{Name: "direkt", Direkt: true}, {Name: "fremd"}, {Name: "iris", IRIS: true, Klassen: []string{"zug"}}}}
+	plan := Echtzeitplan{Quellen: []Echtzeitquelle{{Name: "direkt", Direkt: true}, {Name: "fremd", Halte: "fq", Fahrten: "fq"}, {Name: "iris", IRIS: true, Klassen: []string{"zug"}}}}
 	um := func(h, m int) time.Time { return time.Unix(basis+int64(uhr(h, m)), 0).UTC() }
 	lauf := func(tag Datum, h, m int) string {
 		return "-77-" + time.Unix(tag.Basis(z.p.Zone)+int64(uhr(h, m)), 0).In(z.p.Zone).Format("0601021504") + "-3"
@@ -173,10 +182,13 @@ func TestEchtzeitUmfangEcht(t *testing.T) {
 		{"eine Quelle, die niemand liest", func() { z.zeile("andere", "x", 2, "fc", uhr(8, 0), uhr(9, 32), 2) }, false},
 		{"Status einer Fahrt", func() { z.schreibe("echtzeit_fahrt_aenderung", "direkt", um(8, 0), testTag.Zeit(), "Z1", uint8(3)) }, true},
 		{"IRIS", func() { iris(testTag, lauf(testTag, 9, 0), um(8, 0)) }, true},
-		{"IRIS, Zug des Tages nach Mitternacht", func() { iris(testTag+1, lauf(testTag, 23, 0), um(25, 0)) }, true},
+		{"IRIS, Zug des Tages nach Mitternacht", func() { iris(testTag+1, lauf(testTag+1, 0, 10), um(25, 0)) }, true},
 		{"IRIS, Zug des Folgetags", func() { iris(testTag+1, lauf(testTag+1, 20, 0), um(49, 0)) }, false},
 		{"Plan aus IRIS", func() { irisPlan(testTag, lauf(testTag, 8, 0), um(7, 0)) }, true},
 		{"Plan aus IRIS, Zug des Folgetags", func() { irisPlan(testTag+1, lauf(testTag+1, 20, 0), um(30, 0)) }, false},
+		{"Fahrplan der fremden Quelle", func() { z.schreibe("gtfs_version", "fq", "url", "f2", um(-24, 0), "", uint64(1)) }, true},
+		{"ein späterer Fahrplan der fremden Quelle", func() { z.schreibe("gtfs_version", "fq", "url", "f3", um(24, 0), "", uint64(1)) }, false},
+		{"Fahrplan des Tages", func() { z.schreibe("gtfs_version", "q", "url", "alt2", um(-24, 0), "", uint64(1)) }, true},
 		{"derselbe Halt neu geplant", func() { irisPlan(testTag, lauf(testTag, 9, 0), um(7, 30)) }, true},
 	} {
 		x.tu()
