@@ -433,6 +433,7 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (
 	}
 	a.bereiteVor(p)
 	z = NeueZeitleisteMit(d, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
+	z.geladen = a.jetzt()
 	if err = a.ladeEchtzeit(ctx, p, z); err != nil {
 		return nil, nil, nil, err
 	}

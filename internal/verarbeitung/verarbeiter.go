@@ -747,6 +747,8 @@ func (b *buendel) leere() error {
 		tabellen = append(tabellen, t)
 	}
 	sort.Strings(tabellen)
+	// der Plan aus IRIS zuerst: Die Auskunft liest eine Meldung nur mit ihm und suchte ihn später nicht mehr weit genug zurück
+	sort.SliceStable(tabellen, func(i, j int) bool { return tabellen[i] == "iris_plan" && tabellen[j] != "iris_plan" })
 	for _, t := range tabellen {
 		if err := b.wiederhole(ctx, t, len(b.zeilen[t]), func() error { return b.ziel.Schreibe(ctx, t, b.zeilen[t]) }); err != nil {
 			b.fehler = err

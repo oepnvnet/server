@@ -457,7 +457,7 @@ func (q CHQuelle) ladeFremd(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq 
 	go func() {
 		defer close(vorab)
 		for _, teil := range stapel {
-			neu, err := q.fremdeZeilen(ctx, eq.Name, z.Datum, ab, teil)
+			neu, err := q.fremdeZeilen(ctx, eq.Name, z.Datum, ab, hoechste, teil)
 			select {
 			case vorab <- geladen{neu, err}:
 			case <-ctx.Done():
@@ -490,12 +490,13 @@ func (q CHQuelle) ladeFremd(ctx context.Context, p *Fahrplan, z *Zeitleiste, eq 
 
 var abfrageFremdeZeilen = datenbank.Benenne("fremde_zeilen")
 
-// fremdeZeilen lädt die neuen Zeilen einiger Fahrten einer fremden Quelle.
-func (q CHQuelle) fremdeZeilen(ctx context.Context, quelle string, tag Datum, ab time.Time, fahrten []string) (map[string][]fremdeZeile, error) {
+// fremdeZeilen lädt die neuen Zeilen einiger Fahrten einer fremden Quelle, höchstens bis zur Sekunde bis. Was seit der Liste der Fahrten
+// ankam, bleibt für das nächste Mal: Sonst stiege der Stand der Quelle darüber hinaus, und die neuen Zeilen der anderen Fahrten fehlten.
+func (q CHQuelle) fremdeZeilen(ctx context.Context, quelle string, tag Datum, ab time.Time, bis uint32, fahrten []string) (map[string][]fremdeZeile, error) {
 	rows, err := q.CH.Zeilen(ctx, abfrageFremdeZeilen, `SELECT trip_id, route_id, stop_id, stop_sequence, toUInt32(toUnixTimestamp(abgerufen)),
 		ifNull(toUnixTimestamp(an_zeit), toUInt32(0)), ifNull(toUnixTimestamp(ab_zeit), toUInt32(0)),
 		an_verspaetung, ab_verspaetung, halt_status, fahrt_status
-		FROM echtzeit_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? AND trip_id IN (?)`, quelle, tag.Zeit(), ab, fahrten)
+		FROM echtzeit_aenderung WHERE quelle = ? AND start_datum = ? AND abgerufen >= ? AND abgerufen < ? AND trip_id IN (?)`, quelle, tag.Zeit(), ab, time.Unix(int64(bis)+1, 0).UTC(), fahrten)
 	if err != nil {
 		return nil, fmt.Errorf("Echtzeit von %s für den %s lässt sich nicht laden: %w", quelle, tag, err)
 	}

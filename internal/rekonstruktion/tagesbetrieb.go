@@ -322,7 +322,8 @@ func (z *Zeitleiste) warteAufNachladen(ctx context.Context, hoechstens time.Dura
 // Während er liest, lädt z weiter nach. Was dabei dazukam, holt er nach, bevor er an die Stelle von z tritt; so lange lädt z
 // nicht mehr nach. Sonst ginge es zurück. Was erst beim Tausch kommt, bringt das nächste Nachladen (bestaetigt).
 func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) error {
-	start, beginn, ab := time.Now(), a.jetzt(), z.staende()
+	start, beginn := time.Now(), a.jetzt()
+	ab := nachholAb(p, z, beginn)
 	neu := NeueZeitleisteMit(z.Datum, int(a.e.EchtzeitAbrufRaster.D().Seconds()))
 	if err := a.ladeEchtzeit(ctx, p, neu); err != nil {
 		return fmt.Errorf("Der %s ließ sich nicht am Stück laden, er behält seinen Stand: %w", z.Datum, err)
@@ -354,9 +355,24 @@ func (a *Auskunft) ladeGanz(ctx context.Context, p *Fahrplan, z *Zeitleiste) err
 // nachholenHoechstens: So lange lädt ein Tag beim Tausch höchstens nicht nach. Es ist ein Schritt wie jede Minute.
 const nachholenHoechstens = time.Minute
 
-// holeNach lädt in neu, was seit ab dazukam. ab ist der Stand des bisherigen Tages, bevor neu zu lesen begann: Alles, was der
-// seither nachlud, ist mindestens so jung, auch wenn neu schon Jüngeres kennt. Das erste Nachladen danach beginnt noch einmal dort:
-// Was erst beim Tausch kam, kann ebenso älter sein.
+// ueberlappung: So weit vor dem Stand einer Quelle liest das Nachholen nach jedem Laden am Stück noch einmal. Der Verarbeiter schreibt
+// die Zeilen einer Quelle in der Reihenfolge ihrer Abrufzeit, auch beim Aufholen; älter als das schon Gelesene ist eine neue Zeile also
+// höchstens um einen Abruf oder ein Bündel (docs/betrieb.md, „Jeder Tag für sich“).
+const ueberlappung = 30 * time.Minute
+
+// nachholAb liefert je Quelle, ab wann nach einem Laden am Stück nachzuholen ist, das bei beginn zu lesen begann: ueberlappung vor dem
+// Stand, den z hat, höchstens vor beginn, und spätestens ab der letzten Soll-Ankunft des Tages. Danach kommt nur noch wenig, und es
+// entscheidet über Fakten, die gleich endgültig werden.
+func nachholAb(p *Fahrplan, z *Zeitleiste, beginn time.Time) map[string]uint32 {
+	ab, ende := z.staende(), z.Datum.Basis(p.Zone)+int64(p.TagesEnde(z.Datum))
+	for quelle, t := range ab {
+		ab[quelle] = uint32(max(0, min(min(int64(t), beginn.Unix())-int64(ueberlappung.Seconds()), ende)))
+	}
+	return ab
+}
+
+// holeNach lädt in neu, was seit ab dazukam (nachholAb). Das erste Nachladen danach beginnt noch einmal dort: Was erst jetzt kommt,
+// kann ebenso etwas älter sein als das, was neu schon kennt.
 func (a *Auskunft) holeNach(ctx context.Context, p *Fahrplan, neu *Zeitleiste, ab map[string]uint32) error {
 	ctx, stop := context.WithTimeout(ctx, nachholenHoechstens)
 	defer stop()
@@ -371,22 +387,14 @@ func (a *Auskunft) holeNach(ctx context.Context, p *Fahrplan, neu *Zeitleiste, a
 
 // holeRest macht einen zum ersten Mal geladenen Tag so vollständig wie einen, der am Stück neu lud (ladeGanz): Es holt nach, was ankam,
 // während er las. Was dabei kommt, bringt das nächste Nachladen (bestaetigt). Lädt er nicht mehr nach (zu), holt es auch das gleich.
-// Beides liest noch einmal ab dem Ende seiner Fahrten, bei einem offenen Tag ab nachholenZurueck vor dem Laden: Wann das Laden welche
-// Zeile sah, weiß niemand, und was jetzt noch kommt, ist jünger. Scheitert es, bleibt der Tag offen, und es müssen ebenso viele
-// Nachladen gelingen (nochNach), bis er schließt oder Fakten endgültig werden, längstens bis auskunft.echtzeit_abschluss_frist.
-//
-// Eine Zeile mit älterer Abrufzeit fehlt, wenn sie jetzt erst kommt, bei einem Tag, der vorbei ist, also mehr als
-// auskunft.verspaetung_puffer nach der letzten Fahrt. Das gilt für ladeGanz ebenso und für jede Zeile, die nach dem Schließen kommt:
-// Wann eine Zeile ankam, steht nicht in der Datenbank.
+// Scheitert es, bleibt der Tag offen, und es müssen ebenso viele Nachladen gelingen (nochNach), bis er schließt oder Fakten endgültig
+// werden, längstens bis auskunft.echtzeit_abschluss_frist.
 func (a *Auskunft) holeRest(ctx context.Context, p *Fahrplan, z *Zeitleiste, zu bool) error {
-	grenze, mal := z.geladen.Add(-nachholenZurueck).Unix(), 1
+	mal := 1
 	if zu {
-		grenze, mal = z.Datum.Basis(p.Zone)+int64(p.TagesEnde(z.Datum)), 2
+		mal = 2
 	}
-	ab := z.staende()
-	for quelle, t := range ab {
-		ab[quelle] = min(t, uint32(grenze))
-	}
+	ab := nachholAb(p, z, z.geladen)
 	for i := range mal {
 		if err := a.holeNach(ctx, p, z, ab); err != nil {
 			z.nochNach = 1 - i
@@ -395,9 +403,6 @@ func (a *Auskunft) holeRest(ctx context.Context, p *Fahrplan, z *Zeitleiste, zu 
 	}
 	return nil
 }
-
-// nachholenZurueck: Älter ist eine Meldung selten, wenn sie in die Datenbank kommt. Der Verarbeiter liest Abrufe binnen Sekunden.
-const nachholenZurueck = 30 * time.Minute
 
 // Veraltet nennt die offenen Tage, deren Echtzeit seit auskunft.echtzeit_veraltet_nach nicht mehr nachlädt.
 func (a *Auskunft) Veraltet() []string {
