@@ -445,14 +445,14 @@ func TestErstesLadenNachDemEnde(t *testing.T) {
 				return nil
 			}
 			if frueherer {
-				_, _, frei, err := b.a.ladeFrueheren(ctx, "v", testTag)
+				_, _, frei, err := b.a.ladeFrueheren(ctx, "v", testTag, false)
 				if ruhig != (err == nil) {
 					t.Fatalf("%s, früherer Fahrplan: %v", fall, err)
 				}
 				z := (*Zeitleiste)(nil)
 				for range 2 {
 					if err != nil {
-						_, z, frei, err = b.a.ladeFrueheren(ctx, "v", testTag)
+						_, z, frei, err = b.a.ladeFrueheren(ctx, "v", testTag, false)
 					}
 				}
 				if err != nil || z != nil && len(z.direkt(8)) != 1 {
@@ -1290,6 +1290,42 @@ func TestFaktenAlterTagOhneFahrplan(t *testing.T) {
 	b.schritt(time.Hour)
 	if b.ziel.stand[testTag][1] != 1 || b.ziel.mit[testTag] != alt.Quelle+" alt" {
 		t.Fatalf("Der alte Tag schließt nicht: %v", b.ziel.stand[testTag])
+	}
+}
+
+// Lässt sich bei einem Tag, den sein früherer Fahrplan schließt, nie feststellen, ob noch etwas ankommt, versucht er es in wachsenden
+// Abständen und schließt nach auskunft.echtzeit_abschluss_frist, auch wenn kein anderer Tag gelingt.
+func TestFruehererFahrplanHatEineFrist(t *testing.T) {
+	alt, neu := betriebsPlan(t, "alt"), betriebsPlan(t, "neu")
+	neu.Kalender[0].Von = testTag + 4
+	q := &betriebsQuelle{plaene: map[string]*Fahrplan{"alt": alt, "neu": neu}, versionen: []string{"alt", "neu"}}
+	q.meldungen = []betriebsMeldung{melde(alt, testTag, 8, 2, uhr(46, 0), uhr(46, 0), 9)}
+	b := neuerBetrieb(t, q, testTag+4, 0, testTag, nil)
+	b.fs.e.BisTag = testTag.String()
+	b.ziel.SetzeFaktenStand(context.Background(), testTag, alt.Quelle+" alt", testTag.Basis(alt.Zone)+int64(uhr(12, 0)), false, 0)
+	geladen := 0
+	q.stoere = func(was string, d Datum) error {
+		if was == "laden" && d == testTag {
+			geladen++
+		}
+		if was == "zaehlen" {
+			return errStoerung
+		}
+		return nil
+	}
+	ctx, erster := context.Background(), b.jetzt
+	if err := b.a.Aktualisiere(ctx); err != nil || b.a.p != neu {
+		t.Fatal(err)
+	}
+	for b.ziel.stand[testTag][1] != 1 && b.jetzt.Before(erster.Add(9*time.Hour)) {
+		b.fs.Runde(ctx)
+		b.vor(5 * time.Minute)
+	}
+	if nach := b.jetzt.Sub(erster); nach < 6*time.Hour || nach > 7*time.Hour+10*time.Minute || geladen > 12 {
+		t.Errorf("schließt nach %s, %d-mal geladen", nach, geladen)
+	}
+	if s := faktenText(b.ziel.faktenSpeicher)[testTag.String()+" FB 2"]; !strings.Contains(s, " 540 ") {
+		t.Errorf("Fakten: %q", s)
 	}
 }
 

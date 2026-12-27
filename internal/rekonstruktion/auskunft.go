@@ -413,8 +413,9 @@ func (a *Auskunft) bereiteVor(p *Fahrplan) {
 
 // ladeFrueheren lädt eine frühere Version des Fahrplans und den Tag d dazu, neben dem geltenden und ohne ihn zu ersetzen: für
 // einen Tag, der noch offen ist und im geltenden nicht mehr vorkommt. Bis der Aufrufer frei ruft, rechnet keine Reise und lädt
-// kein Tag am Stück: Zwei Fahrpläne zugleich brauchen rund ein Gigabyte mehr, solange beide da sind.
-func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (p *Fahrplan, z *Zeitleiste, frei func(), err error) {
+// kein Tag am Stück: Zwei Fahrpläne zugleich brauchen rund ein Gigabyte mehr, solange beide da sind. Kam dabei noch etwas an, kommt
+// errUnruhig, nach Ablauf der Frist (frist) der Tag mit dem, was er hat.
+func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum, frist bool) (p *Fahrplan, z *Zeitleiste, frei func(), err error) {
 	plaetze, err := a.plaetze.alle(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -439,7 +440,13 @@ func (a *Auskunft) ladeFrueheren(ctx context.Context, version string, d Datum) (
 		return nil, nil, nil, err
 	}
 	if !unveraendert() { // aus ihm werden gleich endgültige Fakten
-		return nil, nil, nil, errUnruhig
+		if !frist {
+			return nil, nil, nil, errUnruhig
+		}
+		a.log.Warn("Tag schließt mit dem, was er hat: Bis auskunft.echtzeit_abschluss_frist lud er nicht in Ruhe am Stück", "tag", d.String(), "fahrplan", version)
+		if err = a.holeRest(ctx, p, z); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	z.setzeDoppelte(p, p.doppelteAm(d))
 	z.Abschliessen()
