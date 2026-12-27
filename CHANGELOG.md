@@ -5,21 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
-## 0.18.35 (27.12.2026)
-
-- Reisen schlagen keine Umwege mehr vor: Von Köln Hbf nach Bonn ging es mit der S-Bahn hinaus nach Mülheim und dort in den RE5, der
-  danach in Köln Hbf hält. Kommen zwei Wege in derselben Minute an, zählt jetzt der mit weniger Umstiegen. In der API steht nicht mehr
-  vorn, was an weniger als der Hälfte der Tage fuhr. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 17, #215).
-
-## 0.18.34 (27.12.2026)
-
-## 0.18.33 (27.12.2026)
-
-- Fernzüge behalten ihre Gattung, auch wenn sie in den letzten Tagen nicht fuhren: Der ICE 1525 vom 18. Dezember hieß nach Weihnachten
-  nur noch „91“, und die Suche fand ihn nicht. Die Einstellung `auskunft.iris_gattungen_tage` entfällt; wer sie gesetzt hat, muss sie
-  löschen (#214).
 - Reisen: In die Datenbank kommen nur noch Ergebnisse von Tagen, die sich nicht mehr ändern. Bisher blieb gestern für immer so stehen,
-  wie er am nächsten Morgen aussah, ohne spätere Berichtigungen. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 16).
+  wie er am nächsten Morgen aussah, ohne spätere Berichtigungen. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 17,
+  derselbe Stand wie in 0.18.35).
   Dasselbe gilt für die Güte der Prognosen im Arbeitsspeicher.
 - Ein Tag schließt erst, wenn während seines letzten Ladens nichts mehr für ihn ankam; sonst lädt er noch einmal. Bisher konnte eine
   Berichtigung oder ein Fahrplan einer anderen Quelle, der dabei kam, für immer fehlen, auch in den Fakten, oder eine Meldung landete bei
@@ -36,6 +24,20 @@ in Konfiguration, Datenformat oder API.
   Prognosen den Tag brauchen.
 - Ein Absturz beim Rechnen der Karte, der Fahrzeuge oder einer von mehreren Abfragen einer Seite ist nur noch ein Fehler dieser Anfrage
   und beendet nicht mehr den Dienst (#205).
+
+## 0.18.35 (27.12.2026)
+
+- Reisen schlagen keine Umwege mehr vor: Von Köln Hbf nach Bonn ging es mit der S-Bahn hinaus nach Mülheim und dort in den RE5, der
+  danach in Köln Hbf hält. Kommen zwei Wege in derselben Minute an, zählt jetzt der mit weniger Umstiegen. In der API steht nicht mehr
+  vorn, was an weniger als der Hälfte der Tage fuhr. Alle Reisen rechnen einmal neu (`auskunft.reise_zeiten_stand` 17, #215).
+
+## 0.18.34 (27.12.2026)
+
+## 0.18.33 (27.12.2026)
+
+- Fernzüge behalten ihre Gattung, auch wenn sie in den letzten Tagen nicht fuhren: Der ICE 1525 vom 18. Dezember hieß nach Weihnachten
+  nur noch „91“, und die Suche fand ihn nicht. Die Einstellung `auskunft.iris_gattungen_tage` entfällt; wer sie gesetzt hat, muss sie
+  löschen (#214).
 
 ## 0.18.32 (27.12.2026)
 
