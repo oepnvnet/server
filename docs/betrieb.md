@@ -2662,8 +2662,9 @@ Nach dem Weg zurück auf 0.15.1 und einem zweiten Ausrollen bleiben zwei Fehler 
 Der Dienst `waechter` meldet Störungen des zweiten Stapels: eine Mail, wenn etwas beginnt, eine, wenn es vorbei ist, dazwischen
 keine. Beginnt mehreres zugleich, steht es in einer Mail. Jede sagt, was los ist und was zu tun ist.
 
-Fällt die ganze VM aus, fällt auch der Dienst `waechter` aus. Dafür fragt GitHub alle zehn Minuten von außen
-(`.github/workflows/erreichbar.yml`): Antwortet oepnv.net drei Minuten lang nicht, schlägt der Lauf fehl, und GitHub schickt eine Mail
+Fällt die ganze VM aus, fällt auch der Dienst `waechter` aus. Dafür fragt GitHub von außen
+(`.github/workflows/erreichbar.yml`). Bestellt ist ein Lauf alle zehn Minuten, GitHub startete am 27.12.2026 aber nur vier in 23 Stunden,
+mit bis zu sieben Stunden Abstand. So lange kann ein Ausfall unbemerkt bleiben. Antwortet oepnv.net drei Minuten lang nicht, schlägt der Lauf fehl, und GitHub schickt eine Mail
 an den, der die Datei zuletzt geändert hat, bei einem langen Ausfall höchstens alle drei Stunden.
 
 Was eine Störung ist, entscheidet Prometheus nach `deploy/monitoring/prometheus/regeln.yml`; der Dienst fragt alle 30 Sekunden

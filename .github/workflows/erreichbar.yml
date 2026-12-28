@@ -1,8 +1,8 @@
-# Fragt alle zehn Minuten von außen, ob oepnv.net antwortet. Die übrigen Meldungen kommen vom Dienst waechter auf der VM selbst; fällt die
+# Fragt von außen, ob oepnv.net antwortet. Die übrigen Meldungen kommen vom Dienst waechter auf der VM selbst; fällt die
 # ganze VM aus, merkt es nur dieser Lauf. Schlägt er fehl, schickt GitHub eine Mail an den, der die Datei zuletzt geändert hat (abstellbar unter
 # Settings, Notifications, Actions). Dauert ein Ausfall an, schlägt er höchstens alle drei Stunden wieder fehl, damit nicht jede Runde eine Mail kommt.
 #
-# GitHub startet geplante Läufe manchmal später und stellt sie ab, wenn im Repo 60 Tage lang nichts geschieht.
+# GitHub startet nur einen Teil der bestellten Läufe, gemessen alle vier bis sieben Stunden einen, und stellt sie ab, wenn im Repo 60 Tage lang nichts geschieht.
 name: oepnv.net erreichbar
 
 on:
