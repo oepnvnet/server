@@ -341,6 +341,9 @@ func (a *Auskunft) tauscheFahrplan(ctx context.Context, alt *Fahrplan, v string,
 	a.ladeMu.Lock()
 	defer a.ladeMu.Unlock()
 	start := time.Now()
+	if alt != nil {
+		a.gibTageFrei()
+	}
 	p, ausDatei, err := a.holeFahrplan(ctx, v)
 	if err != nil {
 		return err
@@ -990,6 +993,30 @@ func (a *Auskunft) verdraenge(behalte Datum) {
 		a.log.Info("Echtzeit eines Tages aus dem Speicher genommen", "tag", aeltester.String())
 		delete(a.tage, aeltester)
 		delete(a.genutzt, aeltester)
+	}
+}
+
+// gibTageFrei nimmt vor dem Laden eines neuen Fahrplans die abgeschlossenen Tage aus dem Speicher: Neben ihnen und dem bisherigen
+// Fahrplan ist kein Platz für den neuen (am 29.12.2026 beendete der Kernel den Dienst dabei an seiner Grenze). Gilt er, sind sie ohnehin
+// alle neu zu laden; gilt er noch nicht, kommen sie in einer Sekunde aus ihrer Datei. Offene Tage und solche mit Lücken bleiben, denn
+// Karte und Tafel brauchen sie, bis der neue da ist. Aufruf mit gehaltenem a.ladeMu.
+func (a *Auskunft) gibTageFrei() {
+	a.mu.Lock()
+	n := 0
+	for d, z := range a.tage {
+		if z.Abgeschlossen() && !a.luecken(a.p, z) {
+			delete(a.tage, d)
+			delete(a.genutzt, d)
+			n++
+		}
+	}
+	a.mu.Unlock()
+	if n == 0 {
+		return
+	}
+	a.log.Info("Abgeschlossene Tage aus dem Speicher genommen, ein neuer Fahrplan lädt", "tage", n)
+	if a.e.SpeicherZurueckgeben {
+		debug.FreeOSMemory()
 	}
 }
 

@@ -165,7 +165,7 @@ services:
     # alle sechs Stunden 6 GB belegte.
     oom_score_adj: -300
     cpus: ${ZWEIT_AUSKUNFT_CPUS:-2}
-    mem_limit: ${ZWEIT_AUSKUNFT_SPEICHER:-5g}
+    mem_limit: ${ZWEIT_AUSKUNFT_SPEICHER:-6g} # 2 GiB über GOMEMLIMIT: so viel braucht ein neuer Fahrplan neben dem alten kurz
     stop_grace_period: 75s
 
   # Helfer beim Ausrollen, sonst nicht da. Im Netz hat er auch den Namen von auskunft: Der Eingang bekommt dann beide

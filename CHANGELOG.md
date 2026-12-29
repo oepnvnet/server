@@ -5,6 +5,9 @@ in Konfiguration, Datenformat oder API.
 
 ## Unveröffentlicht
 
+- Ein neuer Fahrplan beendet die Auskunft nicht mehr an ihrer Speichergrenze: Vor dem Laden gibt sie die abgeschlossenen Tage frei, und ihr
+  Container darf 6 statt 5 GiB. In der Nacht zum 29.12. fehlte die Seite deshalb 55 Sekunden.
+
 ## 0.18.49 (28.12.2026)
 
 ## 0.18.48 (27.12.2026)
