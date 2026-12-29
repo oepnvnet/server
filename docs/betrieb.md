@@ -1814,7 +1814,9 @@ Danach `http://127.0.0.1:18082/` öffnen.
   `/karte/lage` nutzt kurze Schlüssel ohne Namen (Legende in `/karte/konfig` unter
   `schluessel`); Namen liefert `/karte/namen?ids=…` beim Klick. Abschnitte nennen die Zahl der durchfahrenen Bahnhöfe
   (`u`), ihre Kennungen nicht mehr (früher `p`).
-- Fahrplanwechsel: Der neue Fahrplan lädt neben dem alten (je gut 1 GB), danach räumt `vergissFahrplan` alles weg, was den
+- Fahrplanwechsel (etwa einmal in der Woche, kurz nach 0 Uhr UTC): Der neue Fahrplan lädt neben dem alten (je gut 1 GB). Vorher gehen die
+  abgeschlossenen Tage aus dem Speicher (`gibTageFrei`), denn am 29.12.2026 reichten 5 GiB dafür nicht, und die Seite fehlte 55 Sekunden.
+  Danach räumt `vergissFahrplan` alles weg, was den
   alten nennt. Ein neuer Zwischenspeicher, der einen Fahrplan nennt, gehört dort und in `TestAlterFahrplanWirdFrei` hinein.
 - Tages-Speicher: Die Auskunft hält höchstens `tage_im_speicher` Tage und
   `echtzeit_max_aenderungen` Änderungen (Vorgabe 100 Mio., rund 16 Byte je Änderung);
@@ -2536,7 +2538,7 @@ Kernel beendet; jeder Neustart kostete die öffentliche Seite rund 20 Sekunden b
   ergänzt (`auskunft.reise_zeiten_nacht_stunde`), einmal beim Laden eines neuen Fahrplans neben dem alten. Der nächtliche
   Lauf wurde nie fertig. Je Tag, der zugleich rechnet, kommt rund 1 GiB dazu. Gemessen auf dem Rechner mit Lübeck Hbf →
   München Hbf, 5 bis 22 Uhr, `GOGC=10`: lebend 1,24 GiB vorher, 2,27 GiB mit einem Tag, 3,18 GiB mit zwei. Darum
-  `reise_zeiten_gleichzeitig = 1` und 5 GiB.
+  `reise_zeiten_gleichzeitig = 1` und 5 GiB (seit dem 29.12.2026 6 GiB, siehe „Fahrplanwechsel“).
 - 22-mal, weil der VM der Speicher ausging: Der Dienst `strassen` des bisherigen Stapels lud alle sechs Stunden das ganze
   Straßennetz (5,7 bis 7,3 GiB), auch wenn es nichts zu tun gab, und `oom_score_adj` 500 machte die öffentliche Seite zum
   ersten Opfer. Der Verarbeiter wurde dabei 6-mal beendet.

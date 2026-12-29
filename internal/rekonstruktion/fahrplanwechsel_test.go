@@ -15,6 +15,7 @@ import (
 	"time"
 	"weak"
 
+	"github.com/oepnvnet/server/internal/einstellungen"
 	"github.com/oepnvnet/server/internal/gleise"
 )
 
@@ -168,4 +169,47 @@ func alle(l []weak.Pointer[Fahrplan]) bool {
 		}
 	}
 	return true
+}
+
+// Lädt ein neuer Fahrplan, sind die abgeschlossenen Tage schon aus dem Speicher; der laufende bleibt für Karte und Tafel. Scheitert das
+// Laden, kommen sie wieder.
+func TestTageMachenDemFahrplanPlatz(t *testing.T) {
+	_, q := einfacheQuelle(t)
+	b := neuerBetrieb(t, q, testTag+4, 12, testTag, func(e *einstellungen.Auskunft) { e.TageImSpeicher = 9 })
+	b.schritt(0)
+	lade := func(d Datum) *Zeitleiste {
+		t.Helper()
+		z, err := b.a.tag(context.Background(), b.a.p, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return z
+	}
+	if !lade(testTag).Abgeschlossen() || lade(testTag+4).Abgeschlossen() {
+		t.Fatal("der Test braucht einen abgeschlossenen und einen offenen Tag")
+	}
+	im := func(d Datum) bool {
+		b.a.mu.RLock()
+		defer b.a.mu.RUnlock()
+		return b.a.tage[d] != nil
+	}
+	var beimLaden [2]bool
+	q.stoere = func(was string, _ Datum) error {
+		if was != "fahrplan" {
+			return nil
+		}
+		beimLaden = [2]bool{im(testTag), im(testTag + 4)}
+		return errStoerung
+	}
+	q.versionen = append(q.versionen, "neu")
+	if err := b.a.Aktualisiere(context.Background()); err == nil {
+		t.Fatal("der Fahrplan lud trotz Störung")
+	}
+	if beimLaden != [2]bool{false, true} {
+		t.Errorf("beim Laden im Speicher: abgeschlossener Tag %v, laufender %v", beimLaden[0], beimLaden[1])
+	}
+	q.stoere = nil
+	if !lade(testTag).Abgeschlossen() {
+		t.Error("der abgeschlossene Tag kommt nicht wieder")
+	}
 }
